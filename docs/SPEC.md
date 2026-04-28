@@ -102,7 +102,7 @@ Tune **stiffness `k`**, **damping `c`**, per layer in editor.
 
 - **Contents:** PNGs + **JSON rig config** (and metadata), packaged (e.g. zip) as `.rsav`.  
 - **Install:** drag–drop into app window → unpack and load.  
-- Format is **open** (document schema in `stream_avatar_core` / `docs/` as it stabilizes).
+- Format is **open** (document schema in `avatar-core` / `docs/` as it stabilizes).
 
 ---
 
