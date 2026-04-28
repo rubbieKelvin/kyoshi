@@ -1,4 +1,5 @@
-//! Declarative description of an avatar rig (serialized to JSON inside `.rsav`).
+//! Declarative description of an avatar rig
+//! TO be serialized to JSON inside `.rsav`
 
 use serde::{Deserialize, Serialize};
 
@@ -8,7 +9,7 @@ pub struct RigLayerId(pub String);
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RigModel {
-    /// Root layer id — typically the base body.
+    /// Root layer id, typically the base body.
     pub root: RigLayerId,
     pub layers: Vec<RigLayerDesc>,
 }
@@ -16,21 +17,21 @@ pub struct RigModel {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RigLayerDesc {
     pub id: RigLayerId,
-    /// Parent in the transform tree; `None` only for root.
+    /// Parent in the transform tree; `None` only for root
     pub parent: Option<RigLayerId>,
-    /// Path to texture inside the package, e.g. `textures/head.png`.
+    /// Path to texture inside the package, e.g. `textures/head.png`
     pub texture: String,
-    /// Local offset from parent origin in rig space (logical units, e.g. pixels at 1:1 import).
+    /// Local offset from parent origin in rig space (logical units, e.g. pixels at 1:1 import)
     pub translation: [f32; 2],
-    /// Rotation in radians around `pivot`.
+    /// Rotation in radians around `pivot`
     pub rotation: f32,
-    /// Scale relative to parent.
+    /// Scale relative to parent
     pub scale: [f32; 2],
     /// Normalized pivot in sprite space (0–1), e.g. shoulder for an arm.
     pub pivot: [f32; 2],
     /// Optional spring on this layer (inheritance of motion is handled in the engine).
     pub spring: Option<SpringParams>,
-    /// Layer responsibility flags for systems (mouth, eyes, …).
+    /// Layer responsibility flags for systems
     pub role: LayerRole,
 }
 
@@ -54,7 +55,8 @@ pub struct SpringParams {
     pub damping: f32,
 }
 
-/// Per-joint tuning for procedural animation (future: exposed in editor).
+/// Per-joint tuning for procedural animation
+/// TODO: expose in editor
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RigJoint {
     pub layer: RigLayerId,

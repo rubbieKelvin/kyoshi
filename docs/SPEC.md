@@ -5,7 +5,7 @@ This document is the single source of truth for scope, phased delivery, and tech
 
 ## 1. Vision & Problem Statement
 
-**Vision:** Build a streaming avatar system that sits between rigid PNGtubing (volume → static swaps) and full Live2D (heavy authoring + runtime cost): a **layered 2D hierarchical rig** with **procedural animation**, **lightweight physics**, and **deep stream API** integration—**high performance and low latency** via Rust.
+**Vision:** Build a streaming avatar system that sits between rigid PNGtubing (volume → static swaps) and full Live2D (heavy authoring + runtime cost): a **layered 2D hierarchical rig** with **procedural animation**, **lightweight physics**, and **deep stream API** integration, **high performance and low latency** via Rust.
 
 **Success looks like:** A fluid “Live2D-lite” avatar that reacts to voice and stream events (chat, alerts, donations) in real time, with an optional **visual rig editor**, **shareable avatar packages**, and a path toward a **marketplace** and **advanced overlay/BRB** experiences.
 

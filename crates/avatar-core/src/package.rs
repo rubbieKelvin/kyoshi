@@ -33,5 +33,5 @@ pub fn load_manifest_from_json(path: impl Into<PathBuf>) -> Result<PackageManife
     if m.format_version != 1 {
         return Err(PackageError::UnsupportedVersion(m.format_version));
     }
-    Ok(m)
+    return Ok(m);
 }
