@@ -1,0 +1,10 @@
+[package]
+name = "avatar"
+description = "Bevy runtime: 2D avatar, audio, springs, stream hooks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bevy = { version = "0.15", default-features = true }
+avatar-core = { path = "../avatar-core" }
