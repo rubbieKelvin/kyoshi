@@ -2,6 +2,8 @@
 
 mod camera;
 mod dev;
+mod idle;
+mod rig_components;
 mod rig_scene;
 
 use bevy::prelude::*;
@@ -12,6 +14,7 @@ impl Plugin for AvatarPlugins {
     fn build(&self, app: &mut App) {
         app.add_plugins(camera::Camera2dPlugin)
             .add_plugins(dev::DevGridPlugin)
-            .add_plugins(rig_scene::RigScenePlugin);
+            .add_plugins(rig_scene::RigScenePlugin)
+            .add_plugins(idle::IdleAnimationPlugin);
     }
 }

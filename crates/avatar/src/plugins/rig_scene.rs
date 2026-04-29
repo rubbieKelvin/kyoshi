@@ -6,20 +6,13 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use avatar_core::rig::{RigLayerDesc, RigLayerId, RigModel};
+use avatar_core::rig::{LayerRole, RigLayerDesc, RigLayerId, RigModel};
 use bevy::{
     prelude::*,
     sprite::{Anchor, Sprite},
 };
 
-/// ECS marker for a rig layer; `RigLayerId` is read by future animation / editor systems.
-#[derive(Component, Clone, Debug)]
-// TODO: remove allow dead code when we start the editor
-pub struct RigLayer(#[allow(dead_code)] pub RigLayerId);
-
-/// Marker on the skeletal root (`RigModel::root`). Used so dev/demo systems can manipulate the rig.
-#[derive(Component, Debug)]
-pub struct RigRoot;
+use super::rig_components::{EyeBlink, RigLayer, RigLayerRole, RigRestTransform, RigRoot};
 
 pub struct RigScenePlugin;
 
@@ -28,15 +21,7 @@ impl Plugin for RigScenePlugin {
         app.init_resource::<RigSpawnState>()
             // Load the model into the rig spawn state on start
             .add_systems(Startup, enqueue_demo_rig_handles)
-            .add_systems(
-                Update,
-                (
-                    // on update, spawn rig as soon as it's available
-                    spawn_rig_when_ready,
-                    // wobble the rig
-                    rig_dev_root_wobble,
-                ),
-            );
+            .add_systems(Update, spawn_rig_when_ready);
     }
 }
 
@@ -153,6 +138,8 @@ fn spawn_rig_entities(
 
         let mut spawned = commands.spawn((
             transform,
+            RigRestTransform(transform),
+            RigLayerRole(layer.role),
             Sprite::from_image(image),
             anchor,
             Visibility::Visible,
@@ -172,10 +159,23 @@ fn spawn_rig_entities(
             spawned.insert(RigRoot);
         }
 
+        if layer.role == LayerRole::Eyes {
+            spawned.insert(EyeBlink::new_seeded(stack_index as u32 ^ 0x9E37_79B9));
+        }
+
         id_to_entity.insert(layer.id.0.clone(), spawned.id());
     }
 }
 
+/// Returns layer ids in breadth-first (level-order) sequence starting at [`RigModel::root`].
+///
+/// Spawn must walk the hierarchy in an order where every parent entity already exists before any
+/// child gets a [`ChildOf`] link, so we can fill `id_to_entity` as each layer is spawned. BFS
+/// guarantees that: root first, then all layers whose parent is root, then the next depth, etc.
+///
+/// Sibling order matches the order layers appear in [`RigModel::layers`] (each parent’s child list
+/// is filled in that iteration order). After traversal, we assert the output length equals
+/// `model.layers.len()` so orphans or cycles fail loudly in debug builds.
 fn bfs_order(model: &RigModel) -> Vec<RigLayerId> {
     let mut children: HashMap<String, Vec<RigLayerId>> = HashMap::new();
 
@@ -190,16 +190,19 @@ fn bfs_order(model: &RigModel) -> Vec<RigLayerId> {
 
     let mut out = Vec::new();
     let mut queue: VecDeque<RigLayerId> = VecDeque::new();
+
     queue.push_back(model.root.clone());
 
     while let Some(id) = queue.pop_front() {
         out.push(id.clone());
+
         if let Some(kids) = children.get(&id.0) {
             for kid in kids {
                 queue.push_back(kid.clone());
             }
         }
     }
+
     assert_eq!(
         out.len(),
         model.layers.len(),
@@ -207,13 +210,4 @@ fn bfs_order(model: &RigModel) -> Vec<RigLayerId> {
     );
 
     return out;
-}
-
-/// Acceptance aid: sinusoidal yaw on [`RigRoot`] so subtree motion stays visible during development.
-fn rig_dev_root_wobble(mut q: Query<&mut Transform, With<RigRoot>>, time: Res<Time>) {
-    let wobble = (time.elapsed_secs() * 1.2).sin() * 0.045;
-
-    for mut tr in &mut q {
-        tr.rotation = Quat::from_rotation_z(wobble);
-    }
 }
