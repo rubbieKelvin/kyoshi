@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/avatar-core", "crates/avatar"]
+members = ["crates/avatar-core", "crates/avatar", "crates/editor"]
 
 [workspace.package]
 version = "0.1.0"

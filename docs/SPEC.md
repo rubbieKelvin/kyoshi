@@ -140,7 +140,9 @@ Aligned with incremental vertical slices:
 5. **Springs:** Hooke component on hair (or designated) layers.  
 6. **Polish:** Basic UI shell for debug; document `.rsav` draft schema.
 
-**Post-MVP (ordering TBD):** egui editor, one stream API (e.g. Twitch events), `.rsav` pack/unpack, Discover tab.
+**Post-MVP (ordering TBD):** Iced desktop rig editor (`crates/editor`; see [`ARCHITECTURE.md`](ARCHITECTURE.md)), one stream API (e.g. Twitch events), `.rsav` pack/unpack, Discover tab.
+
+**Stack note:** The **editor** is a **Rust / Iced** desktop app; a **viewer/runtime** for streaming may follow and **may or may not** use Bevy (and may reuse Iced for preview). See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the current build order and rationale.
 
 ---
 
