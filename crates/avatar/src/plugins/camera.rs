@@ -1,4 +1,4 @@
-//! Orthographic 2D camera for avatar composition (centered, reasonable default scale).
+//! orthographic 2D camera for avatar composition
 
 use bevy::prelude::*;
 
@@ -11,8 +11,5 @@ impl Plugin for Camera2dPlugin {
 }
 
 fn spawn_camera(mut commands: Commands) {
-    commands.spawn((
-        Camera2d,
-        Transform::from_xyz(0.0, 0.0, 1000.0),
-    ));
+    commands.spawn((Camera2d, Transform::from_xyz(0.0, 0.0, 1000.0)));
 }

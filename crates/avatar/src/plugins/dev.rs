@@ -1,4 +1,5 @@
-//! Optional dev-only helpers (grid, gizmos). Strip or feature-gate for release builds later.
+//! dev helpers (grid, gizmos)
+//! TODO: flagg this behind a gate/feature
 
 use bevy::prelude::*;
 

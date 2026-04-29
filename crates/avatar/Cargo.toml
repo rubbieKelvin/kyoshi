@@ -6,5 +6,14 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-bevy = { version = "0.18.1", default-features = true }
 avatar-core = { path = "../avatar-core" }
+bevy = {
+    version = "0.18.1",
+    default-features = true,
+    features = [
+        # Disabling bevy/dynamic_linking may improve Mold's performance
+        # But i'm leaving it enabled for now
+        "dynamic_linking"
+    ]
+}
+serde_json = "1.0"

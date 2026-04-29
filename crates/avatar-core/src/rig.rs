@@ -19,17 +19,17 @@ pub struct RigLayerDesc {
     pub id: RigLayerId,
     /// Parent in the transform tree; `None` only for root
     pub parent: Option<RigLayerId>,
-    /// Path to texture inside the package, e.g. `textures/head.png`
+    /// Path to texture inside the package; like: `textures/head.png`
     pub texture: String,
-    /// Local offset from parent origin in rig space (logical units, e.g. pixels at 1:1 import)
+    /// Local offset from parent origin in rig space (logical units)
     pub translation: [f32; 2],
     /// Rotation in radians around `pivot`
     pub rotation: f32,
     /// Scale relative to parent
     pub scale: [f32; 2],
-    /// Normalized pivot in sprite space (0–1), e.g. shoulder for an arm.
+    /// Normalized pivot in sprite space (0–1)
     pub pivot: [f32; 2],
-    /// Optional spring on this layer (inheritance of motion is handled in the engine).
+    /// Optional spring on this layer (inheritance of motion is handled in the engine)
     pub spring: Option<SpringParams>,
     /// Layer responsibility flags for systems
     pub role: LayerRole,

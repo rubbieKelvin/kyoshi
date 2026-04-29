@@ -1,0 +1,13 @@
+# https://bevy.org/learn/quick-start/getting-started/setup/#alternative-linkers
+
+[target.x86_64-unknown-linux-gnu]
+linker = "clang"
+rustflags = [
+    "-C", "link-arg=-fuse-ld=/usr/bin/mold",
+    # https://bevy.org/learn/quick-start/getting-started/setup/#generic-sharing
+    # (Nightly) Make the current crate share its generic instantiations
+    "-Zshare-generics=y"
+]
+
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
