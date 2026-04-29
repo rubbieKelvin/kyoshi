@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 avatar-core = { path = "../avatar-core" }
+bevy_egui = "0.39.1"
 bevy = {
     version = "0.18.1",
     default-features = true,

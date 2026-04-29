@@ -22,7 +22,7 @@ impl Plugin for IdleAnimationPlugin {
     }
 }
 
-fn apply_breathing(
+pub(crate) fn apply_breathing(
     time: Res<Time>,
     mut q: Query<(&RigLayerRole, &RigRestTransform, &mut Transform)>,
 ) {
@@ -50,7 +50,7 @@ fn blink_scale_factor(elapsed: f32) -> f32 {
     }
 }
 
-fn apply_eye_blink(
+pub(crate) fn apply_eye_blink(
     time: Res<Time>,
     mut q: Query<(&RigRestTransform, &mut Transform, &mut EyeBlink)>,
 ) {
