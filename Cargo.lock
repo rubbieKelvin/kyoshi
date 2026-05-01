@@ -1819,7 +1819,10 @@ version = "0.1.0"
 dependencies = [
  "eframe",
  "egui",
+ "glam",
+ "image",
  "kyoshi-core",
+ "log",
 ]
 
 [[package]]

@@ -1,26 +1,165 @@
-use kyoshi_core::prelude::RenderState;
+//! Kyoshi editor shell.
+//!
+//! Owns the [`KyoshiApp`] (the [`eframe::App`] implementation) plus the small
+//! component modules that draw each panel of the workspace. Layout intent is a
+//! Rerun-style five-region tool window (top bar, left hierarchy, right
+//! inspector, bottom tabbed panel, central viewport) driven by stock egui
+//! panels and a small set of reusable primitives in [`crate::ui`].
 
+pub mod asset_loader;
+pub mod editor_session;
+pub mod panels;
+pub mod theme;
+pub mod ui;
+
+use egui::{CentralPanel, Context, Panel};
+
+use crate::editor_session::{DroppedAsset, EditorSession, LogLevel};
+
+/// Default pixel widths for the side bars; the central viewport gets the rest.
+const LEFT_PANEL_DEFAULT_WIDTH: f32 = 240.0;
+/// Default pixel width for the right (inspector) side bar.
+const RIGHT_PANEL_DEFAULT_WIDTH: f32 = 320.0;
+/// Default pixel height for the bottom tabbed panel.
+const BOTTOM_PANEL_DEFAULT_HEIGHT: f32 = 220.0;
+
+/// Top-level eframe application that wires panels around an [`EditorSession`].
 pub struct KyoshiApp {
-    /// Placeholder `kyoshi_core::RenderState` until the viewport runs the real `wgpu` path.
-    _render: RenderState,
+    /// Editor-wide state (rig, animation, physics, selection, dropped assets,
+    /// log buffer, panel tab state).
+    session: EditorSession,
 }
 
 impl KyoshiApp {
-    /// Construct the shared app. `_cc` is the eframe creation context;
-    /// later phases will use it to grab the wgpu device for `RenderState`.
-    pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    /// Builds the app from the eframe creation context. Installs the dark
+    /// theme into the shared egui context so every panel inherits the same
+    /// visuals.
+    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        theme::install(&cc.egui_ctx);
         return Self {
-            _render: RenderState::new(),
+            session: EditorSession::new(),
         };
     }
 }
 
 impl eframe::App for KyoshiApp {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        // The provided `ui` has no margin/background, so wrap our content in
-        // a central-panel `egui::Frame` for sensible default padding + theme.
-        egui::Frame::central_panel(ui.style()).show(ui, |ui| {
-            ui.heading("Kyoshi Engine");
+    fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        // Panels in egui 0.34 must be parented to a Ui via show_inside; the App::ui
+        // entry point hands us the root Ui that fills the viewport.
+        ingest_dropped_files(&root_ui.ctx().clone(), &mut self.session);
+
+        Panel::top("kyoshi-top-bar")
+            .resizable(false)
+            .show_inside(root_ui, |panel_ui| {
+                panels::top_bar::show(panel_ui, &mut self.session);
+            });
+
+        Panel::bottom("kyoshi-bottom")
+            .resizable(true)
+            .default_size(BOTTOM_PANEL_DEFAULT_HEIGHT)
+            .show_inside(root_ui, |panel_ui| {
+                panels::bottom::show(panel_ui, &mut self.session);
+            });
+
+        Panel::left("kyoshi-hierarchy")
+            .resizable(true)
+            .default_size(LEFT_PANEL_DEFAULT_WIDTH)
+            .show_inside(root_ui, |panel_ui| {
+                panels::hierarchy::show(panel_ui, &mut self.session);
+            });
+
+        Panel::right("kyoshi-inspector")
+            .resizable(true)
+            .default_size(RIGHT_PANEL_DEFAULT_WIDTH)
+            .show_inside(root_ui, |panel_ui| {
+                panels::inspector::show(panel_ui, &mut self.session);
+            });
+
+        // Central panel must be added last so the side bars get their share first.
+        CentralPanel::default().show_inside(root_ui, |panel_ui| {
+            panels::viewport::show(panel_ui, &mut self.session);
         });
     }
+}
+
+/// Reads dropped files from `egui` raw input and forwards PNGs to the asset loader.
+///
+/// On native builds egui exposes a file path; on wasm only `bytes` are
+/// populated. We handle both. Anything that fails to decode still produces a
+/// stub entry plus an entry in the editor log so the user gets feedback.
+fn ingest_dropped_files(ctx: &Context, session: &mut EditorSession) {
+    let dropped_files = ctx.input(|input_state| input_state.raw.dropped_files.clone());
+    if dropped_files.is_empty() {
+        return;
+    }
+
+    for dropped_file in dropped_files {
+        if !looks_like_png(&dropped_file) {
+            session.push_log(
+                LogLevel::Warn,
+                format!("ignored non-PNG drop: {}", dropped_file.name),
+            );
+            continue;
+        }
+
+        let asset = if let Some(file_path) = dropped_file.path.as_ref() {
+            asset_loader::load_png_path(ctx, file_path)
+        } else if dropped_file
+            .bytes
+            .as_ref()
+            .map(|bytes| !bytes.is_empty())
+            .unwrap_or(false)
+        {
+            let label = if dropped_file.name.is_empty() {
+                "<dropped>".to_string()
+            } else {
+                dropped_file.name.clone()
+            };
+            asset_loader::load_png_bytes(
+                ctx,
+                &label,
+                dropped_file
+                    .bytes
+                    .as_ref()
+                    .expect("checked non-empty above"),
+            )
+        } else {
+            // No path and no bytes available - record what we know.
+            DroppedAsset {
+                label: dropped_file.name.clone(),
+                width: 0,
+                height: 0,
+                texture: None,
+                status: "no path or bytes available".to_string(),
+            }
+        };
+
+        if asset.texture.is_none() {
+            session.push_log(
+                LogLevel::Error,
+                format!("failed to load '{}': {}", asset.label, asset.status),
+            );
+        } else {
+            session.push_log(
+                LogLevel::Info,
+                format!("loaded '{}' ({})", asset.label, asset.status),
+            );
+        }
+        session.dropped_assets.push(asset);
+    }
+}
+
+/// Best-effort filter: checks the file name and mime hint for PNG.
+fn looks_like_png(dropped_file: &egui::DroppedFile) -> bool {
+    if dropped_file.mime.eq_ignore_ascii_case("image/png") {
+        return true;
+    }
+    let label_lowercase = dropped_file
+        .path
+        .as_ref()
+        .and_then(|path| path.file_name())
+        .and_then(|name| name.to_str())
+        .map(str::to_ascii_lowercase)
+        .unwrap_or_else(|| dropped_file.name.to_ascii_lowercase());
+    return label_lowercase.ends_with(".png");
 }

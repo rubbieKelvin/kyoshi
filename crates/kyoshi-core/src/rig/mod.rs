@@ -74,6 +74,15 @@ impl Rig {
         return &self.nodes;
     }
 
+    /// Mutable access to a single node for **non-topology** edits (`bind_rest`, `physics`, `name`).
+    ///
+    /// Callers must not mutate `parent`; the cached propagation order assumes the hierarchy
+    /// stays the same as it was at [`Rig::try_new`] time. Topology changes require building
+    /// a new [`Rig`] so the parent-before-child solve order remains valid.
+    pub fn node_mut(&mut self, node: NodeIndex) -> Option<&mut Node> {
+        return self.nodes.get_mut(node.index());
+    }
+
     pub fn propagation_order(&self) -> &[NodeIndex] {
         return &self.propagation_order;
     }
