@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/avatar-core", "crates/avatar", "crates/editor"]
+members = ["crates/avatar-core","crates/avatar-service"]
 
 [workspace.package]
 version = "0.1.0"
@@ -8,7 +8,6 @@ edition = "2021"
 license = "MIT"
 
 # small optimization on dev profile
-# https://bevy.org/learn/quick-start/getting-started/setup/#compile-with-performance-optimizations
 [profile.dev]
 opt-level = 1
 
