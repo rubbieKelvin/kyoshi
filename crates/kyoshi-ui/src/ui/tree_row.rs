@@ -73,25 +73,28 @@ pub fn tree_row(
             row_ui.add_space(DISCLOSURE_COLUMN_WIDTH);
         }
 
-        let row_response =
-            row_ui.selectable_label(is_selected, format!("{}  {}", icon.glyph(), label));
+        // Hint is right-aligned; the selectable row fills all space up to the hint so the
+        // selection highlight spans the full row (not just the label text width).
+        row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |rtl_ui| {
+            if let Some(hint_text) = hint {
+                rtl_ui.add(egui::Label::new(
+                    RichText::new(hint_text)
+                        .small()
+                        .color(Color32::from_gray(140)),
+                ));
+            }
 
-        if row_response.clicked() {
-            response.label_clicked = true;
-        }
-
-        if let Some(hint_text) = hint {
-            row_ui.with_layout(
-                egui::Layout::right_to_left(egui::Align::Center),
-                |right_ui| {
-                    right_ui.add(egui::Label::new(
-                        RichText::new(hint_text)
-                            .small()
-                            .color(Color32::from_gray(140)),
-                    ));
-                },
+            let row_height = rtl_ui.spacing().interact_size.y;
+            let fill_width = rtl_ui.available_width().max(0.0);
+            let row_response = rtl_ui.add_sized(
+                [fill_width, row_height],
+                egui::Button::selectable(is_selected, format!("{}  {}", icon.glyph(), label)),
             );
-        }
+
+            if row_response.clicked() {
+                response.label_clicked = true;
+            }
+        });
     });
 
     return response;
