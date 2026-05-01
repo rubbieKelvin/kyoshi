@@ -1,17 +1,17 @@
 # SPEC.md
 
 ## 1. Product Vision
-To provide the definitive lightweight avatar and stream-overlay ecosystem. It empowers creators to build procedural, physics-driven avatars via a web editor, share them via an integrated marketplace, and stream with them using a zero-latency native desktop client.
+To provide the definitive lightweight kyoshi and stream-overlay ecosystem. It empowers creators to build procedural, physics-driven kyoshis via a web editor, share them via an integrated marketplace, and stream with them using a zero-latency native desktop client.
 
 ## 2. Target Audience
-1. **VTubers / PNGtubers:** Streamers who want expressive avatars without the high CPU usage of Live2D/VTubeStudio.
-2. **Overlay Designers / Artists:** Creators who want to sell interactive stream widgets (tip jars, physical chat toys) and avatars on the marketplace.
+1. **VTubers / PNGtubers:** Streamers who want expressive kyoshis without the high CPU usage of Live2D/VTubeStudio.
+2. **Overlay Designers / Artists:** Creators who want to sell interactive stream widgets (tip jars, physical chat toys) and kyoshis on the marketplace.
 
 ## 3. Functional Requirements
 
-### 3.1. The Editor Workspace (`avatar-ui`)
+### 3.1. The Editor Workspace (`kyoshi-ui`)
 * **Hierarchical Rigging:** Drag-and-drop interface to parent image layers (e.g., dragging `HairBack.png` under the `Head` node).
-* **Physics Configurator:** Live UI sliders for `Stiffness` and `Damping` that immediately reflect on the avatar in the viewport when "Test Bounce" is clicked.
+* **Physics Configurator:** Live UI sliders for `Stiffness` and `Damping` that immediately reflect on the kyoshi in the viewport when "Test Bounce" is clicked.
 * **Timeline / State Editor:** An interface to define custom states. Users can set keyframes for scale, rotation, and translation for each image layer.
 
 ### 3.2. The Runtime Engine
@@ -21,8 +21,8 @@ To provide the definitive lightweight avatar and stream-overlay ecosystem. It em
 
 ### 3.3. Interactive Stream Environment
 * **Physics Sandbox:** The stream overlay is a bounded 2D physics world.
-* **Alerts as Objects:** New followers/donations drop as 2D objects that collide with the avatar's bounding box.
-* **Chat Commands:** Support for viewers typing `!bonk` to drop a specific item on the avatar.
+* **Alerts as Objects:** New followers/donations drop as 2D objects that collide with the kyoshi's bounding box.
+* **Chat Commands:** Support for viewers typing `!bonk` to drop a specific item on the kyoshi.
 
 ## 4. Technical Specifications
 

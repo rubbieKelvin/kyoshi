@@ -1,13 +1,29 @@
 [workspace]
 resolver = "2"
-members = ["crates/avatar-client-desktop","crates/avatar-client-wasm", "crates/avatar-ui","crates/avatar-core"]
+members = ["crates/kyoshi-client-desktop","crates/kyoshi-client-wasm", "crates/kyoshi-ui","crates/kyoshi-core"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
 
-# small optimization on dev profile
+[workspace.dependencies]
+kyoshi-core = { path = "crates/kyoshi-core" }
+kyoshi-ui   = { path = "crates/kyoshi-ui" }
+
+eframe = { version = "0.34.1", default-features = false }
+egui   = { version = "0.34.1", default-features = false }
+wgpu   = { version = "29.0", default-features = false }
+
+log = "0.4"
+env_logger = "0.11"
+
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = "0.3"
+console_error_panic_hook = "0.1"
+
+# small optimization on dev profile (Stole this from bevy)
 [profile.dev]
 opt-level = 1
 
