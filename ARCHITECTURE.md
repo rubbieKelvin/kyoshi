@@ -1,37 +1,44 @@
 # ARCHITECTURE.md
 
 ## 1. System Overview
-This project uses a modern web-first hybrid architecture. The application is a web app utilizing a standard frontend framework for the UI, and a high-performance Rust engine compiled to WebAssembly (Wasm) for 2D rendering and physics.
+This project employs a **Cross-Platform Rust Monorepo** pattern. By aggressively separating business logic (`avatar_core`), user interface (`avatar_ui`), and platform-specific wrappers (`client_desktop` / `client_wasm`), we achieve true "Write Once, Run Anywhere" capabilities without sacrificing native performance.
 
-## 2. High-Level Architecture Diagram
-* **Frontend Shell (HTML/CSS/JS):** Built with a modern framework (e.g., React, Svelte). Handles the Editor UI, timelines, property inspectors, and the Marketplace.
-* **The Bridge (`wasm-bindgen`):** Facilitates high-speed communication between the JavaScript DOM environment and the Rust Wasm engine.
-* **Core Engine (Rust / Wasm):** Manages the scene graph, hierarchical transformations, Hooke's Law spring physics, and procedural geometry.
-* **Rendering (`wgpu`):** The Rust engine uses `wgpu` to draw directly to a `<canvas>` element via WebGPU (with WebGL2 fallback).
+## 2. Crate Architecture & Responsibilities
 
-## 3. Component Breakdown
+### 2.1 `avatar-core` (The Engine)
+This crate is strictly `#[no_std]` compatible where possible, or completely devoid of UI and OS-level dependencies.
+* **Rendering (`wgpu`):** Manages the GPU connection. Uses WGSL shaders to draw textured quads. It exposes a rendering pipeline that takes a scene graph and draws it to a provided texture view.
+* **Physics Simulator:** Runs the fixed-timestep loop for the 2D physics engine. Implements Hooke's Law (`F = -kx - cv`) for secondary jiggle dynamics and basic rigid body collision for stream widgets.
+* **Animation State Machine:** Manages the active state (e.g., `Idle`, `Speaking`). Calculates interpolated transform matrices for all nodes in the hierarchical rig based on easing curves.
+* **Serializer:** Handles packing and unpacking `.rsav` (Rust Stream Avatar) archives.
 
-### A. Web Frontend (The Shell)
-* **`EditorUI`:** Manages drag-and-drop file imports, visual node trees, and the property sliders (stiffness, damping, scaling).
-* **`OverlayMode`:** A specific routing view (`/overlay`) that hides all UI and displays a 100% viewport, transparent `<canvas>` for OBS Browser Source integration.
-* **`AudioCapture` (Web Audio API):** Requests microphone permissions, captures PCM data via an `AnalyserNode`, and calculates basic FFT.
-* **`StreamClient` (WebSockets):** Connects to Twitch/YouTube chats to listen for commands and alerts.
+### 2.2 `avatar-ui` (The Editor)
+* **Framework:** `egui` (Immediate Mode GUI).
+* **Role:** Constructs the entire visual application. This includes the node-graph hierarchy tree, property inspectors, timeline scrubbers, and the main viewport.
+* **Integration:** It passes a rendering context to `avatar_core` to draw the avatar inside an `egui::Image` or custom rendering callback, allowing the avatar to be displayed *inside* the UI.
 
-### B. Rust/Wasm Engine (The Core)
-* **`ffi_bridge.rs`:** Exposes functions to JavaScript via `#[wasm_bindgen]` (e.g., `update_audio_data()`, `spawn_chat_entity()`, `set_physics_params()`).
-* **`scene_graph.rs`:** Manages the parent-child node hierarchy (Body -> Head -> Hair). Automatically calculates transform matrices for all children when a parent moves.
-* **`physics_sim.rs`:** Runs the procedural animation logic. Calculates spring dynamics (`F = -kx - cv`) and procedural sine-wave idling.
-* **`renderer.rs` (`wgpu`):** Manages GPU buffers, shaders (WGSL), and draws the quads/textures to the canvas.
+### 2.3 `avatar-client-desktop` (Native Runner)
+* **Windowing:** Uses `eframe` (egui framework) configured for transparent, borderless windows (crucial for OBS capture).
+* **Audio:** Uses `cpal` to hook directly into the OS audio subsystem. It spawns a high-priority background thread to fill a lock-free ring buffer with PCM data, which is then analyzed for volume (RMS) and pitch (FFT).
+* **Networking:** Uses `tokio` to manage async WebSocket connections to Twitch/YouTube.
 
-## 4. Data Flow Pipelines
+### 2.4 `avatar-client-wasm` (Web Runner)
+* **Wasm Bridge:** Uses `wasm-bindgen` to compile the `egui` application into a WebAssembly module.
+* **Audio:** JavaScript's `Web Audio API` (`AnalyserNode`) captures the microphone and passes the `Uint8Array` data buffer across the Wasm boundary every animation frame.
+* **Networking:** Uses the browser's native `WebSocket` API (via `web-sys`) to listen to stream events.
 
-### Audio-to-Animation Pipeline
-1. **JavaScript:** `AnalyserNode` gets microphone volume and frequency data.
-2. **Bridge:** `requestAnimationFrame` loop calls `wasm_engine.update_audio(volume, dominant_frequency)`.
-3. **Rust:** Translates `volume` into a Y-axis translation (Squash/Stretch) and `dominant_frequency` into a lip-sync viseme state.
-4. **Rust (`wgpu`):** Renders the updated frame to the canvas.
+## 3. Core Data Flows
 
-### Stream Event Pipeline
-1. **JavaScript:** WebSocket receives `!drop` command from Twitch.
-2. **Bridge:** JS calls `wasm_engine.trigger_event("drop", "username")`.
-3. **Rust:** Instantiates a 2D physics rigid body into the engine space. The engine calculates gravity and collisions against the Avatar's collision mesh.
+### The Audio Reactivity Pipeline
+1. **Capture:** `cpal` (Desktop) or Web Audio (Wasm) captures a frame of audio.
+2. **Analysis:** The audio processor calculates `RMS` (amplitude) and dominant frequency.
+3. **Engine Update:** The `avatar_core` state machine receives `{ amplitude: 0.8, frequency: 450.0 }`.
+4. **Kinematics:** The state machine applies a "Squash and Stretch" matrix transformation to the `Body` node, and maps the frequency to a specific mouth sprite (Viseme).
+5. **Render:** The `wgpu` pipeline draws the updated vertices to the screen.
+
+### Animation State Transitions (Lerping)
+When the user triggers a transition from `Idle` to `Cheering`:
+* The Engine sets `transition_time = 0.0`.
+* For `duration` (e.g., 0.3s), every tick, the Engine calculates:
+  `CurrentTransform = Lerp(IdleTransform, CheeringTransform, ease_in_out(time))`
+* This guarantees fluid, Live2D-like motion without manual in-between framing.

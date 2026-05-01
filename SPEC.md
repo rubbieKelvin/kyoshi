@@ -1,28 +1,62 @@
 # SPEC.md
 
 ## 1. Product Vision
-A web-first, high-performance streaming avatar engine and interactive overlay ecosystem. By combining the accessibility of the web with the power of WebGPU and Rust, it provides a "zero-installation" professional VTubing and widget platform. Streamers simply build their avatar in the browser and paste a URL into OBS.
+To provide the definitive lightweight avatar and stream-overlay ecosystem. It empowers creators to build procedural, physics-driven avatars via a web editor, share them via an integrated marketplace, and stream with them using a zero-latency native desktop client.
 
 ## 2. Target Audience
-* **Streamers:** Looking for lightweight, interactive avatars and stream widgets (tip jars, mini-games) without the heavy CPU load of traditional desktop apps.
-* **Artists:** Needing a sophisticated procedural rigging tool with a built-in marketplace to sell their creations.
+1. **VTubers / PNGtubers:** Streamers who want expressive avatars without the high CPU usage of Live2D/VTubeStudio.
+2. **Overlay Designers / Artists:** Creators who want to sell interactive stream widgets (tip jars, physical chat toys) and avatars on the marketplace.
 
-## 3. Core Features & Specifications
+## 3. Functional Requirements
 
-### 3.1. The Canvas (Web Editor)
-* **Drag-and-Drop Rigging:** Import separated PNGs and visually construct a hierarchical skeleton.
-* **Procedural Shapes:** Generate vector shapes (circles, squares, custom polygons) natively in the engine, offloading geometry calculations to Wasm.
-* **Physics Configurator:** UI sliders mapped directly to the Wasm physics engine for real-time adjustments to stiffness and damping.
+### 3.1. The Editor Workspace (`avatar-ui`)
+* **Hierarchical Rigging:** Drag-and-drop interface to parent image layers (e.g., dragging `HairBack.png` under the `Head` node).
+* **Physics Configurator:** Live UI sliders for `Stiffness` and `Damping` that immediately reflect on the avatar in the viewport when "Test Bounce" is clicked.
+* **Timeline / State Editor:** An interface to define custom states. Users can set keyframes for scale, rotation, and translation for each image layer.
 
-### 3.2. Avatar Engine Runtime (`wgpu`)
-* **Audio Reactivity:** "Squash and Stretch" body dynamics and frequency-mapped visemes (lip-sync).
-* **Spring Physics:** Real-time calculation of secondary motion (hair jiggle, accessory bounce) using damped Hooke's Law.
-* **Custom Shaders:** Apply WGSL shaders to the avatar (e.g., glowing outlines, drop shadows).
+### 3.2. The Runtime Engine
+* **Mic-Driven Animation:** Automatic scaling/stretching based on input volume.
+* **Lip Sync (Visemes):** Support for replacing mouth sprites based on basic frequency thresholds.
+* **Secondary Motion:** The engine must automatically lag and bounce child nodes (hair, accessories) when their parent nodes move, based on Hooke's Law.
 
-### 3.3. OBS Integration & Stream Widgets
-* **Transparent Browser Source:** A dedicated `/overlay` route that renders the `wgpu` canvas with a transparent background.
-* **Interactive Chat Elements:** Chat commands and donations drop as physical objects into the `wgpu` canvas, colliding with the avatar.
+### 3.3. Interactive Stream Environment
+* **Physics Sandbox:** The stream overlay is a bounded 2D physics world.
+* **Alerts as Objects:** New followers/donations drop as 2D objects that collide with the avatar's bounding box.
+* **Chat Commands:** Support for viewers typing `!bonk` to drop a specific item on the avatar.
 
-### 3.4. The `.rsav` Ecosystem
-* Avatars and settings are bundled into an `.rsav` (Rust Stream Avatar) archive format.
-* The web platform hosts a community marketplace to browse and load `.rsav` files seamlessly into the web editor.
+## 4. Technical Specifications
+
+### 4.1. The `.rsav` File Format
+The primary artifact shared on the marketplace. It is a ZIP archive containing:
+1. `rig.json`: The layout of nodes, states, and physics parameters.
+2. `/assets/`: The raw `.png` images and custom `.wgsl` shaders.
+
+**Example `rig.json` Schema Segment:**
+```json
+{
+  "version": "1.0",
+  "nodes": [
+    {
+      "id": "head",
+      "parent": "body",
+      "asset": "head_base.png",
+      "transform": { "x": 0, "y": -120, "scale": 1.0 }
+    },
+    {
+      "id": "hair_front",
+      "parent": "head",
+      "asset": "hair.png",
+      "physics": {
+        "enabled": true,
+        "stiffness": 0.15,
+        "damping": 0.8
+      }
+    }
+  ],
+  "states": { ... }
+}
+```
+
+### 4.2. Performance Constraints
+* **Desktop Client:** Must maintain 60fps at < 5% CPU utilization on a standard modern CPU, ensuring no impact on the user's game performance.
+* **Web Client:** Must load under 3 seconds (optimized Wasm binary size < 5MB).

@@ -1,41 +1,42 @@
 # MILESTONE.md
 
-## Phase 1: The Wasm/wgpu Foundation
-**Goal:** Prove the core tech stack and rendering pipeline.
-* [ ] Set up Rust `cdylib` library with `wasm-bindgen` and `wgpu`.
-* [ ] Set up a basic web frontend (Vite + React/Svelte).
-* [ ] Successfully render a `wgpu` colored triangle to an HTML5 `<canvas>` via Wasm.
-* [ ] Expose a basic JavaScript-to-Rust function (e.g., changing the triangle's color via an HTML button).
+## Phase 1: Engine Foundation & Monorepo Setup
+**Goal:** Establish the cross-platform Rust architecture and render a basic `wgpu` shape.
+* [ ] Initialize Cargo workspace (`avatar_core`, `avatar_ui`, `client_desktop`, `client_wasm`).
+* [ ] Set up `eframe` windowing in `client_desktop`.
+* [ ] Implement basic `wgpu` rendering pipeline in `avatar_core` (render a textured quad).
+* [ ] Ensure the app compiles and runs in both Native and WebAssembly targets.
 
-## Phase 2: The Avatar Engine (Rust Core)
-**Goal:** Build the 2D scene graph and physics engine.
-* [ ] Implement a basic hierarchical Scene Graph (parent/child transforms).
-* [ ] Render 2D textured quads (sprites) using `wgpu`.
-* [ ] Implement the `PhysicsSim` module (Hooke's Law for jiggle physics).
-* [ ] Expose an update loop so JavaScript's `requestAnimationFrame` can tick the Rust engine.
+## Phase 2: The Scene Graph & Physics Math
+**Goal:** Build the hierarchical rig system.
+* [ ] Implement `Node2D` struct with local and global transform matrices.
+* [ ] Implement parent-child coordinate cascading (when the body moves, the head moves).
+* [ ] Implement `PhysicsSim`: apply `F = -kx - cv` to designated nodes.
+* [ ] Create a hardcoded test rig to verify "jiggle" mechanics visually.
 
-## Phase 3: Audio & Reactivity
-**Goal:** Make the avatar respond to the microphone.
-* [ ] Implement JS Web Audio API to capture microphone input.
-* [ ] Extract RMS (volume) and pass it to the Wasm engine per frame.
-* [ ] Map volume data in Rust to Y-axis scaling (Squash & Stretch).
-* [ ] (Optional MVP) Extract basic FFT frequency bands to map to 3 distinct mouth sprites.
-
-## Phase 4: The Editor UI
+## Phase 3: The `egui` Editor UI
 **Goal:** Build the visual tools for users to assemble avatars.
-* [ ] Build the UI shell: properties panel, hierarchy tree, and canvas viewport.
-* [ ] Implement drag-and-drop file loading (parsing images into `wgpu` textures).
-* [ ] Bind UI sliders (Stiffness, Damping) to Wasm state variables in real-time.
-* [ ] Create the `/overlay` routing view (hiding the UI for OBS).
+* [ ] Build the Main Layout (Viewport center, Hierarchy left, Inspector right).
+* [ ] Implement drag-and-drop file loading (parsing PNGs into `wgpu` textures).
+* [ ] Bind UI sliders (Stiffness, Damping) to `avatar_core` state variables in real-time.
+* [ ] Create the State Machine editor panel (adding states and tweaking transform offsets).
 
-## Phase 5: Stream Interactivity & Physics Integration
-**Goal:** Turn the overlay into a playable sandbox.
-* [ ] Implement Twitch/YouTube WebSocket listener in the frontend.
-* [ ] Add rigid body physics to the Wasm engine (gravity, basic bounding box collisions).
-* [ ] Map chat commands (`!drop`) to spawn physical entities in the Wasm canvas.
+## Phase 4: Audio Reactivity & Desktop Polish
+**Goal:** Make the avatar respond to the microphone locally.
+* [ ] Integrate `cpal` in `client_desktop` to capture microphone PCM data.
+* [ ] Implement RMS (volume) calculation and pass it to the engine.
+* [ ] Map engine volume to the root node's Y-axis scaling (Squash & Stretch).
+* [ ] Configure OS-specific window settings for transparent background (OBS compatibility).
 
-## Phase 6: Packaging & Marketplace (V1 Release)
-**Goal:** Allow users to save, share, and discover avatars.
-* [ ] Implement `.rsav` packaging (zipping JSON configs and base64/binary image data).
-* [ ] Implement loading/parsing `.rsav` files in the browser.
-* [ ] Build a basic marketplace UI grid to fetch pre-made avatars from a server.
+## Phase 5: WebAssembly Polish & WebAudio
+**Goal:** Achieve feature parity on the web.
+* [ ] Implement the `Web Audio API` bridge via `wasm-bindgen` for `client_wasm`.
+* [ ] Handle browser permission flows (user must click to enable mic).
+* [ ] Implement `.rsav` packaging (zipping JSON and images) and allow browser downloads.
+
+## Phase 6: Stream Interactivity & Marketplace
+**Goal:** Turn the overlay into an interactive ecosystem.
+* [ ] Add rigid body physics (gravity, collision boundaries) to the `wgpu` space.
+* [ ] Implement Twitch/YouTube WebSocket listeners.
+* [ ] Map chat commands (`!drop`) to spawn physical entities that interact with the avatar.
+* [ ] Build the `web_marketplace` frontend (React/Next.js) to host `.rsav` downloads.
