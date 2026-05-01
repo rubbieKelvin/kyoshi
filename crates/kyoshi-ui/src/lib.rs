@@ -1,6 +1,7 @@
 use kyoshi_core::prelude::RenderState;
 
 pub struct KyoshiApp {
+    /// Placeholder `kyoshi_core::RenderState` until the viewport runs the real `wgpu` path.
     _render: RenderState,
 }
 

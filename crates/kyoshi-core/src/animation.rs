@@ -5,71 +5,91 @@ use crate::transform::Transform2;
 
 pub type StateId = String;
 
+/// In-flight blend between two named animation states.
 #[derive(Clone, Debug)]
 pub struct Transition {
+    /// Pose key in [`AnimationStateMachine::states`] when the blend began (typically the old steady state).
     pub from: StateId,
+    /// Pose set being blended toward when the transition completes.
     pub to: StateId,
+    /// Total blend duration in seconds (`elapsed_secs` runs from `0` up to this value).
     pub duration_secs: f32,
+    /// Time spent in this transition so far, in seconds; used to compute the easing input.
     pub elapsed_secs: f32,
+    /// Easing curve applied to the linear `elapsed / duration` ratio before per-node lerp.
     pub easing: Easing,
 }
 
+/// Dense absolute local poses per logical state, plus optional timed transitions.
 #[derive(Clone, Debug)]
 pub struct AnimationStateMachine {
+    /// Length of every pose vector in [`Self::states`] (matches rig [`crate::rig::Rig::node_count`]).
     node_count: usize,
+    /// Named animation states; each value is a dense `Vec` of absolute locals, one per node index.
     pub states: HashMap<StateId, Vec<Transform2>>,
+    /// Steady pose when no transition is playing (also the starting point for the next blend).
     current: StateId,
+    /// When `Some`, [`Self::sample_locals`] lerps between `from` and `to`.
     transition: Option<Transition>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AnimationStateMachineError {
-    UnknownState(StateId),
+    /// Requested state key missing from [`AnimationStateMachine::states`].
+    UnknownState(
+        /// State id that was not present in the machine's map.
+        StateId,
+    ),
     WrongPoseLength {
+        /// Which state's pose vector had the wrong length.
         state: StateId,
+        /// Required length (`node_count`).
         expected: usize,
+        /// Observed pose length in the map.
         actual: usize,
     },
+    /// [`AnimationStateMachine::begin_transition`] was called with `duration_secs <= 0`.
     ZeroOrNegativeTransitionDuration,
 }
 
 impl AnimationStateMachine {
+    /// Builds a machine; every pose vector must have length `node_count` and `initial` must exist.
     pub fn try_new(
         node_count: usize,
-        initial_state: StateId,
-        poses: HashMap<StateId, Vec<Transform2>>,
+        initial_state_id: StateId,
+        poses_by_state: HashMap<StateId, Vec<Transform2>>,
     ) -> Result<Self, AnimationStateMachineError> {
-        for (id, pose) in &poses {
-            if pose.len() != node_count {
+        for (state_id, local_pose) in &poses_by_state {
+            if local_pose.len() != node_count {
                 return Err(AnimationStateMachineError::WrongPoseLength {
-                    state: id.clone(),
+                    state: state_id.clone(),
                     expected: node_count,
-                    actual: pose.len(),
+                    actual: local_pose.len(),
                 });
             }
         }
 
         let machine = Self {
             node_count,
-            states: poses,
-            current: initial_state.clone(),
+            states: poses_by_state,
+            current: initial_state_id.clone(),
             transition: None,
         };
 
-        machine.validate_state_pose(&initial_state)?;
+        machine.validate_state_pose(&initial_state_id)?;
         return Ok(machine);
     }
 
-    fn validate_state_pose(&self, state: &StateId) -> Result<(), AnimationStateMachineError> {
-        let pose = self
+    fn validate_state_pose(&self, state_id: &StateId) -> Result<(), AnimationStateMachineError> {
+        let local_pose = self
             .states
-            .get(state)
-            .ok_or_else(|| AnimationStateMachineError::UnknownState(state.clone()))?;
-        if pose.len() != self.node_count {
+            .get(state_id)
+            .ok_or_else(|| AnimationStateMachineError::UnknownState(state_id.clone()))?;
+        if local_pose.len() != self.node_count {
             return Err(AnimationStateMachineError::WrongPoseLength {
-                state: state.clone(),
+                state: state_id.clone(),
                 expected: self.node_count,
-                actual: pose.len(),
+                actual: local_pose.len(),
             });
         }
         return Ok(());
@@ -83,21 +103,22 @@ impl AnimationStateMachine {
         return self.transition.as_ref();
     }
 
+    /// Starts blending toward `target_state_id` over `duration_secs` using `easing`.
     pub fn begin_transition(
         &mut self,
-        to: StateId,
+        target_state_id: StateId,
         duration_secs: f32,
         easing: Easing,
     ) -> Result<(), AnimationStateMachineError> {
         if duration_secs <= 0.0 {
             return Err(AnimationStateMachineError::ZeroOrNegativeTransitionDuration);
         }
-        self.validate_state_pose(&to)?;
+        self.validate_state_pose(&target_state_id)?;
 
-        let from = self.current.clone();
+        let source_state_id = self.current.clone();
         self.transition = Some(Transition {
-            from,
-            to,
+            from: source_state_id,
+            to: target_state_id,
             duration_secs,
             elapsed_secs: 0.0,
             easing,
@@ -105,50 +126,54 @@ impl AnimationStateMachine {
         return Ok(());
     }
 
+    /// Advances transition time; call [`Self::sample_locals`] after to read the blended pose.
     pub fn step(&mut self, dt_secs: f32) {
-        if let Some(trans) = &mut self.transition {
-            trans.elapsed_secs += dt_secs;
-            if trans.elapsed_secs >= trans.duration_secs {
-                self.current = trans.to.clone();
+        if let Some(transition) = &mut self.transition {
+            transition.elapsed_secs += dt_secs;
+            if transition.elapsed_secs >= transition.duration_secs {
+                self.current = transition.to.clone();
                 self.transition = None;
             }
         }
     }
 
+    /// Current locals: either the steady state or an eased blend between transition endpoints.
     pub fn sample_locals(&self) -> Result<Vec<Transform2>, AnimationStateMachineError> {
         match &self.transition {
             None => self.locals_for_state(&self.current),
-            Some(trans) => {
-                let alpha_raw = trans.elapsed_secs / trans.duration_secs;
-                let alpha_raw = alpha_raw.clamp(0.0, 1.0);
-                let t = apply_easing(trans.easing, alpha_raw);
-                let a = self.locals_for_state(&trans.from)?;
-                let b = self.locals_for_state(&trans.to)?;
-                let blended = a
+            Some(transition) => {
+                let blend_linear = transition.elapsed_secs / transition.duration_secs;
+                let blend_unit_interval = blend_linear.clamp(0.0, 1.0);
+                let eased_blend = apply_easing(transition.easing, blend_unit_interval);
+                let from_locals = self.locals_for_state(&transition.from)?;
+                let to_locals = self.locals_for_state(&transition.to)?;
+                let blended_local_transforms: Vec<Transform2> = from_locals
                     .iter()
-                    .zip(b.iter())
-                    .map(|(x, y)| Transform2::lerp(*x, *y, t))
+                    .zip(to_locals.iter())
+                    .map(|(from_transform, to_transform)| {
+                        Transform2::lerp(*from_transform, *to_transform, eased_blend)
+                    })
                     .collect();
-                return Ok(blended);
+                return Ok(blended_local_transforms);
             }
         }
     }
 
     fn locals_for_state(
         &self,
-        state: &StateId,
+        state_id: &StateId,
     ) -> Result<Vec<Transform2>, AnimationStateMachineError> {
-        let pose = self
+        let local_pose = self
             .states
-            .get(state)
-            .ok_or_else(|| AnimationStateMachineError::UnknownState(state.clone()))?;
-        if pose.len() != self.node_count {
+            .get(state_id)
+            .ok_or_else(|| AnimationStateMachineError::UnknownState(state_id.clone()))?;
+        if local_pose.len() != self.node_count {
             return Err(AnimationStateMachineError::WrongPoseLength {
-                state: state.clone(),
+                state: state_id.clone(),
                 expected: self.node_count,
-                actual: pose.len(),
+                actual: local_pose.len(),
             });
         }
-        return Ok(pose.clone());
+        return Ok(local_pose.clone());
     }
 }

@@ -5,4 +5,5 @@
 - Make sure to break down complex functions into smaller functions, and bigger file into smaller files with dedicated logic
 - When creating components (ui or whatever). a component should always be in it's own file.
 - Always create tests in tests/ files. never create tests in our normal files.
-- Never use short variable names, they are unreadable. eg instead of `let n = 0`, use `let node_count = 0`.
+- Never use short variable names, they are unreadable. eg instead of `let n = 0`, use `let node_count = 0` (This strictness does not apply to struct fields).
+- Struct fields should always have a docstring to understand what they are used for & their purpose.

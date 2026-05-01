@@ -3,8 +3,9 @@ use kyoshi_core::prelude::*;
 use kyoshi_core::types;
 use std::collections::HashMap;
 
-fn approx_vec2(a: Vec2, b: Vec2, eps: f32) -> bool {
-    return (a - b).length() < eps;
+/// Returns true when two vectors are within `epsilon` in Euclidean distance.
+fn vec2_approx_equal(first: Vec2, second: Vec2, epsilon: f32) -> bool {
+    return (first - second).length() < epsilon;
 }
 
 #[test]
@@ -25,16 +26,16 @@ fn hierarchy_world_transforms_accumulate_parents() {
     ];
 
     let rig = Rig::try_new(nodes).expect("valid tree");
-    let locals = vec![
+    let display_locals = vec![
         Transform2::IDENTITY.to_affine(),
         Transform2::new(Vec2::new(10.0, 20.0), 0.0, Vec2::ONE).to_affine(),
     ];
 
-    let worlds = solve_world_transforms(&rig, &locals).expect("solve");
-    assert_eq!(worlds.len(), 2);
-    assert_eq!(worlds[0], Affine2::IDENTITY);
-    assert!(approx_vec2(
-        worlds[1].translation,
+    let world_transforms = solve_world_transforms(&rig, &display_locals).expect("solve");
+    assert_eq!(world_transforms.len(), 2);
+    assert_eq!(world_transforms[0], Affine2::IDENTITY);
+    assert!(vec2_approx_equal(
+        world_transforms[1].translation,
         Vec2::new(10.0, 20.0),
         1e-5
     ));
@@ -57,29 +58,34 @@ fn animation_blends_halfway_linear() {
         },
     ];
     let rig = Rig::try_new(nodes).expect("rig");
-    let n = rig.node_count();
+    let node_count = rig.node_count();
 
-    let idle = vec![Transform2::IDENTITY; n];
-    let speak = vec![
+    let idle_pose = vec![Transform2::IDENTITY; node_count];
+    let speaking_pose = vec![
         Transform2::IDENTITY,
         Transform2::new(Vec2::new(100.0, 0.0), 0.0, Vec2::ONE),
     ];
 
-    let mut poses = HashMap::new();
-    poses.insert("idle".into(), idle);
-    poses.insert("speaking".into(), speak);
+    let mut poses_by_state = HashMap::new();
+    poses_by_state.insert("idle".into(), idle_pose);
+    poses_by_state.insert("speaking".into(), speaking_pose);
 
-    let mut machine = AnimationStateMachine::try_new(n, "idle".into(), poses).expect("machine");
+    let mut machine =
+        AnimationStateMachine::try_new(node_count, "idle".into(), poses_by_state).expect("machine");
     machine
         .begin_transition("speaking".into(), 2.0, Easing::Linear)
         .expect("transition");
     machine.step(1.0);
 
-    let blended = machine.sample_locals().expect("sample");
-    assert_eq!(blended.len(), n);
-    assert!(approx_vec2(blended[0].translation, Vec2::ZERO, 1e-5));
-    assert!(approx_vec2(
-        blended[1].translation,
+    let blended_locals = machine.sample_locals().expect("sample");
+    assert_eq!(blended_locals.len(), node_count);
+    assert!(vec2_approx_equal(
+        blended_locals[0].translation,
+        Vec2::ZERO,
+        1e-5
+    ));
+    assert!(vec2_approx_equal(
+        blended_locals[1].translation,
         Vec2::new(50.0, 0.0),
         1e-4
     ));
@@ -105,26 +111,26 @@ fn spring_offset_decays_after_impulse() {
         },
     ];
     let rig = Rig::try_new(nodes).expect("rig");
-    let mut sim = PhysicsSim::new_for_rig(&rig);
+    let mut physics_sim = PhysicsSim::new_for_rig(&rig);
 
-    sim.impulse_translation(NodeIndex(1), Vec2::new(6.0, 0.0));
+    physics_sim.impulse_translation(NodeIndex(1), Vec2::new(6.0, 0.0));
 
-    let dt = 1.0 / 60.0;
-    let animated_idle = vec![Transform2::IDENTITY; rig.node_count()];
-    let mut final_len = 0.0f32;
-    for _ in 0..360 {
-        sim.step_fixed(&rig, dt);
-        let locals = sim.apply_offsets(&animated_idle);
-        final_len = locals[1].translation.length();
-        assert!(final_len.is_finite());
+    let fixed_dt_secs = 1.0 / 60.0;
+    let animated_rest_pose = vec![Transform2::IDENTITY; rig.node_count()];
+    let mut last_offset_length = 0.0f32;
+    for _step_index in 0..360 {
+        physics_sim.step_fixed(&rig, fixed_dt_secs);
+        let display_locals = physics_sim.apply_offsets(&animated_rest_pose);
+        last_offset_length = display_locals[1].translation.length();
+        assert!(last_offset_length.is_finite());
     }
 
-    assert!(final_len < 0.08);
+    assert!(last_offset_length < 0.08);
 }
 
 #[test]
 fn rig_definition_v1_roundtrips_json() {
-    let def = types::v1::RigDefinition {
+    let definition = types::v1::RigDefinition {
         version: "1.0".into(),
         nodes: vec![types::v1::NodeDefinition {
             id: "head".into(),
@@ -143,10 +149,10 @@ fn rig_definition_v1_roundtrips_json() {
         }],
     };
 
-    let json = serde_json::to_string(&def).expect("serialize");
-    let back: types::v1::RigDefinition = serde_json::from_str(&json).expect("deserialize");
+    let json = serde_json::to_string(&definition).expect("serialize");
+    let parsed: types::v1::RigDefinition = serde_json::from_str(&json).expect("deserialize");
 
-    assert_eq!(back.version, def.version);
-    assert_eq!(back.nodes.len(), 1);
-    assert_eq!(back.nodes[0].id, "head");
+    assert_eq!(parsed.version, definition.version);
+    assert_eq!(parsed.nodes.len(), 1);
+    assert_eq!(parsed.nodes[0].id, "head");
 }

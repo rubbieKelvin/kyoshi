@@ -14,7 +14,7 @@
 //! 2. Step [`crate::physics::PhysicsSim::step_fixed`] so offsets decay toward the animated pose as
 //!    equilibrium (`F = -k x - c v` on translation/rotation offsets).
 //! 3. Apply offsets via [`crate::physics::PhysicsSim::apply_offsets`] → display locals (`Affine2`).
-//! 4. Solve hierarchy using [`crate::rig_solver::solve_world_transforms`] → world `Affine2` chain.
+//! 4. Solve hierarchy using [`crate::rig::solver::solve_world_transforms`] → world `Affine2` chain.
 
 pub mod animation;
 pub mod easing;

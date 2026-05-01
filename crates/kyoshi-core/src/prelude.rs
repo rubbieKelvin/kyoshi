@@ -1,3 +1,5 @@
+//! Common engine exports for app crates (`ui`, desktop, wasm).
+
 pub use crate::animation::AnimationStateMachine;
 pub use crate::easing::Easing;
 pub use crate::physics::PhysicsSim;

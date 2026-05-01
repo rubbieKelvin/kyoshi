@@ -4,15 +4,16 @@ pub enum Easing {
     Smoothstep,
 }
 
-/// Maps `t_clamped ∈ [0,1]` through the easing curve (also clamps input).
-pub fn apply(easing: Easing, t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    return match easing {
-        Easing::Linear => t,
-        Easing::Smoothstep => smoothstep(t),
+/// Maps a scalar in roughly `[0, 1]` through the easing curve (input is clamped).
+pub fn apply(curve: Easing, unit_interval: f32) -> f32 {
+    let clamped = unit_interval.clamp(0.0, 1.0);
+    return match curve {
+        Easing::Linear => clamped,
+        Easing::Smoothstep => smoothstep(clamped),
     };
 }
 
-fn smoothstep(t: f32) -> f32 {
-    return t * t * (3.0 - 2.0 * t);
+/// Standard smooth Hermite step on `[0, 1]`.
+fn smoothstep(unit_interval: f32) -> f32 {
+    return unit_interval * unit_interval * (3.0 - 2.0 * unit_interval);
 }
