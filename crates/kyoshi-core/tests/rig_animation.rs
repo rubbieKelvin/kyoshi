@@ -32,6 +32,7 @@ fn hierarchy_world_transforms_accumulate_parents() {
     ];
 
     let world_transforms = solve_world_transforms(&rig, &display_locals).expect("solve");
+
     assert_eq!(world_transforms.len(), 2);
     assert_eq!(world_transforms[0], Affine2::IDENTITY);
     assert!(vec2_approx_equal(

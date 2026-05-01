@@ -20,9 +20,9 @@ impl NodeIndex {
 /// Spring parameters for secondary motion on a node (`F = -k x - c v` on offsets).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NodePhysicsParams {
-    /// Spring constant `k` in `F = -k x - c v` applied to offset translation and rotation.
+    /// Spring constant `k` applied to offset translation and rotation.
     pub stiffness: f32,
-    /// Damping coefficient `c` in `F = -k x - c v` (higher values dissipate motion faster).
+    /// Damping coefficient `c` higher value dissipate motion faster.
     pub damping: f32,
 }
 
@@ -42,7 +42,7 @@ pub struct Node {
 /// Validated hierarchy plus a cached parent-before-child visit order for solving.
 #[derive(Clone, Debug)]
 pub struct Rig {
-    /// All nodes in builder order; array index `i` is wrapped as `NodeIndex(i as u32)`.
+    /// All nodes in builder order
     pub(crate) nodes: Vec<Node>,
     /// Visit sequence where each node appears after its parent (used by [`crate::rig::solver::solve_world_transforms`]).
     pub(crate) propagation_order: Vec<NodeIndex>,
@@ -130,12 +130,10 @@ fn compute_propagation_order(nodes: &[Node]) -> Result<Vec<NodeIndex>, RigBuildE
         return Err(RigBuildError::CycleOrUnreachableNodes);
     }
 
-    return Ok(
-        preorder_indices
-            .into_iter()
-            .map(|node_array_index| NodeIndex(node_array_index as u32))
-            .collect(),
-    );
+    return Ok(preorder_indices
+        .into_iter()
+        .map(|node_array_index| NodeIndex(node_array_index as u32))
+        .collect());
 }
 
 /// Depth-first preorder from `current_node_array_index`, pushing each node once.
