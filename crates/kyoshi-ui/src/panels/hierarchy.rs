@@ -58,10 +58,10 @@ fn draw_node_subtree(
     let node = &session.rig.nodes()[node_array_index];
     let display_name = node.name.clone();
     let has_children = !children_by_parent[node_array_index].is_empty();
-    let icon_for_node = if depth == 0 {
-        Icon::Group
-    } else if node.physics.is_some() {
+    let icon_for_node = if node.physics.is_some() {
         Icon::Spring
+    } else if has_children {
+        Icon::Group
     } else {
         Icon::Node
     };

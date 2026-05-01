@@ -8,6 +8,7 @@ use egui::{Color32, RichText, Ui};
 
 use crate::editor_session::{BottomTab, EditorSession};
 use crate::panels::{assets, log, state_machine};
+use crate::ui::icons::Icon;
 use crate::ui::tabs::tab_strip;
 
 /// Renders the bottom panel contents.
@@ -28,7 +29,7 @@ fn draw_bottom_header(ui: &mut Ui, session: &mut EditorSession) {
             if error_count > 0 {
                 let error_color = Color32::from_rgb(0xd0, 0x55, 0x55);
                 right_ui.add(egui::Label::new(
-                    RichText::new(format!("{error_count} errors"))
+                    RichText::new(format!("{} {} errors", Icon::Error.glyph(), error_count))
                         .small()
                         .color(error_color),
                 ));

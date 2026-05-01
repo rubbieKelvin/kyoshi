@@ -21,9 +21,27 @@ const SMALL_FONT_SIZE: f32 = 11.0;
 
 /// Installs the Kyoshi dark theme into the given [`egui::Context`].
 ///
-/// Idempotent: re-applying with the same context simply overwrites the prior
-/// style. Call once from `KyoshiApp::new`.
+/// Loads the phosphor icon font as a fallback for the proportional family,
+/// then applies the dark visuals and the tuned spacing/text styles. Idempotent:
+/// re-applying with the same context simply overwrites the prior fonts/style.
+/// Call once from `KyoshiApp::new`.
 pub fn install(ctx: &Context) {
+    install_fonts(ctx);
+    install_visuals_and_style(ctx);
+}
+
+/// Loads the phosphor regular font and registers it as a fallback for the
+/// default `Proportional` family. After this call, any text containing
+/// phosphor icon strings (e.g. `egui_phosphor::regular::FOLDER`) renders the
+/// glyph automatically — no per-call font family override required.
+fn install_fonts(ctx: &Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    ctx.set_fonts(fonts);
+}
+
+/// Applies the tuned dark visuals plus the Rerun-style spacing and text styles.
+fn install_visuals_and_style(ctx: &Context) {
     let mut visuals = Visuals::dark();
 
     // Side panels are a touch darker than the viewport so the workspace reads
@@ -34,7 +52,8 @@ pub fn install(ctx: &Context) {
     visuals.faint_bg_color = Color32::from_rgb(0x22, 0x24, 0x28);
 
     // Soften separators to barely-visible hairlines.
-    visuals.widgets.noninteractive.bg_stroke = Stroke::new(1.0, Color32::from_rgb(0x2c, 0x2f, 0x34));
+    visuals.widgets.noninteractive.bg_stroke =
+        Stroke::new(1.0, Color32::from_rgb(0x2c, 0x2f, 0x34));
     visuals.window_stroke = Stroke::new(1.0, Color32::from_rgb(0x2c, 0x2f, 0x34));
 
     // Muted blue accent for selection rows and active controls.
@@ -45,32 +64,28 @@ pub fn install(ctx: &Context) {
     ctx.set_visuals(visuals);
 
     let mut style = (*ctx.global_style()).clone();
+
     style.spacing.item_spacing = egui::vec2(6.0, 4.0);
     style.spacing.indent = 14.0;
     style.spacing.button_padding = egui::vec2(6.0, 2.0);
     style.spacing.interact_size.y = 20.0;
     style.spacing.menu_margin = egui::Margin::same(4);
 
-    style.text_styles.insert(
-        TextStyle::Body,
-        FontId::proportional(BODY_FONT_SIZE),
-    );
-    style.text_styles.insert(
-        TextStyle::Button,
-        FontId::proportional(BODY_FONT_SIZE),
-    );
-    style.text_styles.insert(
-        TextStyle::Heading,
-        FontId::proportional(HEADING_FONT_SIZE),
-    );
-    style.text_styles.insert(
-        TextStyle::Monospace,
-        FontId::monospace(MONO_FONT_SIZE),
-    );
-    style.text_styles.insert(
-        TextStyle::Small,
-        FontId::proportional(SMALL_FONT_SIZE),
-    );
+    style
+        .text_styles
+        .insert(TextStyle::Body, FontId::proportional(BODY_FONT_SIZE));
+    style
+        .text_styles
+        .insert(TextStyle::Button, FontId::proportional(BODY_FONT_SIZE));
+    style
+        .text_styles
+        .insert(TextStyle::Heading, FontId::proportional(HEADING_FONT_SIZE));
+    style
+        .text_styles
+        .insert(TextStyle::Monospace, FontId::monospace(MONO_FONT_SIZE));
+    style
+        .text_styles
+        .insert(TextStyle::Small, FontId::proportional(SMALL_FONT_SIZE));
     // A custom named text style for the brand label so the top bar can
     // distinguish itself from generic headings.
     style.text_styles.insert(

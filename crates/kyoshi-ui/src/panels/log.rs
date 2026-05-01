@@ -37,21 +37,27 @@ pub fn show(ui: &mut Ui, session: &mut EditorSession) {
         .stick_to_bottom(true)
         .show(ui, |scroll_ui| {
             for entry in &session.log_entries {
-                scroll_ui.horizontal(|row_ui| {
-                    let (level_color, level_label) = match entry.level {
-                        LogLevel::Info => (Color32::from_gray(160), entry.level.short_label()),
-                        LogLevel::Warn => {
-                            (Color32::from_rgb(0xd0, 0xa0, 0x4a), entry.level.short_label())
-                        }
-                        LogLevel::Error => {
-                            (Color32::from_rgb(0xd0, 0x55, 0x55), entry.level.short_label())
-                        }
-                    };
-                    row_ui.add(egui::Label::new(
-                        RichText::new(level_label).monospace().color(level_color),
-                    ));
-                    row_ui.add(egui::Label::new(RichText::new(&entry.message)));
-                });
+                draw_log_entry(scroll_ui, entry);
             }
         });
+}
+
+/// Renders one log row: severity icon + short level tag + message body.
+fn draw_log_entry(ui: &mut Ui, entry: &crate::editor_session::LogEntry) {
+    let (level_color, level_icon) = match entry.level {
+        LogLevel::Info => (Color32::from_gray(160), Icon::Info),
+        LogLevel::Warn => (Color32::from_rgb(0xd0, 0xa0, 0x4a), Icon::Warn),
+        LogLevel::Error => (Color32::from_rgb(0xd0, 0x55, 0x55), Icon::Error),
+    };
+    ui.horizontal(|row_ui| {
+        row_ui.add(egui::Label::new(
+            RichText::new(level_icon.glyph()).color(level_color),
+        ));
+        row_ui.add(egui::Label::new(
+            RichText::new(entry.level.short_label())
+                .monospace()
+                .color(level_color),
+        ));
+        row_ui.add(egui::Label::new(RichText::new(&entry.message)));
+    });
 }

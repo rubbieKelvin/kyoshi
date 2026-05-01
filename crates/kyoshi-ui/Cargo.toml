@@ -11,3 +11,4 @@ eframe = { workspace = true, features = ["default_fonts", "wgpu"] }
 image = { workspace = true }
 glam = { workspace = true }
 log = { workspace = true }
+egui-phosphor = {version = "0.12.0", features = ["regular", "bold", "fill", "thin", "light"]}

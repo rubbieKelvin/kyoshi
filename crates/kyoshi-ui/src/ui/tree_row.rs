@@ -55,8 +55,12 @@ pub fn tree_row(
         }
 
         if has_children {
-            let triangle_glyph = if is_open { "\u{25BE}" } else { "\u{25B8}" };
-            let triangle_label = egui::Label::new(RichText::new(triangle_glyph).weak())
+            let triangle_icon = if is_open {
+                Icon::DisclosureOpen
+            } else {
+                Icon::DisclosureClosed
+            };
+            let triangle_label = egui::Label::new(RichText::new(triangle_icon.glyph()).weak())
                 .sense(Sense::click());
             let triangle_response = row_ui.add_sized(
                 [DISCLOSURE_COLUMN_WIDTH, row_ui.spacing().interact_size.y],

@@ -8,6 +8,7 @@
 use egui::{Align2, Color32, FontId, Sense, Stroke, Ui};
 
 use crate::editor_session::{EditorSession, ViewportTab};
+use crate::ui::icons::Icon;
 use crate::ui::tabs::tab_strip;
 
 /// Pixel-spacing of the faint background grid drawn behind the placeholder text.
@@ -90,7 +91,7 @@ fn draw_preview_canvas(ui: &mut Ui, _session: &mut EditorSession) {
     painter.text(
         drop_hint_pos,
         Align2::LEFT_BOTTOM,
-        "drop PNGs here",
+        format!("{} drop PNGs here", Icon::DropFile.glyph()),
         FontId::proportional(11.0),
         Color32::from_gray(80),
     );

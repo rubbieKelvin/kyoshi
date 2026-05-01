@@ -43,40 +43,40 @@ impl KyoshiApp {
 }
 
 impl eframe::App for KyoshiApp {
-    fn ui(&mut self, root_ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Panels in egui 0.34 must be parented to a Ui via show_inside; the App::ui
         // entry point hands us the root Ui that fills the viewport.
-        ingest_dropped_files(&root_ui.ctx().clone(), &mut self.session);
+        ingest_dropped_files(&root.ctx().clone(), &mut self.session);
 
         Panel::top("kyoshi-top-bar")
             .resizable(false)
-            .show_inside(root_ui, |panel_ui| {
+            .show_inside(root, |panel_ui| {
                 panels::top_bar::show(panel_ui, &mut self.session);
             });
 
         Panel::bottom("kyoshi-bottom")
             .resizable(true)
             .default_size(BOTTOM_PANEL_DEFAULT_HEIGHT)
-            .show_inside(root_ui, |panel_ui| {
+            .show_inside(root, |panel_ui| {
                 panels::bottom::show(panel_ui, &mut self.session);
             });
 
         Panel::left("kyoshi-hierarchy")
             .resizable(true)
             .default_size(LEFT_PANEL_DEFAULT_WIDTH)
-            .show_inside(root_ui, |panel_ui| {
+            .show_inside(root, |panel_ui| {
                 panels::hierarchy::show(panel_ui, &mut self.session);
             });
 
         Panel::right("kyoshi-inspector")
             .resizable(true)
             .default_size(RIGHT_PANEL_DEFAULT_WIDTH)
-            .show_inside(root_ui, |panel_ui| {
+            .show_inside(root, |panel_ui| {
                 panels::inspector::show(panel_ui, &mut self.session);
             });
 
         // Central panel must be added last so the side bars get their share first.
-        CentralPanel::default().show_inside(root_ui, |panel_ui| {
+        CentralPanel::default().show_inside(root, |panel_ui| {
             panels::viewport::show(panel_ui, &mut self.session);
         });
     }

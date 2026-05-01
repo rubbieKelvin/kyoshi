@@ -45,10 +45,11 @@ pub fn show(ui: &mut Ui, session: &mut EditorSession) {
 /// Top header strip: caption, breadcrumb, and back button to clear selection.
 fn draw_selection_header(ui: &mut Ui, session: &mut EditorSession) {
     ui.horizontal(|row_ui| {
+        let back_button_label = format!("{} back", Icon::Back.glyph());
         if row_ui
             .add_enabled(
                 session.selected_node.is_some(),
-                egui::Button::new(RichText::new("\u{2190} back").small()),
+                egui::Button::new(RichText::new(back_button_label).small()),
             )
             .clicked()
         {
