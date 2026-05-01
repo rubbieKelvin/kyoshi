@@ -11,7 +11,8 @@ use egui::TextureHandle;
 use glam::Vec2;
 use kyoshi_core::animation::{AnimationStateMachineError, StateId};
 use kyoshi_core::prelude::{
-    AnimationStateMachine, Node, NodeIndex, NodePhysicsParams, PhysicsSim, Rig, Transform2,
+    AnimationStateMachine, Node, NodeIndex, NodePhysicsParams, PhysicsSim, RenderState, Rig,
+    Transform2,
 };
 
 use crate::ui::tabs::TabKind;
@@ -136,6 +137,9 @@ pub struct EditorSession {
     pub physics: PhysicsSim,
     /// Named animation states; the inspector edits poses inside the active state.
     pub animation: AnimationStateMachine,
+    /// Engine-side render state; holds an optional `GpuSnapshot` once the host
+    /// has handed us a `wgpu` device/queue.
+    pub render_state: RenderState,
     /// Currently selected node in the hierarchy panel, if any.
     pub selected_node: Option<NodeIndex>,
     /// State id whose pose is being edited in the inspector right now.
@@ -164,6 +168,7 @@ impl EditorSession {
             rig,
             physics,
             animation,
+            render_state: RenderState::new(),
             selected_node: None,
             active_edit_state: DEFAULT_STATE_ID.to_string(),
             dropped_assets: Vec::new(),

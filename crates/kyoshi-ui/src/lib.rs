@@ -11,10 +11,13 @@ pub mod editor_session;
 pub mod panels;
 pub mod theme;
 pub mod ui;
+pub mod viewport_gpu;
 
 use egui::{CentralPanel, Context, Panel};
 
+use crate::asset_loader::DecodedDrop;
 use crate::editor_session::{DroppedAsset, EditorSession, LogLevel};
+use crate::viewport_gpu::ViewportGpuBridge;
 
 /// Default pixel widths for the side bars; the central viewport gets the rest.
 const LEFT_PANEL_DEFAULT_WIDTH: f32 = 240.0;
@@ -28,16 +31,40 @@ pub struct KyoshiApp {
     /// Editor-wide state (rig, animation, physics, selection, dropped assets,
     /// log buffer, panel tab state).
     session: EditorSession,
+    /// GPU canvas bridge; populated when the host runs on the wgpu backend.
+    /// `None` means we fall back to the CPU placeholder canvas.
+    viewport_gpu: Option<ViewportGpuBridge>,
 }
 
 impl KyoshiApp {
     /// Builds the app from the eframe creation context. Installs the dark
-    /// theme into the shared egui context so every panel inherits the same
-    /// visuals.
+    /// theme into the shared egui context, attaches the wgpu render snapshot
+    /// to the engine session, and registers the viewport canvas pipeline.
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         theme::install(&cc.egui_ctx);
+
+        let mut session = EditorSession::new();
+        let viewport_gpu = match cc.wgpu_render_state.as_ref() {
+            Some(render_state) => {
+                session.render_state.attach_from_wgpu(
+                    render_state.device.clone(),
+                    render_state.queue.clone(),
+                    render_state.target_format,
+                );
+                Some(ViewportGpuBridge::from_render_state(render_state))
+            }
+            None => {
+                log::warn!(
+                    "kyoshi-ui: eframe is not running on the wgpu backend; \
+                     viewport will use the CPU placeholder",
+                );
+                None
+            }
+        };
+
         return Self {
-            session: EditorSession::new(),
+            session,
+            viewport_gpu,
         };
     }
 }
@@ -46,7 +73,11 @@ impl eframe::App for KyoshiApp {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // Panels in egui 0.34 must be parented to a Ui via show_inside; the App::ui
         // entry point hands us the root Ui that fills the viewport.
-        ingest_dropped_files(&root.ctx().clone(), &mut self.session);
+        ingest_dropped_files(
+            &root.ctx().clone(),
+            &mut self.session,
+            self.viewport_gpu.as_ref(),
+        );
 
         Panel::top("kyoshi-top-bar")
             .resizable(false)
@@ -83,17 +114,23 @@ impl eframe::App for KyoshiApp {
 
         // Central panel must be added last so the side bars get their share first.
         CentralPanel::default().show_inside(root, |panel_ui| {
-            panels::viewport::show(panel_ui, &mut self.session);
+            panels::viewport::show(panel_ui, &mut self.session, self.viewport_gpu.as_ref());
         });
     }
 }
 
-/// Reads dropped files from `egui` raw input and forwards PNGs to the asset loader.
+/// Reads dropped files from `egui` raw input, forwards PNGs to the asset
+/// loader, then mirrors the decoded RGBA into the GPU bridge so the viewport
+/// preview updates on the very next frame.
 ///
 /// On native builds egui exposes a file path; on wasm only `bytes` are
 /// populated. We handle both. Anything that fails to decode still produces a
 /// stub entry plus an entry in the editor log so the user gets feedback.
-fn ingest_dropped_files(ctx: &Context, session: &mut EditorSession) {
+fn ingest_dropped_files(
+    ctx: &Context,
+    session: &mut EditorSession,
+    viewport_gpu: Option<&ViewportGpuBridge>,
+) {
     let dropped_files = ctx.input(|input_state| input_state.raw.dropped_files.clone());
     if dropped_files.is_empty() {
         return;
@@ -108,7 +145,7 @@ fn ingest_dropped_files(ctx: &Context, session: &mut EditorSession) {
             continue;
         }
 
-        let asset = if let Some(file_path) = dropped_file.path.as_ref() {
+        let decoded = if let Some(file_path) = dropped_file.path.as_ref() {
             asset_loader::load_png_path(ctx, file_path)
         } else if dropped_file
             .bytes
@@ -131,14 +168,19 @@ fn ingest_dropped_files(ctx: &Context, session: &mut EditorSession) {
             )
         } else {
             // No path and no bytes available - record what we know.
-            DroppedAsset {
-                label: dropped_file.name.clone(),
-                width: 0,
-                height: 0,
-                texture: None,
-                status: "no path or bytes available".to_string(),
+            DecodedDrop {
+                asset: DroppedAsset {
+                    label: dropped_file.name.clone(),
+                    width: 0,
+                    height: 0,
+                    texture: None,
+                    status: "no path or bytes available".to_string(),
+                },
+                rgba: None,
             }
         };
+
+        let DecodedDrop { asset, rgba } = decoded;
 
         if asset.texture.is_none() {
             session.push_log(
@@ -150,6 +192,9 @@ fn ingest_dropped_files(ctx: &Context, session: &mut EditorSession) {
                 LogLevel::Info,
                 format!("loaded '{}' ({})", asset.label, asset.status),
             );
+            if let (Some(bridge), Some(rgba_bytes)) = (viewport_gpu, rgba) {
+                bridge.update_preview_rgba(rgba_bytes, asset.width, asset.height);
+            }
         }
         session.dropped_assets.push(asset);
     }

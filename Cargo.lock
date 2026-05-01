@@ -1823,6 +1823,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "kyoshi-render-wgpu"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "kyoshi-core",
+ "log",
+ "wgpu",
+]
+
+[[package]]
 name = "kyoshi-ui"
 version = "0.1.0"
 dependencies = [
@@ -1832,7 +1842,9 @@ dependencies = [
  "glam",
  "image",
  "kyoshi-core",
+ "kyoshi-render-wgpu",
  "log",
+ "wgpu",
 ]
 
 [[package]]

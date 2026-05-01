@@ -1,6 +1,12 @@
 [workspace]
 resolver = "2"
-members = ["crates/kyoshi-client-desktop","crates/kyoshi-client-wasm", "crates/kyoshi-ui","crates/kyoshi-core"]
+members = [
+    "crates/kyoshi-client-desktop",
+    "crates/kyoshi-client-wasm",
+    "crates/kyoshi-ui",
+    "crates/kyoshi-core",
+    "crates/kyoshi-render-wgpu",
+]
 default-members = ["crates/kyoshi-client-desktop"]
 
 [workspace.package]
@@ -9,8 +15,9 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
-kyoshi-core = { path = "crates/kyoshi-core" }
-kyoshi-ui   = { path = "crates/kyoshi-ui" }
+kyoshi-core        = { path = "crates/kyoshi-core" }
+kyoshi-ui          = { path = "crates/kyoshi-ui" }
+kyoshi-render-wgpu = { path = "crates/kyoshi-render-wgpu" }
 
 eframe = { version = "0.34.1", default-features = false }
 egui   = { version = "0.34.1", default-features = false }

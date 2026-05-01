@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 kyoshi-core = { workspace = true }
+kyoshi-render-wgpu = { workspace = true }
+wgpu = { workspace = true }
 egui = { workspace = true, features = ["default_fonts"] }
 eframe = { workspace = true, features = ["default_fonts", "wgpu"] }
 image = { workspace = true }
