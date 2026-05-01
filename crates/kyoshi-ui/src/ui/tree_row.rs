@@ -60,8 +60,8 @@ pub fn tree_row(
             } else {
                 Icon::DisclosureClosed
             };
-            let triangle_label = egui::Label::new(RichText::new(triangle_icon.glyph()).weak())
-                .sense(Sense::click());
+            let triangle_label =
+                egui::Label::new(RichText::new(triangle_icon.glyph()).weak()).sense(Sense::click());
             let triangle_response = row_ui.add_sized(
                 [DISCLOSURE_COLUMN_WIDTH, row_ui.spacing().interact_size.y],
                 triangle_label,
@@ -73,18 +73,24 @@ pub fn tree_row(
             row_ui.add_space(DISCLOSURE_COLUMN_WIDTH);
         }
 
-        let combined_text = format!("{}  {}", icon.glyph(), label);
-        let row_response = row_ui.selectable_label(is_selected, combined_text);
+        let row_response =
+            row_ui.selectable_label(is_selected, format!("{}  {}", icon.glyph(), label));
+
         if row_response.clicked() {
             response.label_clicked = true;
         }
 
         if let Some(hint_text) = hint {
-            row_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |right_ui| {
-                right_ui.add(egui::Label::new(
-                    RichText::new(hint_text).small().color(Color32::from_gray(140)),
-                ));
-            });
+            row_ui.with_layout(
+                egui::Layout::right_to_left(egui::Align::Center),
+                |right_ui| {
+                    right_ui.add(egui::Label::new(
+                        RichText::new(hint_text)
+                            .small()
+                            .color(Color32::from_gray(140)),
+                    ));
+                },
+            );
         }
     });
 

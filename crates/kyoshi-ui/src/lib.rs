@@ -21,7 +21,7 @@ const LEFT_PANEL_DEFAULT_WIDTH: f32 = 240.0;
 /// Default pixel width for the right (inspector) side bar.
 const RIGHT_PANEL_DEFAULT_WIDTH: f32 = 320.0;
 /// Default pixel height for the bottom tabbed panel.
-const BOTTOM_PANEL_DEFAULT_HEIGHT: f32 = 220.0;
+const BOTTOM_PANEL_DEFAULT_HEIGHT: f32 = 280.0;
 
 /// Top-level eframe application that wires panels around an [`EditorSession`].
 pub struct KyoshiApp {
@@ -57,6 +57,8 @@ impl eframe::App for KyoshiApp {
         Panel::bottom("kyoshi-bottom")
             .resizable(true)
             .default_size(BOTTOM_PANEL_DEFAULT_HEIGHT)
+            .min_size(BOTTOM_PANEL_DEFAULT_HEIGHT)
+            .max_size(BOTTOM_PANEL_DEFAULT_HEIGHT + 100.)
             .show_inside(root, |panel_ui| {
                 panels::bottom::show(panel_ui, &mut self.session);
             });
@@ -64,6 +66,8 @@ impl eframe::App for KyoshiApp {
         Panel::left("kyoshi-hierarchy")
             .resizable(true)
             .default_size(LEFT_PANEL_DEFAULT_WIDTH)
+            .min_size(LEFT_PANEL_DEFAULT_WIDTH)
+            .max_size(LEFT_PANEL_DEFAULT_WIDTH + 100.)
             .show_inside(root, |panel_ui| {
                 panels::hierarchy::show(panel_ui, &mut self.session);
             });
@@ -71,6 +75,8 @@ impl eframe::App for KyoshiApp {
         Panel::right("kyoshi-inspector")
             .resizable(true)
             .default_size(RIGHT_PANEL_DEFAULT_WIDTH)
+            .min_size(RIGHT_PANEL_DEFAULT_WIDTH)
+            .max_size(RIGHT_PANEL_DEFAULT_WIDTH + 100.)
             .show_inside(root, |panel_ui| {
                 panels::inspector::show(panel_ui, &mut self.session);
             });
