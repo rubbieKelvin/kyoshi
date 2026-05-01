@@ -1,4 +1,4 @@
-use kyoshi_core::RenderState;
+use kyoshi_core::prelude::RenderState;
 
 pub struct KyoshiApp {
     _render: RenderState,

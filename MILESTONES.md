@@ -40,3 +40,5 @@
 * [ ] Implement Twitch/YouTube WebSocket listeners.
 * [ ] Map chat commands (`!drop`) to spawn physical entities that interact with the kyoshi.
 * [ ] Build the `web_marketplace` frontend (React/Next.js) to host `.rsav` downloads.
+
+NOTE: This document can be updated this project grows

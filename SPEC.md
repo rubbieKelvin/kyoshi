@@ -60,3 +60,5 @@ The primary artifact shared on the marketplace. It is a ZIP archive containing:
 ### 4.2. Performance Constraints
 * **Desktop Client:** Must maintain 60fps at < 5% CPU utilization on a standard modern CPU, ensuring no impact on the user's game performance.
 * **Web Client:** Must load under 3 seconds (optimized Wasm binary size < 5MB).
+
+NOTE: This document can be updated this project grows

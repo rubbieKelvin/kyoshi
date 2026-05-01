@@ -42,3 +42,5 @@ When the user triggers a transition from `Idle` to `Cheering`:
 * For `duration` (e.g., 0.3s), every tick, the Engine calculates:
   `CurrentTransform = Lerp(IdleTransform, CheeringTransform, ease_in_out(time))`
 * This guarantees fluid, Live2D-like motion without manual in-between framing.
+
+NOTE: This document can be updated this project grows
