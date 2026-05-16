@@ -15,8 +15,9 @@ kyoshi = { path = "crates/kyoshi" }
 kyoshi-core        = { path = "crates/kyoshi-core" }
 kyoshi-ui          = { path = "crates/kyoshi-ui" }
 
-# eframe = { version = "0.34.1", default-features = false }
-# egui   = { version = "0.34.1", default-features = false }
+gpui              = { version = "0.2", default-features = false, features = ["font-kit", "cosmic-text"] }
+gpui-component    = { version = "0.5", default-features = false }
+
 wgpu   = { version = "29.0", default-features = false }
 
 glam = "0.29"
