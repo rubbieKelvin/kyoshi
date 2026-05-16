@@ -1,8 +1,11 @@
 use gpui::*;
-use gpui_component::h_flex;
 use gpui_component::button::*;
+use gpui_component::h_flex;
 
-pub fn toolbar() -> impl IntoElement {
+use crate::ui::avatar_document::AvatarDocument;
+
+/// Top toolbar bar with app name and action buttons.
+pub fn toolbar(_document: Entity<AvatarDocument>) -> impl IntoElement {
     h_flex()
         .h(px(40.))
         .px_4()
@@ -21,13 +24,10 @@ pub fn toolbar() -> impl IntoElement {
             ),
         )
         .child(
-            h_flex()
-                .gap_2()
-                .items_center()
-                .child(
-                    Button::new(ElementId::Name(SharedString::from("new-avatar")))
-                        .label("New Avatar")
-                        .primary(),
-                ),
+            h_flex().gap_2().items_center().child(
+                Button::new(ElementId::Name(SharedString::from("new-avatar")))
+                    .label("New Avatar")
+                    .primary(),
+            ),
         )
 }

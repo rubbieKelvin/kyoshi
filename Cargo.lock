@@ -3093,8 +3093,12 @@ dependencies = [
 name = "kyoshi"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "gpui",
  "gpui-component",
+ "kyoshi-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
