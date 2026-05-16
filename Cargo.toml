@@ -1,13 +1,10 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/kyoshi-client-desktop",
-    "crates/kyoshi-client-wasm",
-    "crates/kyoshi-ui",
+    # "crates/kyoshi-ui",
     "crates/kyoshi-core",
-    "crates/kyoshi-render-wgpu",
 ]
-default-members = ["crates/kyoshi-client-desktop"]
+# default-members = ["crates/kyoshi-ui"]
 
 [workspace.package]
 version = "0.1.0"

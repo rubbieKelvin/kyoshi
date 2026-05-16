@@ -2,72 +2,71 @@
 
 ## 1. System overview
 
-The repo stays a **Rust-first monorepo**: **`kyoshi-core`** holds simulation and rendering; **`kyoshi-ui`** drives editor UX today (**egui**); **`kyoshi-client-wasm`** ships editor/runtime pieces to the browser; the **thin native companion** is moving to **Tauri** with **Cosmic UI** for shell surfaces (settings, devices, status), while **local IPC** connects OBS-oriented tooling and same-host automation without cloud round-trips.
+A single desktop binary. No browser, no server, no Wasm target. The app is split into crates for separation of concerns, but everything compiles into one native executable.
 
-Goals:
+```
+kyoshi (binary)
+├── kyoshi-core     — simulation, animation, physics, file format
+├── kyoshi-render   — wgpu pipelines, scene graph → GPU
+└── kyoshi-ui       — native UI (gpui or equivalent)
+```
 
-* **Reach:** Web/Wasm for editor and marketplace flows.
-* **Latency and OS integration:** Companion handles **cpal** capture, transparent windows, and **loopback IPC**.
-* **One engine:** Shared logic stays in **`kyoshi-core`** (and **`kyoshi-render-wgpu`** where split).
+### GUI framework constraints
 
-## 2. Crate architecture and responsibilities
+The UI crate **must**:
+1. Be written in Rust — no HTML, JS, or web views.
+2. Provide or interoperate with a **`wgpu`** `Device`/`Queue`/`Surface` so the avatar preview is rendered natively inside the app window, not captured or composited from an external process.
+3. Support complex desktop UX: dockable panels, tree views, property inspectors, timeline scrubbing.
+
+**gpui** meets all three: it renders via wgpu internally and allows custom `wgpu` element painting. Investigations underway.
+
+## 2. Crate architecture
 
 ### 2.1 `kyoshi-core` (engine)
 
-Stays UI-free and platform-agnostic where practical.
+UI-free, platform-agnostic simulation kernel.
 
-* **Rendering contracts (`wgpu`):** Scene graph → textured quads via WGSL; renders into a caller-provided surface.
-* **Physics:** Fixed timestep; Hooke-style secondary motion; rigid bodies for stream widgets.
-* **Animation:** State machine with interpolated transforms.
-* **Serializer:** Pack/unpack `.rsav` archives.
+- **Scene graph:** hierarchical `Node2D` tree with local/global transforms.
+- **Physics:** fixed-timestep Hooke-style secondary motion (stiffness/damping per node).
+- **Animation:** state machine with keyframe-defined poses and interpolated transitions.
+- **Audio analysis:** RMS amplitude and frequency band extraction (accepts raw PCM; actual capture lives in the UI layer).
+- **Serialization:** `.rsav` — a ZIP of `rig.json` + PNG assets + optional custom WGSL.
 
-### 2.2 `kyoshi-render-wgpu`
+### 2.2 `kyoshi-render` (wgpu)
 
-GPU-oriented helpers built on **`kyoshi-core`** (pipeline glue, resource lifetime patterns).
+Translate the scene graph into draw calls. Single GPU context, single window surface.
 
-### 2.3 `kyoshi-ui` (editor)
+- Manages wgpu `Device`, `Queue`, `Surface`.
+- Builds pipelines for textured quads, masks, post-processing.
+- Exposes a `Renderer` that takes a `&SceneGraph` and produces a frame.
 
-* **Framework:** **egui** (immediate-mode).
-* **Role:** Hierarchy, inspectors, timeline, viewport embedding via **`kyoshi-core`** callbacks.
+### 2.3 `kyoshi-ui` (application shell)
 
-### 2.4 `kyoshi-client-desktop` (legacy / transitional native runner)
+The user-facing app. Architecture depends on the chosen framework (gpui being evaluated):
 
-* Today: **eframe** + transparent-friendly windowing, **cpal**, async chat integrations (**tokio**).
-* **Direction:** Capabilities migrate into the **Tauri companion**; this crate may shrink, wrap shared libraries, or remain as a developer runner until the companion fully replaces it.
+- **Windowing and event loop:** Provided by the framework.
+- **Layout:** Dockable panels — viewport (hosts `kyoshi-render`), hierarchy tree, inspector, timeline, asset browser.
+- **Viewport embedding:** The avatar preview is a custom GPU element that shares the framework's wgpu context and renders `kyoshi-render` output into a panel rect.
+- **Audio capture:** cpal driven by the UI event loop, feeding PCM into `kyoshi-core` for analysis.
+- **File I/O:** Open/save `.rsav` via native file dialogs.
 
-### 2.5 `kyoshi-client-wasm` (web runner)
+## 3. Core data flows
 
-* **Wasm:** **wasm-bindgen** bridging into **`kyoshi-ui`** / engine.
-* **Audio:** Web Audio (**AnalyserNode** or worklets as complexity grows).
-* **Networking:** **web-sys** WebSockets for stream platforms.
+### Rigging workflow
 
-### 2.6 Thin native companion (Tauri + Cosmic UI)
-
-* **Tauri:** Native shell, packaging, and secure bridge to OS APIs (audio devices, windows, filesystem where allowed).
-* **Cosmic UI:** Companion **chrome**—not necessarily the full kyoshi editor (which may stay Wasm/web or embedded web views depending on product choices).
-* **Runtime embedding:** The companion hosts **`kyoshi-core`** (same as desktop/Wasm) for the streaming overlay and ties **cpal** analysis into the engine.
-
-## 3. Local IPC (OBS integration direction)
-
-The companion exposes a **localhost-only** control and telemetry plane:
-
-* **Consumers:** OBS scripts/plugins, local dashboards, automation, future first-party helpers.
-* **Shape:** Versioned message protocol over loopback WebSocket and/or HTTP (exact choice TBD); **never** bound to all interfaces by default.
-* **Semantics:** Subscribe to engine events (state, audio levels), trigger rig actions, hot-reload assets—bounded by explicit capability flags as the protocol hardens.
-
-This replaces “OBS integration = Browser Source only” with **first-class same-machine integration**, while Browser Source capture remains valid for users who prefer it.
-
-## 4. Core data flows
+1. User imports PNGs via the asset browser.
+2. User creates nodes and parents them (hierarchy panel).
+3. User assigns assets, configures transforms, enables physics (inspector panel).
+4. User defines animation states and keyframes (timeline panel).
+5. The viewport continuously renders the live scene graph via `kyoshi-render`.
 
 ### Audio reactivity
 
-1. **Capture:** **cpal** (companion / legacy desktop) or Web Audio (browser).
-2. **Analysis:** RMS and frequency features.
-3. **Engine:** **`kyoshi-core`** consumes `{ amplitude, frequency bands }` and drives viseme selection and squash/stretch.
-4. **Render:** **`wgpu`** draws the scene.
+1. `cpal` captures microphone PCM (UI layer).
+2. PCM chunks are sent to `kyoshi-core` for RMS/FFT analysis.
+3. Engine maps amplitude → squash/stretch, frequency → viseme selection.
+4. `kyoshi-render` draws the resulting frame.
 
-### Animation blending
+### State transitions
 
-State transitions interpolate transforms over a duration (e.g. ease-in-out), avoiding hand-authored in-betweens.
-
-This document can be updated as the project grows.
+States define per-node transforms. Transitions interpolate over a configurable duration with easing. No hand-authored in-betweens needed.

@@ -1,65 +1,65 @@
 # MILESTONES.md
 
-## Phase 0: Thin companion scaffold (Tauri + Cosmic UI)
+## Phase 0: UI framework investigation
 
-**Goal:** Land the native shell that will own low-latency capture and local IPC.
+**Goal:** Pick a native Rust UI framework that can host a wgpu viewport.
 
-* [ ] Add Tauri application skeleton (workspace layout, dev/build scripts).
-* [ ] Integrate **Cosmic UI** for companion chrome (settings shell, placeholder panels).
-* [ ] Prove **transparent / overlay-friendly** window configuration on target OSes.
-* [ ] Stand up **loopback IPC** (ping/pong or health endpoint; version string)—foundation for OBS-facing tooling.
+- [ ] Evaluate **gpui** — can it expose its internal wgpu `Device`/`Queue` for custom rendering?
+- [ ] Evaluate fallbacks (e.g. raw `winit` + `wgpu` + custom immediate-mode UI toolkit, or other native Rust UI frameworks)
+- [ ] Produce a decision doc: selected framework, how viewport embedding works, risk areas
+- [ ] Set the project up to use the chosen framework
 
-## Phase 1: Engine foundation and monorepo
+## Phase 1: Engine + render skeleton
 
-**Goal:** Solidify **`kyoshi-core`** / **`kyoshi-render-wgpu`** and basic cross-target builds.
+**Goal:** wgpu window, scene graph, textured quad on screen.
 
-* [ ] Keep Cargo workspace (`kyoshi-core`, `kyoshi-ui`, `kyoshi-client-desktop`, `kyoshi-client-wasm`, render crate).
-* [ ] Implement basic **`wgpu`** pipeline (textured quad) in **`kyoshi-core`** / render crate.
-* [ ] Ensure native and Wasm targets still compile (desktop runner may coexist with Tauri during migration).
-* [ ] Wire companion to embed **`kyoshi-core`** viewport (minimal: clear color → textured quad).
+- [ ] `kyoshi-core` with `Node2D`, transform tree, parent-child cascade
+- [ ] `kyoshi-render` with wgpu `Device`/`Queue`/`Surface` setup and textured-quad pipeline
+- [ ] Wire end-to-end: UI framework creates a window → shares wgpu context → `kyoshi-render` draws a hardcoded quad → UI framework presents it
+- [ ] `.rsav` pack/unpack scaffold (ZIP + `rig.json`)
 
-## Phase 2: Scene graph and physics
+## Phase 2: Rigging workflow
 
-**Goal:** Hierarchical rig and spring dynamics.
+**Goal:** User can import assets, build a node hierarchy, and see the avatar in the viewport.
 
-* [ ] **`Node2D`** with local/global transforms.
-* [ ] Parent-child transform cascade.
-* [ ] **`PhysicsSim`:** `F = -kx - cv` on designated nodes.
-* [ ] Hardcoded test rig to validate jiggle visually.
+- [ ] Asset import (PNG → wgpu texture)
+- [ ] Hierarchy panel — tree view with drag-and-drop parenting, add/delete nodes
+- [ ] Inspector panel — transform (x, y, rotation, scale) editors bound to selected node
+- [ ] Viewport reflects live hierarchy changes
 
-## Phase 3: Editor UI (`egui`)
+## Phase 3: Physics + animation
 
-**Goal:** Authoring tools for kyoshis.
+**Goal:** Procedural motion.
 
-* [ ] Main layout: viewport, hierarchy, inspector.
-* [ ] Drag-and-drop PNG → **`wgpu`** textures.
-* [ ] Live physics sliders bound to **`kyoshi-core`**.
-* [ ] State machine editor panel.
+- [ ] `PhysicsSim` — Hooke-style springs on flagged nodes
+- [ ] Physics configurator UI (stiffness/damping sliders per node)
+- [ ] Animation state machine — define states with per-node keyframes
+- [ ] Timeline panel — add/remove states, set transition duration, preview blending
+- [ ] Live viewport playback of state transitions
 
-## Phase 4: Audio reactivity and companion polish
+## Phase 4: Audio reactivity
 
-**Goal:** Mic-driven motion where latency matters; **IPC-first** OBS story.
+**Goal:** Mic-driven avatar animation.
 
-* [ ] **`cpal`** in the **Tauri companion** (migrate from legacy desktop as needed).
-* [ ] RMS → squash/stretch; frequency → viseme mapping.
-* [ ] Document and stabilize **local IPC** schema for control/events (same-host token/auth story).
-* [ ] Transparent overlay validated with OBS workflows (**IPC + optional** Browser Source capture).
+- [ ] cpal microphone capture (device selection, permission handling)
+- [ ] `kyoshi-core` audio analysis (RMS amplitude, frequency bands)
+- [ ] Map amplitude → squash/stretch deformation on body/bust nodes
+- [ ] Map frequency bands → viseme expression selection
+- [ ] Audio device picker in settings
 
-## Phase 5: Wasm and Web Audio
+## Phase 5: Polish and export
 
-**Goal:** Editor/runtime parity in the browser for reach.
+**Goal:** A complete, shippable desktop app.
 
-* [ ] Web Audio bridge via **`wasm-bindgen`** for **`kyoshi-client-wasm`**.
-* [ ] Mic permission UX.
-* [ ] `.rsav` pack/export and browser download.
+- [ ] Undo/redo for rig edits
+- [ ] Custom keyboard shortcuts
+- [ ] `.rsav` export (pack current rig into archive)
+- [ ] `.rsav` import (open and load existing rig)
+- [ ] Project save/load (session persistence)
+- [ ] App icon, about dialog, basic error handling
 
-## Phase 6: Stream interactivity and marketplace
+## Phase 6 (stretch): Advanced features
 
-**Goal:** Interactive overlay ecosystem and distribution.
-
-* [ ] Rigid bodies, bounds, gravity for widget physics.
-* [ ] Twitch/YouTube listeners (Tokio / browser WebSocket).
-* [ ] Chat commands → spawn entities.
-* [ ] Marketplace frontend (e.g. React/Next.js) for `.rsav` discovery and downloads.
-
-This document can be updated as the project grows.
+- [ ] Custom WGSL shader support per node
+- [ ] Procedural visual effects (particles, glow, masks)
+- [ ] MIDI/direct-input triggers for animation states
