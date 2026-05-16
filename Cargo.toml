@@ -1,10 +1,9 @@
 [workspace]
 resolver = "2"
-members = [
-    # "crates/kyoshi-ui",
-    "crates/kyoshi-core",
+members = ["crates/kyoshi",
+    "crates/kyoshi-core", "crates/kyoshi-ui",
 ]
-# default-members = ["crates/kyoshi-ui"]
+default-members = ["crates/kyoshi"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,12 +11,12 @@ edition = "2021"
 license = "MIT"
 
 [workspace.dependencies]
+kyoshi = { path = "crates/kyoshi" }
 kyoshi-core        = { path = "crates/kyoshi-core" }
 kyoshi-ui          = { path = "crates/kyoshi-ui" }
-kyoshi-render-wgpu = { path = "crates/kyoshi-render-wgpu" }
 
-eframe = { version = "0.34.1", default-features = false }
-egui   = { version = "0.34.1", default-features = false }
+# eframe = { version = "0.34.1", default-features = false }
+# egui   = { version = "0.34.1", default-features = false }
 wgpu   = { version = "29.0", default-features = false }
 
 glam = "0.29"
@@ -26,11 +25,6 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 log = "0.4"
 env_logger = "0.11"
-
-wasm-bindgen = "0.2"
-wasm-bindgen-futures = "0.4"
-web-sys = "0.3"
-console_error_panic_hook = "0.1"
 
 # small optimization on dev profile (Stole this from bevy)
 [profile.dev]
