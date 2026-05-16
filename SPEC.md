@@ -1,37 +1,51 @@
 # SPEC.md
 
-## 1. Product Vision
-To provide the definitive lightweight kyoshi and stream-overlay ecosystem. It empowers creators to build procedural, physics-driven kyoshis via a web editor, share them via an integrated marketplace, and stream with them using a zero-latency native desktop client.
+## 1. Product vision
 
-## 2. Target Audience
-1. **VTubers / PNGtubers:** Streamers who want expressive kyoshis without the high CPU usage of Live2D/VTubeStudio.
-2. **Overlay Designers / Artists:** Creators who want to sell interactive stream widgets (tip jars, physical chat toys) and kyoshis on the marketplace.
+Provide a lightweight kyoshi and stream-overlay ecosystem. Creators build procedural, physics-driven kyoshis in a **web-accessible editor**, share them through an integrated **marketplace**, and stream using a **thin native companion** optimized for **latency** and **OS-level integration** (audio devices, transparent windows).
 
-## 3. Functional Requirements
+## 2. Target audience
 
-### 3.1. The Editor Workspace (`kyoshi-ui`)
-* **Hierarchical Rigging:** Drag-and-drop interface to parent image layers (e.g., dragging `HairBack.png` under the `Head` node).
-* **Physics Configurator:** Live UI sliders for `Stiffness` and `Damping` that immediately reflect on the kyoshi in the viewport when "Test Bounce" is clicked.
-* **Timeline / State Editor:** An interface to define custom states. Users can set keyframes for scale, rotation, and translation for each image layer.
+1. **VTubers / PNGtubers:** Streamers who want expressive kyoshis without the CPU cost profile of heavier Live2D-style pipelines.
+2. **Overlay designers / artists:** Creators who sell interactive widgets and kyoshis on the marketplace.
 
-### 3.2. The Runtime Engine
-* **Mic-Driven Animation:** Automatic scaling/stretching based on input volume.
-* **Lip Sync (Visemes):** Support for replacing mouth sprites based on basic frequency thresholds.
-* **Secondary Motion:** The engine must automatically lag and bounce child nodes (hair, accessories) when their parent nodes move, based on Hooke's Law.
+## 3. Functional requirements
 
-### 3.3. Interactive Stream Environment
-* **Physics Sandbox:** The stream overlay is a bounded 2D physics world.
-* **Alerts as Objects:** New followers/donations drop as 2D objects that collide with the kyoshi's bounding box.
-* **Chat Commands:** Support for viewers typing `!bonk` to drop a specific item on the kyoshi.
+### 3.1. The editor workspace (`kyoshi-ui`)
 
-## 4. Technical Specifications
+* **Hierarchical rigging:** Drag-and-drop parenting for image layers (e.g. `HairBack.png` under `Head`).
+* **Physics configurator:** Live sliders for stiffness and damping with immediate viewport feedback (e.g. “Test Bounce”).
+* **Timeline / state editor:** Define states; keyframe scale, rotation, and translation per layer.
 
-### 4.1. The `.rsav` File Format
-The primary artifact shared on the marketplace. It is a ZIP archive containing:
-1. `rig.json`: The layout of nodes, states, and physics parameters.
-2. `/assets/`: The raw `.png` images and custom `.wgsl` shaders.
+### 3.2. The runtime engine
 
-**Example `rig.json` Schema Segment:**
+* **Mic-driven animation:** Scaling and stretching from input level.
+* **Lip sync (visemes):** Mouth sprites driven by simple frequency / band thresholds.
+* **Secondary motion:** Child nodes (hair, accessories) lag and oscillate via Hooke-style dynamics.
+
+### 3.3. Interactive stream environment
+
+* **Physics sandbox:** The overlay is a bounded 2D physics world.
+* **Alerts as objects:** Followers/donations appear as bodies that collide with the kyoshi.
+* **Chat commands:** Viewers trigger drops (e.g. `!bonk`) that spawn entities.
+
+### 3.4. Thin native companion (Tauri + Cosmic UI)
+
+* **Role:** Primary surface for **streaming-grade** microphone capture, **transparent overlay** windows, and **local control** of the runtime—without forcing every user through a heavyweight all-Rust desktop editor.
+* **UI:** **Cosmic UI** for companion chrome (settings, audio devices, connection status, diagnostics).
+* **OBS-oriented integration:** Prefer **local IPC** on the machine running kyoshi (see §4.3)—same-host automation and OBS-adjacent tooling first; Browser Source remains an optional capture path, not the only integration story.
+
+## 4. Technical specifications
+
+### 4.1. The `.rsav` file format
+
+Primary marketplace artifact: a ZIP archive containing:
+
+1. `rig.json`: Nodes, states, physics parameters.
+2. `/assets/`: PNG sources and optional custom `.wgsl` shaders.
+
+**Example `rig.json` schema segment:**
+
 ```json
 {
   "version": "1.0",
@@ -57,8 +71,15 @@ The primary artifact shared on the marketplace. It is a ZIP archive containing:
 }
 ```
 
-### 4.2. Performance Constraints
-* **Desktop Client:** Must maintain 60fps at < 5% CPU utilization on a standard modern CPU, ensuring no impact on the user's game performance.
-* **Web Client:** Must load under 3 seconds (optimized Wasm binary size < 5MB).
+### 4.2. Performance constraints
 
-NOTE: This document can be updated this project grows
+* **Companion / desktop runtime:** Target 60 FPS with low overhead on a typical modern CPU so streaming and games are not starved.
+* **Web editor:** Initial load target on the order of a few seconds; keep the Wasm payload lean (exact budget can be tightened as shipping approaches).
+
+### 4.3. Local IPC (OBS integration direction)
+
+* **Goal:** Allow trusted **same-machine** clients (scripts, small services, future OBS-facing helpers) to **discover**, **subscribe**, and **send control commands** to the companion without exposing the engine on the public internet by default.
+* **Transport:** Loopback-first (e.g. WebSocket or HTTP on `127.0.0.1`; platform pipes/sockets as needed). Exact schema (JSON-RPC, REST, or framed messages) is an implementation detail to be documented alongside the first shipped IPC revision.
+* **Security:** Bind to localhost; optional shared secret or token for processes on the same host; document threat model (malware on the same user session remains in scope for desktop apps).
+
+This document can be updated as the project grows.
