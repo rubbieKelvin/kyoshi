@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/kyoshi",
-    "crates/kyoshi-core", "crates/kyoshi-ui",
+    "crates/kyoshi-core",
 ]
 default-members = ["crates/kyoshi"]
 
@@ -13,7 +13,6 @@ license = "MIT"
 [workspace.dependencies]
 kyoshi = { path = "crates/kyoshi" }
 kyoshi-core        = { path = "crates/kyoshi-core" }
-kyoshi-ui          = { path = "crates/kyoshi-ui" }
 
 gpui              = { version = "0.2", default-features = false, features = ["font-kit", "cosmic-text"] }
 gpui-component    = { version = "0.5", default-features = false }
