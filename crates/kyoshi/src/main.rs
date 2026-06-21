@@ -19,17 +19,22 @@ struct KyoshiApp {
 }
 
 impl KyoshiApp {
-    /// Advance physics by a tick — called at the start of each render frame.
-    fn tick_physics(&mut self, cx: &mut Context<Self>) {
-        self.document
-            .update(cx, |doc, _doc_cx| doc.tick_physics(1.0 / 60.0));
+    /// Advance physics + animation by one tick — called at the start of each render frame.
+    fn tick_simulation(&mut self, cx: &mut Context<Self>) {
+        self.document.update(cx, |doc, doc_cx| {
+            doc.tick_physics(1.0 / 60.0);
+            let anim_dt = doc.compute_anim_dt();
+            doc.tick_animation(anim_dt);
+            // Suppress unused warning for doc_cx — we don't need it here.
+            let _ = doc_cx;
+        });
     }
 }
 
 impl Render for KyoshiApp {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        // Advance physics once per frame.
-        self.tick_physics(cx);
+        // Advance physics + animation once per frame.
+        self.tick_simulation(cx);
 
         let active_tab = self.active_bottom_tab;
         let document = self.document.clone();
@@ -52,7 +57,13 @@ impl Render for KyoshiApp {
                 .collect::<Vec<_>>()
         });
 
-        // Sidebar callbacks — capture a downgraded document entity.
+        // Read animation info for the bottom panel.
+        let anim_info = self.document.read_with(cx, |doc, _app_cx| AnimationInfo {
+            current_state: doc.current_animation_state(),
+            is_transitioning: doc.has_active_transition(),
+        });
+
+        // Sidebar callbacks.
         let doc_weak = self.document.downgrade();
         let on_layer_select: Arc<dyn Fn(NodeIndex, &mut Window, &mut App) + 'static> =
             Arc::new(move |ni, _window, cx| {
@@ -72,6 +83,24 @@ impl Render for KyoshiApp {
             Arc::new(move |ni, _window, cx| {
                 doc_weak3
                     .update(cx, |doc, doc_cx| doc.toggle_node_visibility(ni, doc_cx))
+                    .ok();
+            });
+
+        // Animation callbacks.
+        let doc_weak4 = self.document.downgrade();
+        let on_anim_idle: Arc<dyn Fn(&mut Window, &mut App) + 'static> =
+            Arc::new(move |_window, cx| {
+                doc_weak4
+                    .update(cx, |doc, doc_cx| doc.snap_to_state("idle".into(), doc_cx))
+                    .ok();
+            });
+        let doc_weak5 = self.document.downgrade();
+        let on_anim_speaking: Arc<dyn Fn(&mut Window, &mut App) + 'static> =
+            Arc::new(move |_window, cx| {
+                doc_weak5
+                    .update(cx, |doc, doc_cx| {
+                        doc.play_transition("speaking".into(), doc_cx)
+                    })
                     .ok();
             });
 
@@ -116,7 +145,13 @@ impl Render for KyoshiApp {
                                     resizable_panel()
                                         .size(px(200.))
                                         .size_range(px(80.)..px(500.))
-                                        .child(bottom_panel(active_tab, on_tab_select.clone())),
+                                        .child(bottom_panel(
+                                            active_tab,
+                                            on_tab_select.clone(),
+                                            anim_info,
+                                            on_anim_idle,
+                                            on_anim_speaking,
+                                        )),
                                 ),
                         ),
                     )

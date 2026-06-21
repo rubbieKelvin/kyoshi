@@ -1,4 +1,4 @@
-//! Hardcoded sample avatar rig used until `.rsav` loading is implemented.
+//! Hardcoded sample avatar rig and animation states used until `.rsav` loading is implemented.
 
 use kyoshi_core::types::v1::{NodeDefinition, PhysicsDef, RigDefinition, TransformDef};
 
@@ -104,3 +104,4 @@ pub fn create_sample_rig() -> RigDefinition {
         ],
     };
 }
+

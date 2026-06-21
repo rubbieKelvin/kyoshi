@@ -157,3 +157,89 @@ fn rig_definition_v1_roundtrips_json() {
     assert_eq!(parsed.nodes.len(), 1);
     assert_eq!(parsed.nodes[0].id, "head");
 }
+
+#[test]
+fn set_state_changes_current_and_clears_transition() {
+    let node_count = 2;
+    let idle = vec![Transform2::IDENTITY; node_count];
+    let speaking = vec![
+        Transform2::IDENTITY,
+        Transform2::new(Vec2::new(100.0, 0.0), 0.0, Vec2::ONE),
+    ];
+    let mut poses = HashMap::new();
+    poses.insert("idle".into(), idle);
+    poses.insert("speaking".into(), speaking);
+
+    let mut machine =
+        AnimationStateMachine::try_new(node_count, "idle".into(), poses).expect("machine");
+    assert_eq!(machine.current_state(), "idle");
+
+    // Start a transition, then cancel it with set_state.
+    machine
+        .begin_transition("speaking".into(), 2.0, Easing::Linear)
+        .expect("begin");
+    assert!(machine.transition().is_some());
+
+    machine.set_state("speaking".into()).expect("set_state");
+    assert_eq!(machine.current_state(), "speaking");
+    assert!(machine.transition().is_none());
+}
+
+#[test]
+fn animation_pipeline_end_to_end() {
+    // Build a 2-node rig with physics on the child, wire ASM + physics + solver.
+    let nodes = vec![
+        Node {
+            name: "root".into(),
+            parent: None,
+            bind_rest: Transform2::IDENTITY,
+            physics: None,
+        },
+        Node {
+            name: "leaf".into(),
+            parent: Some(NodeIndex(0)),
+            bind_rest: Transform2::IDENTITY,
+            physics: Some(NodePhysicsParams {
+                stiffness: 40.0,
+                damping: 10.0,
+            }),
+        },
+    ];
+    let rig = Rig::try_new(nodes).expect("rig");
+    let node_count = rig.node_count();
+
+    let idle = vec![Transform2::IDENTITY; node_count];
+    let speaking = vec![
+        Transform2::IDENTITY,
+        Transform2::new(Vec2::new(50.0, 0.0), 0.0, Vec2::ONE),
+    ];
+    let mut poses = HashMap::new();
+    poses.insert("idle".into(), idle);
+    poses.insert("speaking".into(), speaking);
+
+    let mut machine =
+        AnimationStateMachine::try_new(node_count, "idle".into(), poses).expect("machine");
+    let mut physics_sim = PhysicsSim::new_for_rig(&rig);
+
+    // Start transition to speaking.
+    machine
+        .begin_transition("speaking".into(), 1.0, Easing::Linear)
+        .expect("begin");
+
+    // Step animation + physics together.
+    let dt = 1.0 / 60.0;
+    for _ in 0..30 {
+        machine.step(dt);
+        let animated = machine.sample_locals().expect("sample");
+        physics_sim.step_fixed(&rig, dt);
+        let display = physics_sim.apply_offsets(&animated);
+        let worlds = solve_world_transforms(&rig, &display).expect("solve");
+        assert_eq!(worlds.len(), node_count);
+        // World transforms must be finite.
+        assert!(worlds[1].translation.x.is_finite());
+    }
+    // After 30 steps (0.5s), we should be ~50% through the blend.
+    let animated = machine.sample_locals().expect("sample");
+    let blend_x = animated[1].translation.x;
+    assert!(blend_x > 20.0 && blend_x < 30.0); // ~50% of 50
+}

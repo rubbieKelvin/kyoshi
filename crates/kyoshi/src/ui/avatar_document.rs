@@ -17,6 +17,33 @@ pub struct NodeEditorState {
     pub locked: bool,
 }
 
+/// Build the idle and speaking animation states for a given rig.
+///
+/// States store **absolute local** transforms. The idle state copies every node's
+/// `bind_rest`. The speaking state overrides the mouth (translation offset) and
+/// eyes (scale reduction) to simulate a talking expression.
+fn build_animation_states(rig: &Rig) -> HashMap<String, Vec<Transform2>> {
+    let bind_rests: Vec<Transform2> = rig.nodes().iter().map(|n| n.bind_rest).collect();
+    let node_count = bind_rests.len();
+
+    let idle = bind_rests.clone();
+    let mut speaking = bind_rests;
+
+    // Mouth (index 5): translate down to simulate open mouth.
+    if node_count > 5 {
+        speaking[5].translation.y += 25.0;
+    }
+    // Eyes (index 4): scale y down to simulate squinting.
+    if node_count > 4 {
+        speaking[4].scale.y = 0.3;
+    }
+
+    let mut states = HashMap::new();
+    states.insert("idle".into(), idle);
+    states.insert("speaking".into(), speaking);
+    return states;
+}
+
 /// Builds a usable rig from a V1 definition by resolving string parent IDs to [`NodeIndex`] handles.
 fn build_rig_from_definition(definition: &RigDefinition) -> Result<Rig, String> {
     // Build an id → array-index lookup
@@ -72,6 +99,8 @@ pub struct AvatarDocument {
     pub rig: Rig,
     /// Per-node spring state allocated where physics params exist.
     pub physics_sim: PhysicsSim,
+    /// Animation state machine driving pose blending.
+    pub anim_state_machine: AnimationStateMachine,
     /// Per-node editor metadata (visibility, locked).
     pub editor_states: Vec<NodeEditorState>,
     /// Currently selected node index, or `None`.
@@ -82,6 +111,8 @@ pub struct AvatarDocument {
     pub physics_dt: f32,
     /// GPU sprite textures keyed by asset filename (from procedural gen or loaded PNGs).
     pub sprite_cache: HashMap<String, Arc<RenderImage>>,
+    /// Wall-clock time of last animation tick, or `None` before the first frame.
+    anim_last_tick: Option<std::time::Instant>,
 }
 
 impl AvatarDocument {
@@ -101,14 +132,21 @@ impl AvatarDocument {
             node_count
         ];
 
+        let node_count = rig.node_count();
+        let poses = build_animation_states(&rig);
+        let anim_state_machine = AnimationStateMachine::try_new(node_count, "idle".into(), poses)
+            .map_err(|err| format!("Failed to build animation state machine: {:?}", err))?;
+
         return Ok(Self {
             rig,
             physics_sim,
+            anim_state_machine,
             editor_states,
             selected_node: Some(NodeIndex(0)),
             physics_accumulator_secs: 0.0,
             physics_dt: 1.0 / 60.0,
             sprite_cache: HashMap::new(),
+            anim_last_tick: None,
         });
     }
 
@@ -245,11 +283,14 @@ impl AvatarDocument {
     }
 
     /// Compute the current display locals (animated pose + physics offsets) and solve world transforms.
+    ///
+    /// Pipeline: sample animation → apply physics offsets → solve hierarchy.
     pub fn compute_world_transforms(&self) -> Vec<glam::Affine2> {
         let node_count = self.rig.node_count();
-        // For now, use bind_rest as the "animated" pose (no animation state machine yet).
-        let animated_locals: Vec<Transform2> =
-            self.rig.nodes().iter().map(|node| node.bind_rest).collect();
+        let animated_locals: Vec<Transform2> = self
+            .anim_state_machine
+            .sample_locals()
+            .unwrap_or_else(|_| self.rig.nodes().iter().map(|n| n.bind_rest).collect());
         let display_locals = self.physics_sim.apply_offsets(&animated_locals);
         return solve_world_transforms(&self.rig, &display_locals)
             .unwrap_or_else(|_| vec![glam::Affine2::IDENTITY; node_count]);
@@ -261,7 +302,53 @@ impl AvatarDocument {
             .impulse_translation(node_index, velocity_delta);
     }
 
-    /// Rebuild `Rig`, `PhysicsSim`, and `editor_states` from a new node list.
+    /// Advance the animation state machine by `dt_secs`.
+    ///
+    /// Call every frame alongside [`tick_physics`].
+    pub fn tick_animation(&mut self, dt_secs: f32) {
+        self.anim_state_machine.step(dt_secs);
+    }
+
+    /// Begin a smooth transition to the target animation state.
+    pub fn play_transition(&mut self, to: String, cx: &mut Context<Self>) {
+        let _ = self
+            .anim_state_machine
+            .begin_transition(to, 0.3, Easing::Smoothstep);
+        cx.notify();
+    }
+
+    /// Instantly snap to an animation state (no blend).
+    pub fn snap_to_state(&mut self, state: String, cx: &mut Context<Self>) {
+        let _ = self.anim_state_machine.set_state(state);
+        cx.notify();
+    }
+
+    /// Return the current animation state name.
+    pub fn current_animation_state(&self) -> String {
+        return self.anim_state_machine.current_state().clone();
+    }
+
+    /// Whether a transition is currently in progress.
+    pub fn has_active_transition(&self) -> bool {
+        return self.anim_state_machine.transition().is_some();
+    }
+
+    /// Compute the real-time delta since the last animation tick.
+    pub fn compute_anim_dt(&mut self) -> f32 {
+        let now = std::time::Instant::now();
+        let dt = self
+            .anim_last_tick
+            .map(|t| {
+                let delta = (now - t).as_secs_f32();
+                // Clamp to avoid huge jumps (e.g., after debugging pause).
+                delta.min(0.1)
+            })
+            .unwrap_or(1.0 / 60.0);
+        self.anim_last_tick = Some(now);
+        return dt;
+    }
+
+    /// Rebuild `Rig`, `PhysicsSim`, `anim_state_machine`, and `editor_states` from a new node list.
     ///
     /// Used after topology changes (add / remove / reparent). Validates the new
     /// hierarchy and allocates fresh physics + editor slots.
@@ -285,6 +372,11 @@ impl AvatarDocument {
         self.rig = new_rig;
         self.physics_sim = new_physics_sim;
         self.editor_states = new_editor_states;
+        // Rebuild animation state machine for the new node count.
+        let new_poses = build_animation_states(&self.rig);
+        self.anim_state_machine =
+            AnimationStateMachine::try_new(self.rig.node_count(), "idle".into(), new_poses)
+                .map_err(|err| format!("Failed to rebuild animation states: {:?}", err))?;
         return Ok(());
     }
 

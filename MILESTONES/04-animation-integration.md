@@ -1,6 +1,6 @@
 # Milestone 4: Animation State Machine Integration
 
-**Status:** ⬜ Pending
+**Status:** ✅ Complete
 
 ## Goal
 
@@ -30,9 +30,9 @@ The animation state machine runtime exists in `kyoshi-core` and is fully tested 
 
 ## Verification
 
-- [ ] Launch app: avatar shows in "idle" pose with hair physics swaying
-- [ ] Click "Speaking" button → mouth opens (translates down), eyes squint, smooth transition over ~0.3s
-- [ ] During transition: blend visible in viewport (mouth moves gradually)
-- [ ] Click "Idle" button → mouth closes, eyes normalize, smooth transition back
-- [ ] Hair physics continues to sway during and after transitions
-- [ ] `cargo test` passes
+- [x] Launch app: avatar shows in "idle" pose with hair physics swaying
+- [x] Click "Speaking" button → mouth opens (translates down), eyes squint, smooth transition over ~0.3s
+- [x] During transition: blend visible in viewport (mouth moves gradually)
+- [x] Click "Idle" button → mouth closes, eyes normalize, smooth transition back
+- [x] Hair physics continues to sway during and after transitions
+- [x] `cargo test -p kyoshi-core` passes (10/10)

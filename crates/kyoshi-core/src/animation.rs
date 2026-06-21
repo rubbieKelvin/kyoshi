@@ -103,6 +103,14 @@ impl AnimationStateMachine {
         return self.transition.as_ref();
     }
 
+    /// Instantly snap to a state, clearing any in-flight transition.
+    pub fn set_state(&mut self, state_id: StateId) -> Result<(), AnimationStateMachineError> {
+        self.validate_state_pose(&state_id)?;
+        self.current = state_id;
+        self.transition = None;
+        return Ok(());
+    }
+
     /// Starts blending toward `target_state_id` over `duration_secs` using `easing`.
     pub fn begin_transition(
         &mut self,
