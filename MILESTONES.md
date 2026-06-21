@@ -19,7 +19,7 @@ High-level roadmap. Each milestone has a detailed implementation plan in `MILEST
 - ✅ gpui app shell: toolbar, layer sidebar, viewport canvas, inspector, bottom panel
 - [x] [[MILESTONES/01-png-sprite-rendering.md|M1: PNG Sprite Rendering]]
 - [x] [[MILESTONES/02-viewport-interaction.md|M2: Viewport Interaction]]
-- [ ] [[MILESTONES/03-interactive-inspector.md|M3: Interactive Inspector & Layer Controls]]
+- [x] [[MILESTONES/03-interactive-inspector.md|M3: Interactive Inspector & Layer Controls]]
 - [ ] [[MILESTONES/04-animation-integration.md|M4: Animation State Machine Integration]]
 - [ ] [[MILESTONES/05-file-io.md|M5: File I/O — Save & Load .rsav]]
 - [ ] [[MILESTONES/06-audio-reactivity.md|M6: Audio Reactivity — PNGTuber MVP]]

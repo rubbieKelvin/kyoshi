@@ -15,6 +15,7 @@ struct KyoshiApp {
     active_bottom_tab: usize,
     document: Entity<AvatarDocument>,
     viewport: Entity<ViewportCanvas>,
+    inspector: Entity<InspectorPanel>,
 }
 
 impl KyoshiApp {
@@ -33,7 +34,7 @@ impl Render for KyoshiApp {
         let active_tab = self.active_bottom_tab;
         let document = self.document.clone();
 
-        // Read data the panels need from the document.
+        // Read layer data for the sidebar.
         let layer_rows = self.document.read_with(cx, |doc, _app_cx| {
             doc.rig
                 .nodes()
@@ -51,20 +52,30 @@ impl Render for KyoshiApp {
                 .collect::<Vec<_>>()
         });
 
-        let inspector_data = self.document.read_with(cx, |doc, _app_cx| {
-            doc.selected_node.map(|ni| InspectorData {
-                node_index: ni,
-                name: doc.rig.nodes()[ni.index()].name.clone(),
-                transform: doc.rig.nodes()[ni.index()].bind_rest,
-                physics: doc.rig.nodes()[ni.index()].physics.clone(),
-                visible: doc
-                    .editor_states
-                    .get(ni.index())
-                    .map(|s| s.visible)
-                    .unwrap_or(true),
-            })
-        });
+        // Sidebar callbacks — capture a downgraded document entity.
+        let doc_weak = self.document.downgrade();
+        let on_layer_select: Arc<dyn Fn(NodeIndex, &mut Window, &mut App) + 'static> =
+            Arc::new(move |ni, _window, cx| {
+                doc_weak
+                    .update(cx, |doc, doc_cx| doc.select_node(Some(ni), doc_cx))
+                    .ok();
+            });
+        let doc_weak2 = self.document.downgrade();
+        let on_add_layer: Arc<dyn Fn(&mut Window, &mut App) + 'static> =
+            Arc::new(move |_window, cx| {
+                doc_weak2
+                    .update(cx, |doc, doc_cx| doc.add_new_node(doc_cx))
+                    .ok();
+            });
+        let doc_weak3 = self.document.downgrade();
+        let on_toggle_visibility: Arc<dyn Fn(NodeIndex, &mut Window, &mut App) + 'static> =
+            Arc::new(move |ni, _window, cx| {
+                doc_weak3
+                    .update(cx, |doc, doc_cx| doc.toggle_node_visibility(ni, doc_cx))
+                    .ok();
+            });
 
+        // Bottom tab selection.
         let handle = cx.entity().downgrade();
         let on_tab_select: Arc<dyn Fn(usize, &mut Window, &mut App) + 'static> =
             Arc::new(move |idx, _window, cx| {
@@ -89,7 +100,12 @@ impl Render for KyoshiApp {
                         resizable_panel()
                             .size(px(220.))
                             .size_range(px(170.)..px(400.))
-                            .child(left_sidebar(layer_rows)),
+                            .child(left_sidebar(
+                                layer_rows,
+                                on_layer_select,
+                                on_add_layer,
+                                on_toggle_visibility,
+                            )),
                     )
                     .child(
                         resizable_panel().child(
@@ -108,7 +124,7 @@ impl Render for KyoshiApp {
                         resizable_panel()
                             .size(px(260.))
                             .size_range(px(240.)..px(600.))
-                            .child(right_inspector(inspector_data)),
+                            .child(self.inspector.clone()),
                     ),
             )
     }
@@ -149,15 +165,22 @@ fn main() {
                 window_bounds: Some(bounds),
                 ..Default::default()
             },
-            |_window: &mut Window, cx: &mut App| {
+            |window: &mut Window, cx: &mut App| {
                 let doc_entity = cx.new(|_cx| document);
                 let viewport_entity =
                     cx.new(|_cx| ViewportCanvas::new(doc_entity.downgrade()));
-                cx.new(|_cx: &mut Context<KyoshiApp>| KyoshiApp {
-                    active_bottom_tab: 0,
-                    document: doc_entity,
-                    viewport: viewport_entity,
-                })
+                let inspector_entity =
+                    cx.new(|_cx| InspectorPanel::new(doc_entity.downgrade()));
+                let kyoshi_entity =
+                    cx.new(|_cx: &mut Context<KyoshiApp>| KyoshiApp {
+                        active_bottom_tab: 0,
+                        document: doc_entity,
+                        viewport: viewport_entity,
+                        inspector: inspector_entity,
+                    });
+                // gpui-component requires Root as the window's root entity.
+                // Wrap KyoshiApp inside Root to satisfy this requirement.
+                cx.new(|cx| gpui_component::Root::new(kyoshi_entity, window, cx))
             },
         )
         .ok();

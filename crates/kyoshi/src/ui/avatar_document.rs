@@ -260,4 +260,121 @@ impl AvatarDocument {
         self.physics_sim
             .impulse_translation(node_index, velocity_delta);
     }
+
+    /// Rebuild `Rig`, `PhysicsSim`, and `editor_states` from a new node list.
+    ///
+    /// Used after topology changes (add / remove / reparent). Validates the new
+    /// hierarchy and allocates fresh physics + editor slots.
+    fn rebuild_topology(&mut self, new_nodes: Vec<Node>) -> Result<(), String> {
+        let new_rig = Rig::try_new(new_nodes).map_err(|err| format!("Invalid rig: {:?}", err))?;
+        let new_node_count = new_rig.node_count();
+        let new_physics_sim = PhysicsSim::new_for_rig(&new_rig);
+        // Preserve existing editor states where possible; extend for new nodes.
+        let old_count = self.editor_states.len();
+        let mut new_editor_states = Vec::with_capacity(new_node_count);
+        for i in 0..new_node_count {
+            if i < old_count {
+                new_editor_states.push(self.editor_states[i].clone());
+            } else {
+                new_editor_states.push(NodeEditorState {
+                    visible: true,
+                    locked: false,
+                });
+            }
+        }
+        self.rig = new_rig;
+        self.physics_sim = new_physics_sim;
+        self.editor_states = new_editor_states;
+        return Ok(());
+    }
+
+    /// Add a new root node with default values, rebuild topology, and select it.
+    pub fn add_new_node(&mut self, cx: &mut Context<Self>) {
+        let layer_number = self.rig.node_count() + 1;
+        let name = format!("Layer {}", layer_number);
+        // Generate a procedural sprite for the new node.
+        let (_r, _g, _b) = {
+            let hash: u32 = name
+                .bytes()
+                .fold(0u32, |acc, b| acc.wrapping_mul(31).wrapping_add(b as u32));
+            let r = ((hash >> 16) & 0xff) as u8;
+            let g = ((hash >> 8) & 0xff) as u8;
+            let b = (hash & 0xff) as u8;
+            (r.max(0x40), g.max(0x40), b.max(0x40))
+        };
+        // Build new node list.
+        let mut new_nodes: Vec<Node> = self.rig.nodes().to_vec();
+        new_nodes.push(Node {
+            name: name.clone(),
+            parent: None,
+            bind_rest: Transform2::IDENTITY,
+            physics: None,
+        });
+        if let Err(err) = self.rebuild_topology(new_nodes) {
+            eprintln!("[M3] add_new_node failed: {}", err);
+            return;
+        }
+        // Ensure a sprite exists for the new node name.
+        self.ensure_sprites_loaded();
+        let new_index = NodeIndex((self.rig.node_count() - 1) as u32);
+        self.select_node(Some(new_index), cx);
+    }
+
+    /// Remove a node and all its descendants, then rebuild topology.
+    pub fn remove_node(&mut self, node_index: NodeIndex, cx: &mut Context<Self>) {
+        let node_count = self.rig.node_count();
+        if node_index.index() >= node_count {
+            return;
+        }
+        // Collect descendants via DFS through the current rig.
+        let mut removed = vec![false; node_count];
+        let mut stack = vec![node_index.index()];
+        while let Some(current) = stack.pop() {
+            if removed[current] {
+                continue;
+            }
+            removed[current] = true;
+            for child_idx in 0..node_count {
+                if let Some(parent) = self.rig.nodes()[child_idx].parent {
+                    if parent.index() == current && !removed[child_idx] {
+                        stack.push(child_idx);
+                    }
+                }
+            }
+        }
+        // Filter out removed nodes.
+        let new_nodes: Vec<Node> = self
+            .rig
+            .nodes()
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !removed[*i])
+            .map(|(_, node)| node.clone())
+            .collect();
+        if new_nodes.is_empty() {
+            // Don't allow removing all nodes — create a single default root instead.
+            let default_node = Node {
+                name: "body".into(),
+                parent: None,
+                bind_rest: Transform2::IDENTITY,
+                physics: None,
+            };
+            if let Err(err) = self.rebuild_topology(vec![default_node]) {
+                eprintln!("[M3] remove_node fallback failed: {}", err);
+                return;
+            }
+            self.select_node(Some(NodeIndex(0)), cx);
+            return;
+        }
+        if let Err(err) = self.rebuild_topology(new_nodes) {
+            eprintln!("[M3] remove_node failed: {}", err);
+            return;
+        }
+        // Clear selection if the removed node was selected.
+        if self.selected_node == Some(node_index) {
+            self.select_node(None, cx);
+        } else {
+            cx.notify();
+        }
+    }
 }

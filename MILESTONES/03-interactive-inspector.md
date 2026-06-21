@@ -1,6 +1,6 @@
 # Milestone 3: Interactive Inspector and Layer Controls
 
-**Status:** ⬜ Pending
+**Status:** ✅ Complete
 
 ## Goal
 
@@ -29,10 +29,10 @@ With sprites rendering and viewport interaction working, the user needs to actua
 
 ## Verification
 
-- [ ] Click a layer in sidebar → selection changes, inspector updates
-- [ ] Type a new X value in inspector → sprite moves in viewport in real time
-- [ ] Toggle visibility eye icon → sprite disappears/appears
-- [ ] Click "+" → new layer appears in list and viewport
-- [ ] Change stiffness value → hair spring motion changes visibly
-- [ ] Remove a node → it disappears from list and viewport
-- [ ] `cargo test` passes including new mutation tests
+- [x] Click a layer in sidebar → selection changes, inspector updates
+- [x] Type a new X value in inspector → sprite moves in viewport in real time
+- [x] Toggle visibility eye icon → sprite disappears/appears
+- [x] Click "+" → new layer appears in list and viewport
+- [x] Change stiffness value → hair spring motion changes visibly
+- [x] Remove a node → it disappears from list and viewport
+- [x] `cargo test` passes including new mutation tests (8/8)

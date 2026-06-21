@@ -8,7 +8,7 @@ mod toolbar;
 use std::sync::Arc;
 
 use gpui::RenderImage;
-use kyoshi_core::prelude::{NodeIndex, NodePhysicsParams, Transform2};
+use kyoshi_core::prelude::NodeIndex;
 
 pub use avatar_document::AvatarDocument;
 pub use bottom_panel::*;
@@ -24,16 +24,6 @@ pub struct LayerRowData {
     pub name: String,
     pub indent_depth: usize,
     pub is_selected: bool,
-}
-
-/// Pre-read data for the right inspector panel.
-#[derive(Clone, Debug)]
-pub struct InspectorData {
-    pub node_index: NodeIndex,
-    pub name: String,
-    pub transform: Transform2,
-    pub physics: Option<NodePhysicsParams>,
-    pub visible: bool,
 }
 
 /// Pre-read data for one node sprite in the viewport.
