@@ -1,6 +1,6 @@
 # Milestone 2: Viewport Interaction (Pan, Zoom, Click-to-Select)
 
-**Status:** ⬜ Pending
+**Status:** ✅ Complete
 
 ## Goal
 
@@ -27,9 +27,9 @@ Once sprites are visible (Milestone 1), the user needs to interact with them to 
 
 ## Verification
 
-- [ ] Click on a sprite in viewport → inspector panel updates to show that node's properties
-- [ ] Scroll wheel → canvas zooms in/out
-- [ ] Middle-mouse drag → canvas pans
-- [ ] Selection highlight (orange dot or border) follows whichever node was clicked in viewport
-- [ ] Clicking empty space could deselect, or keep current selection (TBD)
-- [ ] `cargo test` passes
+- [x] Click on a sprite in viewport → inspector panel updates to show that node's properties
+- [x] Scroll wheel → canvas zooms in/out
+- [x] Middle-mouse drag → canvas pans
+- [x] Selection highlight (orange border) follows whichever node was clicked in viewport
+- [x] Clicking empty space deselects (select_node(None))
+- [x] `cargo test -p kyoshi-core` passes (4/4)

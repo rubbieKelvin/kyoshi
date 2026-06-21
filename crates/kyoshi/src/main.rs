@@ -14,6 +14,7 @@ use ui::*;
 struct KyoshiApp {
     active_bottom_tab: usize,
     document: Entity<AvatarDocument>,
+    viewport: Entity<ViewportCanvas>,
 }
 
 impl KyoshiApp {
@@ -64,39 +65,6 @@ impl Render for KyoshiApp {
             })
         });
 
-        let node_markers: Vec<ViewportNodeData> = self.document.read_with(cx, |doc, _app_cx| {
-            let transforms = doc.compute_world_transforms();
-            doc.rig
-                .nodes()
-                .iter()
-                .enumerate()
-                .filter_map(|(array_index, node)| {
-                    let visible = doc
-                        .editor_states
-                        .get(array_index)
-                        .map(|s| s.visible)
-                        .unwrap_or(true);
-                    if !visible {
-                        return None;
-                    }
-                    let world_affine = transforms[array_index];
-                    // Decompose the world affine into translation, rotation, scale.
-                    let (world_scale, world_rotation, world_translation) =
-                        world_affine.to_scale_angle_translation();
-                    let sprite = doc.sprite_for_asset(&node.name);
-                    Some(ViewportNodeData {
-                        name: node.name.clone(),
-                        world_x: world_translation.x,
-                        world_y: world_translation.y,
-                        world_rotation,
-                        world_scale: (world_scale.x, world_scale.y),
-                        is_selected: doc.selected_node == Some(NodeIndex(array_index as u32)),
-                        sprite,
-                    })
-                })
-                .collect()
-        });
-
         let handle = cx.entity().downgrade();
         let on_tab_select: Arc<dyn Fn(usize, &mut Window, &mut App) + 'static> =
             Arc::new(move |idx, _window, cx| {
@@ -127,7 +95,7 @@ impl Render for KyoshiApp {
                         resizable_panel().child(
                             v_resizable("center-area")
                                 .size(px(760.))
-                                .child(resizable_panel().child(avatar_viewport(node_markers)))
+                                .child(resizable_panel().child(self.viewport.clone()))
                                 .child(
                                     resizable_panel()
                                         .size(px(200.))
@@ -183,9 +151,12 @@ fn main() {
             },
             |_window: &mut Window, cx: &mut App| {
                 let doc_entity = cx.new(|_cx| document);
+                let viewport_entity =
+                    cx.new(|_cx| ViewportCanvas::new(doc_entity.downgrade()));
                 cx.new(|_cx: &mut Context<KyoshiApp>| KyoshiApp {
                     active_bottom_tab: 0,
                     document: doc_entity,
+                    viewport: viewport_entity,
                 })
             },
         )
