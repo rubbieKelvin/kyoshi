@@ -79,11 +79,19 @@ impl Render for KyoshiApp {
                     if !visible {
                         return None;
                     }
+                    let world_affine = transforms[array_index];
+                    // Decompose the world affine into translation, rotation, scale.
+                    let (world_scale, world_rotation, world_translation) =
+                        world_affine.to_scale_angle_translation();
+                    let sprite = doc.sprite_for_asset(&node.name);
                     Some(ViewportNodeData {
                         name: node.name.clone(),
-                        world_x: transforms[array_index].translation.x,
-                        world_y: transforms[array_index].translation.y,
+                        world_x: world_translation.x,
+                        world_y: world_translation.y,
+                        world_rotation,
+                        world_scale: (world_scale.x, world_scale.y),
                         is_selected: doc.selected_node == Some(NodeIndex(array_index as u32)),
+                        sprite,
                     })
                 })
                 .collect()
@@ -162,8 +170,10 @@ fn main() {
 
         // Build the sample document.
         let rig_definition = sample::create_sample_rig();
-        let document =
+        let mut document =
             AvatarDocument::from_rig_definition(rig_definition).expect("sample rig is valid");
+        // Generate procedural placeholder sprites for each node.
+        document.ensure_sprites_loaded();
 
         let bounds = WindowBounds::centered(size(px(1280.), px(800.)), cx);
         cx.open_window(

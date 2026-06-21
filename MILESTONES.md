@@ -1,65 +1,44 @@
 # MILESTONES.md
 
-## Phase 0: UI framework investigation
+High-level roadmap. Each milestone has a detailed implementation plan in `MILESTONES/`.
 
-**Goal:** Pick a native Rust UI framework that can host a wgpu viewport.
+## Phase 0: UI framework investigation ✅ (completed)
 
-- [ ] Evaluate **gpui** — can it expose its internal wgpu `Device`/`Queue` for custom rendering?
-- [ ] Evaluate fallbacks (e.g. raw `winit` + `wgpu` + custom immediate-mode UI toolkit, or other native Rust UI frameworks)
-- [ ] Produce a decision doc: selected framework, how viewport embedding works, risk areas
-- [ ] Set the project up to use the chosen framework
+- ✅ Evaluated and selected **gpui** (Zed's UI framework)
+- ✅ Project set up with gpui app shell, dockable panels, wgpu interop path
 
-## Phase 1: Engine + render skeleton
+## Phase 1: Engine + render skeleton ✅ (completed)
 
-**Goal:** wgpu window, scene graph, textured quad on screen.
+- ✅ `kyoshi-core` with `Node2D`, transform tree, parent-child cascade, hierarchy solver
+- ✅ `kyoshi-render` placeholder (`RenderState`/`GpuSnapshot` types)
+- ✅ `.rsav` schema types (V1 `RigDefinition`, `NodeDefinition`, serde roundtrip)
 
-- [ ] `kyoshi-core` with `Node2D`, transform tree, parent-child cascade
-- [ ] `kyoshi-render` with wgpu `Device`/`Queue`/`Surface` setup and textured-quad pipeline
-- [ ] Wire end-to-end: UI framework creates a window → shares wgpu context → `kyoshi-render` draws a hardcoded quad → UI framework presents it
-- [ ] `.rsav` pack/unpack scaffold (ZIP + `rig.json`)
+## Phase 2: Rigging workflow 🚧 (in progress)
 
-## Phase 2: Rigging workflow
+- ✅ Rig validation, physics sim, animation state machine (engine side)
+- ✅ gpui app shell: toolbar, layer sidebar, viewport canvas, inspector, bottom panel
+- [x] [[MILESTONES/01-png-sprite-rendering.md|M1: PNG Sprite Rendering]]
+- [ ] [[MILESTONES/02-viewport-interaction.md|M2: Viewport Interaction]]
+- [ ] [[MILESTONES/03-interactive-inspector.md|M3: Interactive Inspector & Layer Controls]]
+- [ ] [[MILESTONES/04-animation-integration.md|M4: Animation State Machine Integration]]
+- [ ] [[MILESTONES/05-file-io.md|M5: File I/O — Save & Load .rsav]]
+- [ ] [[MILESTONES/06-audio-reactivity.md|M6: Audio Reactivity — PNGTuber MVP]]
 
-**Goal:** User can import assets, build a node hierarchy, and see the avatar in the viewport.
+## Phase 3: Physics + animation (engine done, UI pending)
 
-- [ ] Asset import (PNG → wgpu texture)
-- [ ] Hierarchy panel — tree view with drag-and-drop parenting, add/delete nodes
-- [ ] Inspector panel — transform (x, y, rotation, scale) editors bound to selected node
-- [ ] Viewport reflects live hierarchy changes
-
-## Phase 3: Physics + animation
-
-**Goal:** Procedural motion.
-
-- [ ] `PhysicsSim` — Hooke-style springs on flagged nodes
-- [ ] Physics configurator UI (stiffness/damping sliders per node)
-- [ ] Animation state machine — define states with per-node keyframes
-- [ ] Timeline panel — add/remove states, set transition duration, preview blending
-- [ ] Live viewport playback of state transitions
+- ✅ `PhysicsSim` — Hooke-style springs with semi-implicit Euler
+- ✅ `AnimationStateMachine` — state blending with easing
+- [ ] UI configurators covered by M3 and M4
 
 ## Phase 4: Audio reactivity
 
-**Goal:** Mic-driven avatar animation.
-
-- [ ] cpal microphone capture (device selection, permission handling)
-- [ ] `kyoshi-core` audio analysis (RMS amplitude, frequency bands)
-- [ ] Map amplitude → squash/stretch deformation on body/bust nodes
-- [ ] Map frequency bands → viseme expression selection
-- [ ] Audio device picker in settings
+- [ ] Covered by M6
 
 ## Phase 5: Polish and export
 
-**Goal:** A complete, shippable desktop app.
+- [ ] Undo/redo, custom shortcuts, app icon — post-MVP
+- [ ] Export/import covered by M5
 
-- [ ] Undo/redo for rig edits
-- [ ] Custom keyboard shortcuts
-- [ ] `.rsav` export (pack current rig into archive)
-- [ ] `.rsav` import (open and load existing rig)
-- [ ] Project save/load (session persistence)
-- [ ] App icon, about dialog, basic error handling
+## Phase 6: Advanced features (stretch)
 
-## Phase 6 (stretch): Advanced features
-
-- [ ] Custom WGSL shader support per node
-- [ ] Procedural visual effects (particles, glow, masks)
-- [ ] MIDI/direct-input triggers for animation states
+- [ ] Custom WGSL shaders, particles, MIDI triggers — post-MVP

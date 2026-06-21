@@ -3096,9 +3096,11 @@ dependencies = [
  "glam",
  "gpui",
  "gpui-component",
+ "image",
  "kyoshi-core",
  "serde",
  "serde_json",
+ "smallvec",
 ]
 
 [[package]]
