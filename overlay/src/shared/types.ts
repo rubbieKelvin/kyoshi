@@ -69,6 +69,8 @@ export interface PomodoroState {
   ends_at_ms: number | null;
 }
 
+export type MascotAction = "jump" | "wave" | "dance" | "spin" | "sleep";
+
 export interface StateSnapshot {
   chat: ChatEntry[];
   pinned: string | null;
@@ -76,6 +78,7 @@ export interface StateSnapshot {
   todo: TodoList;
   notices: Notice[];
   pomodoro: PomodoroState;
+  mascot: { enabled: boolean };
 }
 
 export type KyoshiEvent =
@@ -95,7 +98,9 @@ export type KyoshiEvent =
   | { type: "notice_removed"; id: number }
   | { type: "pomodoro_changed"; state: PomodoroState }
   | { type: "pomodoro_phase_changed"; phase: PomodoroPhase }
-  | { type: "pomodoro_highlighted" };
+  | { type: "pomodoro_highlighted" }
+  | { type: "mascot_play"; action: MascotAction }
+  | { type: "mascot_enabled_changed"; enabled: boolean };
 
 export type ServerMessage =
   | { type: "welcome"; protocol_version: number }

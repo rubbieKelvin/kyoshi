@@ -1,4 +1,5 @@
 use crate::chat::ChatMessage;
+use crate::mascot::MascotAction;
 use crate::notice::{Notice, NoticeId};
 use crate::pomodoro::{PomodoroPhase, PomodoroState};
 use crate::todo::{Task, TaskId};
@@ -27,4 +28,7 @@ pub enum Event {
     /// Fires only when the phase changes, for reactions such as the mascot.
     PomodoroPhaseChanged { phase: PomodoroPhase },
     PomodoroHighlighted,
+    /// Played now; the daemon spaces these out, so overlays can just play them.
+    MascotPlay { action: MascotAction },
+    MascotEnabledChanged { enabled: bool },
 }

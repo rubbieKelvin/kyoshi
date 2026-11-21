@@ -2,7 +2,7 @@ use crate::config::{CommandOverride, Config};
 use crate::router::{CommandDef, Outcome, Router, RouterError, Run};
 use crate::runtime::Runtime;
 use crate::{notices, todo};
-use kyoshi_core::{Event, PomodoroAction, Role};
+use kyoshi_core::{Event, MascotAction, PomodoroAction, Role};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
@@ -24,6 +24,9 @@ pub enum Builtin {
     PomoStart,
     PomoPause,
     PomoSkip,
+    Mascot(MascotAction),
+    MascotOn,
+    MascotOff,
 }
 
 /// Outputs of running a command. Replies are handed to the bot sender (not built yet).
@@ -66,6 +69,14 @@ fn defaults() -> Vec<CommandDef<Builtin>> {
         staff("pomo", Some("start"), Role::Owner, Builtin::PomoStart),
         staff("pomo", Some("pause"), Role::Owner, Builtin::PomoPause),
         staff("pomo", Some("skip"), Role::Owner, Builtin::PomoSkip),
+        // The shared gap and queue live in the mascot service, so no per-command global cooldown here.
+        def("jump", &[], 30, 0, Builtin::Mascot(MascotAction::Jump)),
+        def("wave", &[], 30, 0, Builtin::Mascot(MascotAction::Wave)),
+        def("dance", &[], 30, 0, Builtin::Mascot(MascotAction::Dance)),
+        def("spin", &[], 30, 0, Builtin::Mascot(MascotAction::Spin)),
+        def("sleep", &[], 30, 0, Builtin::Mascot(MascotAction::Sleep)),
+        staff("mascot", Some("on"), Role::Moderator, Builtin::MascotOn),
+        staff("mascot", Some("off"), Role::Moderator, Builtin::MascotOff),
     ];
 }
 
@@ -141,6 +152,12 @@ pub async fn effects(rt: &Runtime, help: &str, run: &Run<Builtin>) -> Vec<Effect
         Builtin::PomoStart => return pomo(rt, PomodoroAction::Start),
         Builtin::PomoPause => return pomo(rt, PomodoroAction::Pause),
         Builtin::PomoSkip => return pomo(rt, PomodoroAction::Skip),
+        Builtin::Mascot(action) => {
+            let events = rt.mascot.submit(action, crate::mascot::Source::Chat, Instant::now());
+            return events.into_iter().map(Effect::Event).collect();
+        }
+        Builtin::MascotOn => return todo_effects(rt.mascot.set_enabled(storage, true).await.map_err(Into::into), "!mascot on"),
+        Builtin::MascotOff => return todo_effects(rt.mascot.set_enabled(storage, false).await.map_err(Into::into), "!mascot off"),
     }
 }
 
@@ -232,11 +249,14 @@ mod tests {
         assert_eq!(by_name["help"].global_cooldown, Duration::from_secs(300));
         assert_eq!(by_name["task"].user_cooldown, Duration::from_secs(30));
         assert_eq!(by_name["todo"].global_cooldown, Duration::from_secs(15));
-        assert_eq!(help_text(&r), "Commands: !help, !task, !todo, !pomo");
+        assert_eq!(help_text(&r), "Commands: !help, !task, !todo, !pomo, !jump, !wave, !dance, !spin, !sleep");
         let add = r.defs().find(|d| d.full_name() == "todo add").unwrap();
         assert_eq!((add.permission, add.user_cooldown, add.global_cooldown), (Role::Owner, Duration::ZERO, Duration::ZERO));
         assert_eq!(by_name["notice"].permission, Role::Moderator);
         assert_eq!(by_name["notice clear"].permission, Role::Moderator);
+        assert_eq!((by_name["jump"].user_cooldown, by_name["jump"].global_cooldown, by_name["jump"].queue_cap), (Duration::from_secs(30), Duration::ZERO, 0));
+        assert_eq!(by_name["mascot on"].permission, Role::Moderator);
+        assert_eq!(by_name["mascot off"].permission, Role::Moderator);
         for sub in ["start", "pause", "skip"] {
             assert_eq!(by_name[&format!("pomo {sub}")].permission, Role::Owner);
         }
@@ -253,7 +273,7 @@ mod tests {
         o.insert("bogus".to_string(), CommandOverride::default());
         let r = build_router(&o).unwrap();
         let names: Vec<_> = r.defs().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["task", "todo", "pomo", "todo", "todo", "notice", "notice", "pomo", "pomo", "pomo"]);
+        assert_eq!(names, ["task", "todo", "pomo", "todo", "todo", "notice", "notice", "pomo", "pomo", "pomo", "jump", "wave", "dance", "spin", "sleep", "mascot", "mascot"]);
         let task = r.defs().next().unwrap();
         assert_eq!((task.permission, task.global_cooldown, task.aliases.clone()), (Role::Member, Duration::from_secs(1), vec!["t".to_string()]));
     }
@@ -311,6 +331,22 @@ mod tests {
         assert!(effects(&rt, "", &notice).await.is_empty());
         let ev = effects(&rt, "", &run(Builtin::NoticeClear)).await;
         assert_eq!(ev.len(), 2);
+    }
+
+    #[tokio::test]
+    async fn mascot_commands_share_one_queue_and_the_kill_switch_blocks_chat() {
+        let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
+        let run = |action| Run { name: "x".into(), action, args: String::new(), user: "u".into() };
+        let jump = effects(&rt, "", &run(Builtin::Mascot(MascotAction::Jump))).await;
+        assert_eq!(jump, [Effect::Event(Event::MascotPlay { action: MascotAction::Jump })]);
+        let wave = effects(&rt, "", &run(Builtin::Mascot(MascotAction::Wave))).await;
+        assert!(wave.is_empty(), "inside the shared gap, so queued");
+
+        let off = effects(&rt, "", &run(Builtin::MascotOff)).await;
+        assert_eq!(off, [Effect::Event(Event::MascotEnabledChanged { enabled: false })]);
+        assert!(effects(&rt, "", &run(Builtin::Mascot(MascotAction::Spin))).await.is_empty());
+        let on = effects(&rt, "", &run(Builtin::MascotOn)).await;
+        assert_eq!(on, [Effect::Event(Event::MascotEnabledChanged { enabled: true })]);
     }
 
     #[tokio::test]

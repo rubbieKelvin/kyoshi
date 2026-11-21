@@ -9,6 +9,7 @@ use std::path::Path;
 const KEY_ACTIVE_TASK: &str = "active_task";
 const KEY_PINNED: &str = "pinned_message";
 const KEY_WORD_FILTER: &str = "word_filter";
+const KEY_MASCOT: &str = "mascot_enabled";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
@@ -73,6 +74,7 @@ impl Storage {
             todo: self.todo().await?,
             notices: self.notices().await?,
             pomodoro: Default::default(),
+            mascot: Default::default(),
         });
     }
 
@@ -307,6 +309,14 @@ impl Storage {
         return self
             .put_state(KEY_WORD_FILTER, Some(serde_json::to_string(words)?))
             .await;
+    }
+
+    pub async fn mascot_enabled(&self) -> Result<Option<bool>> {
+        return Ok(self.get_state(KEY_MASCOT).await?.map(|v| v == "1"));
+    }
+
+    pub async fn set_mascot_enabled(&self, enabled: bool) -> Result<()> {
+        return self.put_state(KEY_MASCOT, Some(if enabled { "1" } else { "0" }.to_string())).await;
     }
 
     async fn get_state(&self, key: &str) -> Result<Option<String>> {

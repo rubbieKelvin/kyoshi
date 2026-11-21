@@ -72,4 +72,12 @@ describe("applyEvent", () => {
     applyEvent(s, { type: "pomodoro_phase_changed", phase: "short_break" });
     expect(s.pomodoro).toEqual(state);
   });
+
+  it("tracks the mascot kill switch and ignores play events", () => {
+    const s = emptySnapshot();
+    applyEvent(s, { type: "mascot_enabled_changed", enabled: false });
+    expect(s.mascot.enabled).toBe(false);
+    applyEvent(s, { type: "mascot_play", action: "jump" });
+    expect(s.mascot.enabled).toBe(false);
+  });
 });

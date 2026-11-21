@@ -10,6 +10,7 @@ export function emptySnapshot(): StateSnapshot {
     todo: { tasks: [], active: null },
     notices: [],
     pomodoro: { phase: "focus", status: "idle", round: 1, rounds_before_long: 4, duration_secs: 1500, remaining_secs: 1500, ends_at_ms: null },
+    mascot: { enabled: true },
   };
 }
 
@@ -70,11 +71,15 @@ export function applyEvent(s: StateSnapshot, e: KyoshiEvent): void {
     case "pomodoro_changed":
       s.pomodoro = e.state;
       return;
+    case "mascot_enabled_changed":
+      s.mascot.enabled = e.enabled;
+      return;
     // Transient effects: pages that animate them listen separately.
     case "task_highlighted":
     case "todo_expanded":
     case "pomodoro_phase_changed":
     case "pomodoro_highlighted":
+    case "mascot_play":
       return;
   }
 }

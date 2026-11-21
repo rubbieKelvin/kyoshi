@@ -2,8 +2,8 @@
 
 use crate::config::Config;
 use kyoshi_core::{
-    Client, ClientError, Command, MessageKind, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role, ServerMessage,
-    StateSnapshot, TaskId,
+    Client, ClientError, Command, MascotAction, MessageKind, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
+    ServerMessage, StateSnapshot, TaskId,
 };
 
 const USAGE: &str = "usage: kyoshid ctl <command>
@@ -18,6 +18,7 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   notice rm <id>
   notice clear
   pomo <start|pause|skip|reset>
+  mascot <jump|wave|dance|spin|sleep|on|off>   play an action, or flip the kill switch
   todo list
   todo add <text...>
   todo done [id]                  completes the active task when no id is given
@@ -108,6 +109,19 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
             client.call(Command::RemoveNotice { id: NoticeId(id) })?;
         }
         ["notice", "clear"] => client.call(Command::ClearNotices)?,
+        ["mascot", what] => {
+            let command = match *what {
+                "on" => Command::SetMascotEnabled { enabled: true },
+                "off" => Command::SetMascotEnabled { enabled: false },
+                "jump" => Command::PlayMascot { action: MascotAction::Jump },
+                "wave" => Command::PlayMascot { action: MascotAction::Wave },
+                "dance" => Command::PlayMascot { action: MascotAction::Dance },
+                "spin" => Command::PlayMascot { action: MascotAction::Spin },
+                "sleep" => Command::PlayMascot { action: MascotAction::Sleep },
+                _ => fail(USAGE),
+            };
+            client.call(command)?;
+        }
         ["pomo", action] => {
             let action = match *action {
                 "start" => PomodoroAction::Start,

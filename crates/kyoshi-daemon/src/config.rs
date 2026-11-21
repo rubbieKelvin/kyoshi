@@ -20,6 +20,7 @@ pub struct Config {
     pub commands: HashMap<String, CommandOverride>,
     pub notices: NoticesConfig,
     pub pomodoro: PomodoroConfig,
+    pub mascot: MascotConfig,
     pub data_dir: PathBuf,
     pub socket_path: PathBuf,
 }
@@ -48,6 +49,21 @@ pub struct NoticesConfig {
 impl Default for NoticesConfig {
     fn default() -> Self {
         return Self { default_mode: NoticeMode::Scroll, default_secs: 600, max_active: 8 };
+    }
+}
+
+/// `gap_secs` is the minimum time between any two mascot actions; `queue_cap` how many may wait.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct MascotConfig {
+    pub enabled: bool,
+    pub gap_secs: f64,
+    pub queue_cap: usize,
+}
+
+impl Default for MascotConfig {
+    fn default() -> Self {
+        return Self { enabled: true, gap_secs: 3.0, queue_cap: 5 };
     }
 }
 
@@ -98,7 +114,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 

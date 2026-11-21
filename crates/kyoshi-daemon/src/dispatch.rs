@@ -29,6 +29,10 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         Command::RemoveNotice { id } => return publish(rt, notices::remove(&rt.storage, id).await?),
         Command::ClearNotices => return publish(rt, notices::clear(&rt.storage).await?),
         Command::Pomodoro { action } => return publish(rt, rt.pomodoro.apply(action, notices::now_ms())),
+        Command::PlayMascot { action } => {
+            return publish(rt, rt.mascot.submit(action, crate::mascot::Source::Test, std::time::Instant::now()));
+        }
+        Command::SetMascotEnabled { enabled } => return publish(rt, rt.mascot.set_enabled(&rt.storage, enabled).await?),
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
         Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),

@@ -1,8 +1,9 @@
 use crate::bus::EventBus;
 use crate::config::Config;
+use crate::mascot::MascotService;
 use crate::pomodoro::PomodoroService;
 use crate::storage::{Result, Storage};
-use kyoshi_core::StateSnapshot;
+use kyoshi_core::{MascotState, StateSnapshot};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -14,6 +15,7 @@ pub struct Runtime {
     pub bus: EventBus,
     pub storage: Storage,
     pub pomodoro: PomodoroService,
+    pub mascot: MascotService,
     pub shutdown: CancellationToken,
     pub tasks: TaskTracker,
 }
@@ -22,6 +24,7 @@ impl Runtime {
     pub fn new(config: Config, storage: Storage) -> Self {
         return Self {
             pomodoro: PomodoroService::new(&config.pomodoro),
+            mascot: MascotService::new(&config.mascot),
             config: Arc::new(config),
             bus: EventBus::new(),
             storage,
@@ -38,6 +41,7 @@ impl Runtime {
     pub async fn snapshot(&self) -> Result<StateSnapshot> {
         let mut snapshot = self.storage.snapshot(SNAPSHOT_CHAT_LIMIT).await?;
         snapshot.pomodoro = self.pomodoro.state();
+        snapshot.mascot = MascotState { enabled: self.mascot.enabled() };
         return Ok(snapshot);
     }
 }

@@ -8,6 +8,7 @@ mod config;
 mod dispatch;
 mod gateway;
 mod ingest;
+mod mascot;
 mod notices;
 mod pomodoro;
 mod router;
@@ -133,6 +134,10 @@ async fn main() {
         tracing::error!("command config: {e}");
         std::process::exit(1);
     }
+    if let Err(e) = rt.mascot.load(&rt.storage).await {
+        tracing::warn!("loading mascot setting: {e}");
+    }
+    mascot::spawn(&rt);
     notices::spawn_expiry(&rt);
     pomodoro::spawn(&rt);
     start_youtube(&rt);

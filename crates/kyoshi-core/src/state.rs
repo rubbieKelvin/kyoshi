@@ -1,4 +1,5 @@
 use crate::chat::ChatEntry;
+use crate::mascot::MascotState;
 use crate::notice::Notice;
 use crate::pomodoro::PomodoroState;
 use crate::todo::TodoList;
@@ -13,4 +14,5 @@ pub struct StateSnapshot {
     pub todo: TodoList,
     pub notices: Vec<Notice>,
     pub pomodoro: PomodoroState,
+    pub mascot: MascotState,
 }
