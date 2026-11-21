@@ -1,0 +1,388 @@
+use kyoshi_core::{Author, ChatEntry, ChatMessage, MessageKind, Platform, Task, TaskId, TodoList};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
+use sqlx::{Row, SqlitePool};
+use std::path::Path;
+
+const KEY_ACTIVE_TASK: &str = "active_task";
+const KEY_PINNED: &str = "pinned_message";
+const KEY_WORD_FILTER: &str = "word_filter";
+
+#[derive(Debug, thiserror::Error)]
+pub enum StorageError {
+    #[error("database: {0}")]
+    Db(#[from] sqlx::Error),
+    #[error("migration: {0}")]
+    Migrate(#[from] sqlx::migrate::MigrateError),
+    #[error("encoding: {0}")]
+    Json(#[from] serde_json::Error),
+    #[error("creating data dir: {0}")]
+    Io(#[from] std::io::Error),
+}
+
+pub type Result<T> = std::result::Result<T, StorageError>;
+
+#[derive(Debug, Clone)]
+pub struct Storage {
+    pool: SqlitePool,
+}
+
+impl Storage {
+    /// Opens (creating if needed) `<dir>/kyoshi.db` and applies migrations.
+    pub async fn open(dir: &Path) -> Result<Self> {
+        std::fs::create_dir_all(dir)?;
+        let opts = SqliteConnectOptions::new()
+            .filename(dir.join("kyoshi.db"))
+            .create_if_missing(true)
+            .journal_mode(SqliteJournalMode::Wal)
+            .foreign_keys(true);
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(4)
+            .connect_with(opts)
+            .await?;
+
+        return Self::migrated(pool).await;
+    }
+
+    #[cfg(test)]
+    pub async fn open_memory() -> Result<Self> {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(SqliteConnectOptions::new().in_memory(true))
+            .await?;
+        return Self::migrated(pool).await;
+    }
+
+    async fn migrated(pool: SqlitePool) -> Result<Self> {
+        sqlx::migrate!("./migrations").run(&pool).await?;
+        return Ok(Self { pool });
+    }
+
+    pub async fn close(&self) {
+        self.pool.close().await;
+    }
+
+    // chat
+
+    /// Returns false when the message id was already stored.
+    pub async fn insert_message(&self, m: &ChatMessage) -> Result<bool> {
+        let res = sqlx::query(
+            "INSERT OR IGNORE INTO chat_messages (id, platform, author_id, author, text, kind, published_at_ms)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&m.id)
+        .bind(serde_json::to_string(&m.platform)?.trim_matches('"'))
+        .bind(&m.author.id)
+        .bind(serde_json::to_string(&m.author)?)
+        .bind(&m.text)
+        .bind(serde_json::to_string(&m.kind)?)
+        .bind(m.published_at_ms)
+        .execute(&self.pool)
+        .await?;
+        return Ok(res.rows_affected() > 0);
+    }
+
+    pub async fn set_hidden(&self, id: &str, hidden: bool) -> Result<bool> {
+        let res = sqlx::query("UPDATE chat_messages SET hidden = ? WHERE id = ?")
+            .bind(hidden)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        return Ok(res.rows_affected() > 0);
+    }
+
+    pub async fn set_highlighted(&self, id: &str, highlighted: bool) -> Result<bool> {
+        let res = sqlx::query("UPDATE chat_messages SET highlighted = ? WHERE id = ?")
+            .bind(highlighted)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        return Ok(res.rows_affected() > 0);
+    }
+
+    /// Newest `limit` messages, oldest first.
+    pub async fn recent_chat(&self, limit: u32) -> Result<Vec<ChatEntry>> {
+        let rows = sqlx::query(
+            "SELECT id, author, text, kind, published_at_ms, hidden, highlighted FROM (
+                SELECT rowid AS r, * FROM chat_messages ORDER BY rowid DESC LIMIT ?
+             ) ORDER BY r ASC",
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for row in rows {
+            let author: Author = serde_json::from_str(row.get("author"))?;
+            let kind: MessageKind = serde_json::from_str(row.get("kind"))?;
+            out.push(ChatEntry {
+                message: ChatMessage {
+                    id: row.get("id"),
+                    platform: Platform::YouTube,
+                    author,
+                    text: row.get("text"),
+                    kind,
+                    published_at_ms: row.get("published_at_ms"),
+                },
+                hidden: row.get("hidden"),
+                highlighted: row.get("highlighted"),
+            });
+        }
+        return Ok(out);
+    }
+
+    // tasks
+
+    pub async fn add_task(&self, title: &str) -> Result<Task> {
+        let row = sqlx::query(
+            "INSERT INTO tasks (title, position) VALUES (?, COALESCE((SELECT MAX(position) + 1 FROM tasks), 0)) RETURNING id",
+        )
+        .bind(title)
+        .fetch_one(&self.pool)
+        .await?;
+        let id: i64 = row.get("id");
+        return Ok(Task {
+            id: TaskId(id as u64),
+            title: title.to_string(),
+            done: false,
+        });
+    }
+
+    pub async fn complete_task(&self, id: TaskId) -> Result<bool> {
+        let res = sqlx::query("UPDATE tasks SET done = 1 WHERE id = ?")
+            .bind(id.0 as i64)
+            .execute(&self.pool)
+            .await?;
+        return Ok(res.rows_affected() > 0);
+    }
+
+    pub async fn remove_task(&self, id: TaskId) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM tasks WHERE id = ?")
+            .bind(id.0 as i64)
+            .execute(&self.pool)
+            .await?;
+        if self.active_task().await? == Some(id) {
+            self.set_active_task(None).await?;
+        }
+        return Ok(res.rows_affected() > 0);
+    }
+
+    /// Positions follow `order`; ids not listed keep their relative order after it.
+    pub async fn reorder_tasks(&self, order: &[TaskId]) -> Result<()> {
+        let mut tx = self.pool.begin().await?;
+        for (i, id) in order.iter().enumerate() {
+            sqlx::query("UPDATE tasks SET position = ? WHERE id = ?")
+                .bind(i as i64)
+                .bind(id.0 as i64)
+                .execute(&mut *tx)
+                .await?;
+        }
+        let base = order.len() as i64;
+        sqlx::query("UPDATE tasks SET position = position + ? WHERE id NOT IN (SELECT value FROM json_each(?))")
+            .bind(base)
+            .bind(serde_json::to_string(&order.iter().map(|i| i.0).collect::<Vec<_>>())?)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        return Ok(());
+    }
+
+    pub async fn todo(&self) -> Result<TodoList> {
+        let rows = sqlx::query("SELECT id, title, done FROM tasks ORDER BY position ASC, id ASC")
+            .fetch_all(&self.pool)
+            .await?;
+        let tasks = rows
+            .into_iter()
+            .map(|r| Task {
+                id: TaskId(r.get::<i64, _>("id") as u64),
+                title: r.get("title"),
+                done: r.get("done"),
+            })
+            .collect();
+        return Ok(TodoList {
+            tasks,
+            active: self.active_task().await?,
+        });
+    }
+
+    pub async fn active_task(&self) -> Result<Option<TaskId>> {
+        let v = self.get_state(KEY_ACTIVE_TASK).await?;
+        return Ok(v.and_then(|s| s.parse::<u64>().ok()).map(TaskId));
+    }
+
+    pub async fn set_active_task(&self, id: Option<TaskId>) -> Result<()> {
+        return self
+            .put_state(KEY_ACTIVE_TASK, id.map(|i| i.0.to_string()))
+            .await;
+    }
+
+    // overlay settings
+
+    pub async fn pinned(&self) -> Result<Option<String>> {
+        return self.get_state(KEY_PINNED).await;
+    }
+
+    pub async fn set_pinned(&self, id: Option<&str>) -> Result<()> {
+        return self.put_state(KEY_PINNED, id.map(str::to_string)).await;
+    }
+
+    pub async fn word_filter(&self) -> Result<Vec<String>> {
+        return match self.get_state(KEY_WORD_FILTER).await? {
+            Some(s) => Ok(serde_json::from_str(&s)?),
+            None => Ok(Vec::new()),
+        };
+    }
+
+    pub async fn set_word_filter(&self, words: &[String]) -> Result<()> {
+        return self
+            .put_state(KEY_WORD_FILTER, Some(serde_json::to_string(words)?))
+            .await;
+    }
+
+    async fn get_state(&self, key: &str) -> Result<Option<String>> {
+        let row = sqlx::query("SELECT value FROM state WHERE key = ?")
+            .bind(key)
+            .fetch_optional(&self.pool)
+            .await?;
+        return Ok(row.map(|r| r.get("value")));
+    }
+
+    async fn put_state(&self, key: &str, value: Option<String>) -> Result<()> {
+        match value {
+            Some(v) => {
+                sqlx::query("INSERT INTO state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+                    .bind(key)
+                    .bind(v)
+                    .execute(&self.pool)
+                    .await?;
+            }
+            None => {
+                sqlx::query("DELETE FROM state WHERE key = ?")
+                    .bind(key)
+                    .execute(&self.pool)
+                    .await?;
+            }
+        }
+        return Ok(());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kyoshi_core::Badges;
+
+    fn msg(id: &str, at: i64) -> ChatMessage {
+        return ChatMessage {
+            id: id.into(),
+            platform: Platform::YouTube,
+            author: Author {
+                id: "c1".into(),
+                name: "viewer".into(),
+                avatar_url: Some("http://a/b.png".into()),
+                badges: Badges {
+                    member: true,
+                    ..Default::default()
+                },
+            },
+            text: format!("hello {id}"),
+            kind: MessageKind::SuperChat {
+                amount_micros: 5_000_000,
+                currency: "USD".into(),
+                amount_display: "$5.00".into(),
+                tier: 2,
+            },
+            published_at_ms: at,
+        };
+    }
+
+    #[tokio::test]
+    async fn chat_dedupes_and_returns_recent_in_order() {
+        let s = Storage::open_memory().await.unwrap();
+        assert!(s.insert_message(&msg("a", 1)).await.unwrap());
+        assert!(!s.insert_message(&msg("a", 1)).await.unwrap());
+        s.insert_message(&msg("b", 2)).await.unwrap();
+        s.insert_message(&msg("c", 3)).await.unwrap();
+        assert!(s.set_hidden("b", true).await.unwrap());
+        assert!(s.set_highlighted("c", true).await.unwrap());
+        assert!(!s.set_hidden("zzz", true).await.unwrap());
+
+        let recent = s.recent_chat(2).await.unwrap();
+        assert_eq!(
+            recent
+                .iter()
+                .map(|e| e.message.id.as_str())
+                .collect::<Vec<_>>(),
+            ["b", "c"]
+        );
+        assert!(recent[0].hidden && !recent[0].highlighted);
+        assert!(recent[1].highlighted);
+        assert_eq!(recent[1].message, msg("c", 3));
+    }
+
+    #[tokio::test]
+    async fn tasks_order_complete_remove_and_active() {
+        let s = Storage::open_memory().await.unwrap();
+        let a = s.add_task("a").await.unwrap();
+        let b = s.add_task("b").await.unwrap();
+        let c = s.add_task("c").await.unwrap();
+        s.set_active_task(Some(b.id)).await.unwrap();
+        s.complete_task(a.id).await.unwrap();
+        s.reorder_tasks(&[c.id, a.id]).await.unwrap();
+
+        let list = s.todo().await.unwrap();
+        assert_eq!(
+            list.tasks
+                .iter()
+                .map(|t| t.title.as_str())
+                .collect::<Vec<_>>(),
+            ["c", "a", "b"]
+        );
+        assert!(list.tasks[1].done);
+        assert_eq!(list.active, Some(b.id));
+
+        assert!(s.remove_task(b.id).await.unwrap());
+        assert_eq!(s.todo().await.unwrap().active, None);
+        assert!(!s.remove_task(b.id).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn settings_roundtrip() {
+        let s = Storage::open_memory().await.unwrap();
+        assert_eq!(s.pinned().await.unwrap(), None);
+        s.set_pinned(Some("m1")).await.unwrap();
+        assert_eq!(s.pinned().await.unwrap().as_deref(), Some("m1"));
+        s.set_pinned(None).await.unwrap();
+        assert_eq!(s.pinned().await.unwrap(), None);
+        assert!(s.word_filter().await.unwrap().is_empty());
+        s.set_word_filter(&["bad".into(), "worse".into()])
+            .await
+            .unwrap();
+        assert_eq!(s.word_filter().await.unwrap(), ["bad", "worse"]);
+    }
+
+    #[tokio::test]
+    async fn survives_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = Storage::open(dir.path()).await.unwrap();
+        s.insert_message(&msg("a", 1)).await.unwrap();
+        let t = s.add_task("keep me").await.unwrap();
+        s.set_active_task(Some(t.id)).await.unwrap();
+        s.close().await;
+
+        let s = Storage::open(dir.path()).await.unwrap();
+        assert_eq!(s.recent_chat(10).await.unwrap().len(), 1);
+        let list = s.todo().await.unwrap();
+        assert_eq!(list.tasks[0].title, "keep me");
+        assert_eq!(list.active, Some(t.id));
+        assert!(!s.insert_message(&msg("a", 1)).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn fts5_is_available() {
+        let s = Storage::open_memory().await.unwrap();
+        sqlx::query("CREATE VIRTUAL TABLE t USING fts5(x)")
+            .execute(&s.pool)
+            .await
+            .unwrap();
+    }
+}

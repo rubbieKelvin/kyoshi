@@ -1,9 +1,11 @@
 mod bus;
 mod config;
+mod storage;
 
 use bus::EventBus;
 use config::Config;
 use std::time::Duration;
+use storage::Storage;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tracing_subscriber::EnvFilter;
@@ -16,6 +18,7 @@ const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 pub struct Runtime {
     pub config: std::sync::Arc<Config>,
     pub bus: EventBus,
+    pub storage: Storage,
     pub shutdown: CancellationToken,
     pub tasks: TaskTracker,
 }
@@ -50,9 +53,19 @@ async fn main() {
     init_logging(&config.logging.level);
     tracing::info!(config = %path.display(), version = kyoshi_core::PROTOCOL_VERSION, "kyoshid starting");
 
+    let storage = match Storage::open(&config.data_dir).await {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::error!("opening storage in {}: {e}", config.data_dir.display());
+            std::process::exit(1);
+        }
+    };
+    tracing::info!(dir = %config.data_dir.display(), "storage ready");
+
     let rt = Runtime {
         config: std::sync::Arc::new(config),
         bus: EventBus::new(),
+        storage,
         shutdown: CancellationToken::new(),
         tasks: TaskTracker::new(),
     };
@@ -72,5 +85,6 @@ async fn main() {
         );
     }
 
+    rt.storage.close().await;
     tracing::info!("bye");
 }
