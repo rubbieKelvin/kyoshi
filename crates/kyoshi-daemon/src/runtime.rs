@@ -2,6 +2,7 @@ use crate::bus::EventBus;
 use crate::config::Config;
 use crate::bot::BotHandle;
 use crate::mascot::MascotService;
+use crate::obs::ObsBridge;
 use crate::pomodoro::PomodoroService;
 use crate::quota::Quota;
 use crate::storage::{Result, Storage};
@@ -37,6 +38,7 @@ pub struct Runtime {
     pub pomodoro: PomodoroService,
     pub mascot: MascotService,
     pub quota: Quota,
+    pub obs: ObsBridge,
     pub bot: BotHandle,
     pub live_chat: LiveChat,
     pub shutdown: CancellationToken,
@@ -48,6 +50,7 @@ impl Runtime {
         let bus = EventBus::new();
         return Self {
             quota: Quota::new(storage.clone(), bus.clone(), config.quota.clone()),
+            obs: ObsBridge::new(config.obs.enabled),
             bot: BotHandle::default(),
             live_chat: LiveChat::default(),
             pomodoro: PomodoroService::new(&config.pomodoro),
@@ -69,6 +72,7 @@ impl Runtime {
         let mut snapshot = self.storage.snapshot(SNAPSHOT_CHAT_LIMIT).await?;
         snapshot.pomodoro = self.pomodoro.state();
         snapshot.mascot = MascotState { enabled: self.mascot.enabled() };
+        snapshot.obs = self.obs.state();
         snapshot.quota = self.quota.state(crate::notices::now_ms()).await?;
         return Ok(snapshot);
     }

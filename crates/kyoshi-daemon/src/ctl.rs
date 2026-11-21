@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use kyoshi_core::{
-    Client, ClientError, Command, MascotAction, MessageKind, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
+    Client, ClientError, Command, MascotAction, MessageKind, ObsAction, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
     ServerMessage, StateSnapshot, TaskId,
 };
 
@@ -18,6 +18,9 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   notice rm <id>
   notice clear
   pomo <start|pause|skip|reset>
+  obs scene <name>
+  obs source <scene> <source> [on|off]   no on/off toggles
+  obs filter <source> <filter> [on|off]
   mascot <jump|wave|dance|spin|sleep|on|off>   play an action, or flip the kill switch
   todo list
   todo add <text...>
@@ -30,6 +33,15 @@ const USAGE: &str = "usage: kyoshid ctl <command>
 fn fail(msg: &str) -> ! {
     eprintln!("{msg}");
     std::process::exit(2);
+}
+
+fn on_off(s: Option<&str>) -> Option<bool> {
+    return match s {
+        None => None,
+        Some("on") => Some(true),
+        Some("off") => Some(false),
+        Some(_) => fail("expected on or off"),
+    };
 }
 
 fn parse_id(s: Option<&String>) -> TaskId {
@@ -121,6 +133,17 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
                 _ => fail(USAGE),
             };
             client.call(command)?;
+        }
+        ["obs", "scene", name @ ..] if !name.is_empty() => {
+            client.call(Command::Obs { action: ObsAction::SwitchScene { scene: name.join(" ") } })?;
+        }
+        ["obs", "source", scene, source, rest @ ..] => {
+            let visible = on_off(rest.first().copied());
+            client.call(Command::Obs { action: ObsAction::SetSourceVisible { scene: (*scene).into(), source: (*source).into(), visible } })?;
+        }
+        ["obs", "filter", source, filter, rest @ ..] => {
+            let enabled = on_off(rest.first().copied());
+            client.call(Command::Obs { action: ObsAction::SetFilterEnabled { source: (*source).into(), filter: (*filter).into(), enabled } })?;
         }
         ["pomo", action] => {
             let action = match *action {

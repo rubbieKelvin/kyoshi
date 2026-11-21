@@ -27,6 +27,7 @@ futures-util.workspace = true
 rust-embed.workspace = true
 tonic = { version = "0.14.9", features = ["tls-native-roots"] }
 tonic-prost = "0.14.9"
+obws = { version = "0.15", features = ["events"] }
 
 [[bin]]
 name = "kyoshid"

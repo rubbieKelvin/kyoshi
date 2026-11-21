@@ -76,6 +76,7 @@ impl Storage {
             pomodoro: Default::default(),
             mascot: Default::default(),
             quota: Default::default(),
+            obs: Default::default(),
         });
     }
 

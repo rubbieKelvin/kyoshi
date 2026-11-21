@@ -1,6 +1,7 @@
 use crate::chat::ChatEntry;
 use crate::mascot::MascotState;
 use crate::notice::Notice;
+use crate::obs::ObsState;
 use crate::pomodoro::PomodoroState;
 use crate::quota::QuotaState;
 use crate::todo::TodoList;
@@ -17,4 +18,5 @@ pub struct StateSnapshot {
     pub pomodoro: PomodoroState,
     pub mascot: MascotState,
     pub quota: QuotaState,
+    pub obs: ObsState,
 }

@@ -9,6 +9,7 @@ mod dispatch;
 mod gateway;
 mod ingest;
 mod mascot;
+mod obs;
 mod notices;
 mod pomodoro;
 mod quota;
@@ -63,11 +64,25 @@ fn client_credentials(config: &Config) -> (String, String) {
 
 /// `kyoshid auth youtube` signs in the streamer; `kyoshid auth bot` the bot's separate account.
 async fn run_auth(config: &Config) {
+    if std::env::args().nth(2).as_deref() == Some("obs") {
+        let Ok(password) = std::env::var("KYOSHI_OBS_PASSWORD") else {
+            eprintln!("set KYOSHI_OBS_PASSWORD to the password from OBS > Tools > WebSocket Server Settings");
+            std::process::exit(1);
+        };
+        match auth::store_obs_password(&password) {
+            Ok(()) => println!("OBS password stored in the macOS Keychain. Set [obs] enabled = true in the config."),
+            Err(e) => {
+                eprintln!("could not store the password: {e}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let account = match std::env::args().nth(2).as_deref() {
         Some("youtube") => auth::Account::Streamer,
         Some("bot") => auth::Account::Bot,
         _ => {
-            eprintln!("usage: kyoshid auth <youtube|bot>");
+            eprintln!("usage: kyoshid auth <youtube|bot|obs>");
             std::process::exit(2);
         }
     };
@@ -201,6 +216,13 @@ async fn main() {
         tracing::warn!("loading mascot setting: {e}");
     }
     mascot::spawn(&rt);
+    if rt.config.obs.enabled {
+        let password = auth::obs_password().unwrap_or_else(|e| {
+            tracing::warn!("reading the OBS password: {e}");
+            None
+        });
+        obs::spawn(&rt, password);
+    }
     notices::spawn_expiry(&rt);
     pomodoro::spawn(&rt);
     start_youtube(&rt);

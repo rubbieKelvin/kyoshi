@@ -1,4 +1,4 @@
-use kyoshi_core::{NoticeMode, Role};
+use kyoshi_core::{NoticeMode, ObsAction, Role};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -23,6 +23,8 @@ pub struct Config {
     pub mascot: MascotConfig,
     pub quota: QuotaConfig,
     pub bot: BotConfig,
+    pub obs: ObsConfig,
+    pub custom_commands: Vec<CustomCommand>,
     pub data_dir: PathBuf,
     pub socket_path: PathBuf,
 }
@@ -51,6 +53,66 @@ pub struct NoticesConfig {
 impl Default for NoticesConfig {
     fn default() -> Self {
         return Self { default_mode: NoticeMode::Scroll, default_secs: 600, max_active: 8 };
+    }
+}
+
+/// obs-websocket 5 (built into OBS 28+). The password is kept in the Keychain, not here:
+/// run `KYOSHI_OBS_PASSWORD=... kyoshid auth obs`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ObsConfig {
+    pub enabled: bool,
+    pub host: String,
+    pub port: u16,
+}
+
+impl Default for ObsConfig {
+    fn default() -> Self {
+        return Self { enabled: false, host: "127.0.0.1".into(), port: 4455 };
+    }
+}
+
+/// A chat command defined in the config: `[[custom_commands]]` with a list of actions, e.g.
+/// `actions = [{ type = "switch_scene", scene = "BRB" }, { type = "reply", text = "Be right back!" }]`.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct CustomCommand {
+    pub name: String,
+    #[serde(default)]
+    pub aliases: Vec<String>,
+    #[serde(default = "everyone")]
+    pub permission: Role,
+    #[serde(default)]
+    pub user_cooldown_secs: u64,
+    #[serde(default)]
+    pub global_cooldown_secs: u64,
+    pub actions: Vec<CustomAction>,
+}
+
+fn everyone() -> Role {
+    return Role::Everyone;
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CustomAction {
+    Reply { text: String },
+    SwitchScene { scene: String },
+    SetSourceVisible { scene: String, source: String, visible: Option<bool> },
+    SetFilterEnabled { source: String, filter: String, enabled: Option<bool> },
+}
+
+impl CustomAction {
+    pub fn obs(&self) -> Option<ObsAction> {
+        return match self {
+            CustomAction::Reply { .. } => None,
+            CustomAction::SwitchScene { scene } => Some(ObsAction::SwitchScene { scene: scene.clone() }),
+            CustomAction::SetSourceVisible { scene, source, visible } => {
+                Some(ObsAction::SetSourceVisible { scene: scene.clone(), source: source.clone(), visible: *visible })
+            }
+            CustomAction::SetFilterEnabled { source, filter, enabled } => {
+                Some(ObsAction::SetFilterEnabled { source: source.clone(), filter: filter.clone(), enabled: *enabled })
+            }
+        };
     }
 }
 
@@ -144,7 +206,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 
@@ -208,6 +270,51 @@ mod tests {
         let c = Config::parse("[commands.help]\nglobal_cooldown_secs = 60\npermission = \"member\"\nenabled = false\n", Path::new("c")).unwrap();
         let h = &c.commands["help"];
         assert_eq!((h.global_cooldown_secs, h.permission, h.enabled), (Some(60), Some(Role::Member), Some(false)));
+    }
+
+    #[test]
+    fn obs_and_custom_commands_parse_from_toml() {
+        let text = r#"
+            [obs]
+            enabled = true
+            port = 4456
+
+            [[custom_commands]]
+            name = "brb"
+            aliases = ["away"]
+            permission = "moderator"
+            global_cooldown_secs = 10
+            actions = [
+              { type = "switch_scene", scene = "BRB" },
+              { type = "set_source_visible", scene = "Main", source = "Webcam", visible = false },
+              { type = "set_filter_enabled", source = "Webcam", filter = "Blur" },
+              { type = "reply", text = "Be right back!" },
+            ]
+        "#;
+        let c = Config::parse(text, Path::new("c")).unwrap();
+        assert_eq!((c.obs.enabled, c.obs.port, c.obs.host.as_str()), (true, 4456, "127.0.0.1"));
+        let brb = &c.custom_commands[0];
+        assert_eq!((brb.permission, brb.global_cooldown_secs, brb.user_cooldown_secs), (Role::Moderator, 10, 0));
+        assert_eq!(brb.actions[0].obs(), Some(ObsAction::SwitchScene { scene: "BRB".into() }));
+        assert_eq!(
+            brb.actions[1].obs(),
+            Some(ObsAction::SetSourceVisible { scene: "Main".into(), source: "Webcam".into(), visible: Some(false) })
+        );
+        assert_eq!(
+            brb.actions[2].obs(),
+            Some(ObsAction::SetFilterEnabled { source: "Webcam".into(), filter: "Blur".into(), enabled: None }),
+            "no enabled value means toggle"
+        );
+        assert_eq!(brb.actions[3].obs(), None);
+    }
+
+    #[test]
+    fn custom_command_defaults_and_errors() {
+        let c = Config::parse("[[custom_commands]]\nname = \"x\"\nactions = []\n", Path::new("c")).unwrap();
+        assert_eq!(c.custom_commands[0].permission, Role::Everyone);
+        assert!(!Config::default().obs.enabled);
+        let bad = "[[custom_commands]]\nname = \"x\"\nactions = [{ type = \"launch_missiles\" }]\n";
+        assert!(matches!(Config::parse(bad, Path::new("c")), Err(ConfigError::Parse { .. })));
     }
 
     #[test]

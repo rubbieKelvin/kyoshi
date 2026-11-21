@@ -1,4 +1,4 @@
-use crate::config::{CommandOverride, Config};
+use crate::config::{CommandOverride, Config, CustomAction, CustomCommand};
 use crate::router::{CommandDef, Outcome, Router, RouterError, Run};
 use crate::runtime::Runtime;
 use crate::{notices, todo};
@@ -27,6 +27,8 @@ pub enum Builtin {
     Mascot(MascotAction),
     MascotOn,
     MascotOff,
+    /// Index into `[[custom_commands]]`.
+    Custom(usize),
 }
 
 /// Outputs of running a command. Replies are handed to the bot sender (not built yet).
@@ -99,7 +101,20 @@ fn apply(mut def: CommandDef<Builtin>, o: &CommandOverride) -> CommandDef<Builti
     return def;
 }
 
-pub fn build_router(overrides: &HashMap<String, CommandOverride>) -> Result<Router<Builtin>, RouterError> {
+fn custom_def(index: usize, c: &CustomCommand) -> CommandDef<Builtin> {
+    return CommandDef {
+        name: c.name.trim().trim_start_matches('!').to_string(),
+        sub: None,
+        aliases: c.aliases.iter().map(|a| a.trim().trim_start_matches('!').to_string()).collect(),
+        permission: c.permission,
+        user_cooldown: Duration::from_secs(c.user_cooldown_secs),
+        global_cooldown: Duration::from_secs(c.global_cooldown_secs),
+        queue_cap: 0,
+        action: Builtin::Custom(index),
+    };
+}
+
+pub fn build_router(overrides: &HashMap<String, CommandOverride>, custom: &[CustomCommand]) -> Result<Router<Builtin>, RouterError> {
     let known: Vec<String> = defaults().iter().map(|d| d.full_name()).collect();
     for name in overrides.keys().filter(|n| !known.contains(&n.to_lowercase())) {
         tracing::warn!(command = %name, "config overrides an unknown command; ignored");
@@ -113,6 +128,7 @@ pub fn build_router(overrides: &HashMap<String, CommandOverride>) -> Result<Rout
             }
             return Some(apply(d, &o));
         })
+        .chain(custom.iter().enumerate().map(|(i, c)| custom_def(i, c)))
         .collect();
     return Router::new(defs);
 }
@@ -156,9 +172,28 @@ pub async fn effects(rt: &Runtime, help: &str, run: &Run<Builtin>) -> Vec<Effect
             let events = rt.mascot.submit(action, crate::mascot::Source::Chat, Instant::now());
             return events.into_iter().map(Effect::Event).collect();
         }
+        Builtin::Custom(i) => return custom_effects(rt, i).await,
         Builtin::MascotOn => return todo_effects(rt.mascot.set_enabled(storage, true).await.map_err(Into::into), "!mascot on"),
         Builtin::MascotOff => return todo_effects(rt.mascot.set_enabled(storage, false).await.map_err(Into::into), "!mascot off"),
     }
+}
+
+/// Runs a custom command's actions in order. A failing OBS call is logged and the rest still run.
+async fn custom_effects(rt: &Runtime, index: usize) -> Vec<Effect> {
+    let Some(command) = rt.config.custom_commands.get(index) else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    for action in &command.actions {
+        if let CustomAction::Reply { text } = action {
+            out.push(Effect::Reply(text.clone()));
+        } else if let Some(obs) = action.obs() {
+            if let Err(e) = rt.obs.run(&obs).await {
+                tracing::warn!(command = %command.name, "OBS action failed: {e}");
+            }
+        }
+    }
+    return out;
 }
 
 fn pomo(rt: &Runtime, action: PomodoroAction) -> Vec<Effect> {
@@ -190,7 +225,7 @@ async fn run_all(rt: &Runtime, help: &str, runs: Vec<Run<Builtin>>) {
 
 /// Listens for chat commands on the bus and runs them through the router.
 pub fn spawn(rt: &Runtime, config: &Config) -> Result<(), RouterError> {
-    let mut router = build_router(&config.commands)?;
+    let mut router = build_router(&config.commands, &config.custom_commands)?;
     let help = help_text(&router);
     let mut events = rt.bus.subscribe();
     let rt = rt.clone();
@@ -245,7 +280,7 @@ mod tests {
 
     #[test]
     fn defaults_match_the_prd() {
-        let r = build_router(&HashMap::new()).unwrap();
+        let r = build_router(&HashMap::new(), &[]).unwrap();
         let by_name: HashMap<_, _> = r.defs().map(|d| (d.full_name(), d)).collect();
         assert_eq!(by_name["help"].aliases, ["commands"]);
         assert_eq!(by_name["help"].global_cooldown, Duration::from_secs(300));
@@ -273,7 +308,7 @@ mod tests {
             CommandOverride { permission: Some(Role::Member), global_cooldown_secs: Some(1), aliases: Some(vec!["t".into()]), ..Default::default() },
         );
         o.insert("bogus".to_string(), CommandOverride::default());
-        let r = build_router(&o).unwrap();
+        let r = build_router(&o, &[]).unwrap();
         let names: Vec<_> = r.defs().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["task", "todo", "pomo", "todo", "todo", "notice", "notice", "pomo", "pomo", "pomo", "jump", "wave", "dance", "spin", "sleep", "mascot", "mascot"]);
         let task = r.defs().next().unwrap();
@@ -284,7 +319,40 @@ mod tests {
     fn alias_clash_in_config_is_an_error() {
         let mut o = HashMap::new();
         o.insert("task".to_string(), CommandOverride { aliases: Some(vec!["todo".into()]), ..Default::default() });
-        assert_eq!(build_router(&o).err(), Some(RouterError::Duplicate("todo".into())));
+        assert_eq!(build_router(&o, &[]).err(), Some(RouterError::Duplicate("todo".into())));
+    }
+
+    fn custom(name: &str, aliases: &[&str], permission: Role) -> CustomCommand {
+        return CustomCommand {
+            name: name.into(),
+            aliases: aliases.iter().map(|a| a.to_string()).collect(),
+            permission,
+            user_cooldown_secs: 0,
+            global_cooldown_secs: 0,
+            actions: vec![CustomAction::Reply { text: "hi".into() }],
+        };
+    }
+
+    #[test]
+    fn custom_commands_join_the_router_with_their_own_permissions() {
+        let customs = [custom("!brb", &["!Away"], Role::Moderator), custom("socials", &[], Role::Everyone)];
+        let mut r = build_router(&HashMap::new(), &customs).unwrap();
+        let t = Instant::now();
+        let Outcome::Run(run) = r.submit("!away", "mod", Role::Moderator, t) else { panic!("alias should run") };
+        assert_eq!(run.action, Builtin::Custom(0));
+        assert_eq!(r.submit("!brb", "viewer", Role::Everyone, t), Outcome::Denied);
+        let Outcome::Run(run) = r.submit("!socials", "viewer", Role::Everyone, t) else { panic!() };
+        assert_eq!(run.action, Builtin::Custom(1));
+        assert!(help_text(&r).ends_with("!socials"), "open custom commands are listed in !help, restricted ones are not");
+        assert!(!help_text(&r).contains("brb"));
+    }
+
+    #[test]
+    fn a_custom_command_cannot_reuse_a_builtin_name() {
+        let err = build_router(&HashMap::new(), &[custom("help", &[], Role::Everyone)]).err();
+        assert_eq!(err, Some(RouterError::Duplicate("help".into())));
+        let err = build_router(&HashMap::new(), &[custom("a", &["jump"], Role::Everyone)]).err();
+        assert_eq!(err, Some(RouterError::Duplicate("jump".into())));
     }
 
     #[tokio::test]

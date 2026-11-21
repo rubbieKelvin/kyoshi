@@ -1,6 +1,7 @@
 use crate::chat::{MessageKind, Role};
 use crate::mascot::MascotAction;
 use crate::notice::{NoticeId, NoticeMode};
+use crate::obs::ObsAction;
 use crate::pomodoro::PomodoroAction;
 use crate::todo::TaskId;
 use serde::{Deserialize, Serialize};
@@ -43,6 +44,7 @@ pub enum Command {
     /// Queues an action as if triggered by the app; works even with the kill switch on.
     PlayMascot { action: MascotAction },
     SetMascotEnabled { enabled: bool },
+    Obs { action: ObsAction },
     GetSnapshot,
 }
 

@@ -1,6 +1,7 @@
 use crate::chat::ChatMessage;
 use crate::mascot::MascotAction;
 use crate::notice::{Notice, NoticeId};
+use crate::obs::ObsState;
 use crate::pomodoro::{PomodoroPhase, PomodoroState};
 use crate::quota::QuotaState;
 use crate::todo::{Task, TaskId};
@@ -33,4 +34,5 @@ pub enum Event {
     MascotPlay { action: MascotAction },
     MascotEnabledChanged { enabled: bool },
     QuotaChanged { state: QuotaState },
+    ObsChanged { state: ObsState },
 }

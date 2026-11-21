@@ -33,6 +33,7 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             return publish(rt, rt.mascot.submit(action, crate::mascot::Source::Test, std::time::Instant::now()));
         }
         Command::SetMascotEnabled { enabled } => return publish(rt, rt.mascot.set_enabled(&rt.storage, enabled).await?),
+        Command::Obs { action } => return rt.obs.run(&action).await,
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
         Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),

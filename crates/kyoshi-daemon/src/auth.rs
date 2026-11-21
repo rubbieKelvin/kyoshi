@@ -12,6 +12,7 @@ const SERVICE: &str = "kyoshi";
 const ACCOUNT_REFRESH: &str = "youtube-refresh-token";
 const ACCOUNT_BOT_REFRESH: &str = "youtube-bot-refresh-token";
 const ACCOUNT_SECRET: &str = "google-client-secret";
+const ACCOUNT_OBS: &str = "obs-websocket-password";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const YOUTUBE_SCOPE: &str = "https://www.googleapis.com/auth/youtube";
@@ -60,6 +61,14 @@ impl Account {
 
 pub fn store_client_secret(secret: &str) -> Result<(), AuthError> {
     return Ok(entry(ACCOUNT_SECRET)?.set_password(secret)?);
+}
+
+pub fn store_obs_password(password: &str) -> Result<(), AuthError> {
+    return Ok(entry(ACCOUNT_OBS)?.set_password(password)?);
+}
+
+pub fn obs_password() -> Result<Option<String>, AuthError> {
+    return read_secret(ACCOUNT_OBS);
 }
 
 pub fn client_secret() -> Result<Option<String>, AuthError> {
