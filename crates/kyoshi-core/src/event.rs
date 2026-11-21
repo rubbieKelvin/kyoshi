@@ -16,4 +16,6 @@ pub enum Event {
     TaskRemoved { id: TaskId },
     TaskActivated { id: Option<TaskId> },
     TasksReordered { order: Vec<TaskId> },
+    TaskHighlighted { id: TaskId },
+    TodoExpanded { seconds: u32 },
 }

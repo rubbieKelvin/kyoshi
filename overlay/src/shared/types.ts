@@ -67,7 +67,9 @@ export type KyoshiEvent =
   | { type: "task_done"; id: number }
   | { type: "task_removed"; id: number }
   | { type: "task_activated"; id: number | null }
-  | { type: "tasks_reordered"; order: number[] };
+  | { type: "tasks_reordered"; order: number[] }
+  | { type: "task_highlighted"; id: number }
+  | { type: "todo_expanded"; seconds: number };
 
 export type ServerMessage =
   | { type: "welcome"; protocol_version: number }

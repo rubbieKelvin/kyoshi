@@ -1,4 +1,6 @@
+use kyoshi_core::Role;
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, thiserror::Error)]
@@ -15,6 +17,7 @@ pub struct Config {
     pub logging: LoggingConfig,
     pub overlay: OverlayConfig,
     pub youtube: YouTubeConfig,
+    pub commands: HashMap<String, CommandOverride>,
     pub data_dir: PathBuf,
 }
 
@@ -30,6 +33,18 @@ pub struct OverlayConfig {
     pub port: u16,
 }
 
+/// `[commands.<name>]` adjusts a built-in command; unset fields keep their defaults.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct CommandOverride {
+    pub enabled: Option<bool>,
+    pub aliases: Option<Vec<String>>,
+    pub permission: Option<Role>,
+    pub user_cooldown_secs: Option<u64>,
+    pub global_cooldown_secs: Option<u64>,
+    pub queue_cap: Option<usize>,
+}
+
 /// Ingest starts only when `client_id` is set. A blank `live_chat_id` means the active broadcast.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -40,7 +55,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), data_dir: default_dir("data") };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), data_dir: default_dir("data") };
     }
 }
 
@@ -102,6 +117,13 @@ mod tests {
         let c = Config::parse("[overlay]\nport = 9000\n", Path::new("c")).unwrap();
         assert_eq!(c.overlay.port, 9000);
         assert_eq!(c.logging.level, "info");
+    }
+
+    #[test]
+    fn command_overrides_parse() {
+        let c = Config::parse("[commands.help]\nglobal_cooldown_secs = 60\npermission = \"member\"\nenabled = false\n", Path::new("c")).unwrap();
+        let h = &c.commands["help"];
+        assert_eq!((h.global_cooldown_secs, h.permission, h.enabled), (Some(60), Some(Role::Member), Some(false)));
     }
 
     #[test]

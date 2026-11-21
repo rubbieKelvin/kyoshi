@@ -1,9 +1,11 @@
 mod auth;
 mod bus;
+mod commands;
 mod config;
 mod dispatch;
 mod gateway;
 mod ingest;
+mod router;
 mod runtime;
 mod storage;
 
@@ -108,6 +110,10 @@ async fn main() {
             tracing::error!("binding overlay port {}: {e}", rt.config.overlay.port);
             std::process::exit(1);
         }
+    }
+    if let Err(e) = commands::spawn(&rt, &rt.config) {
+        tracing::error!("command config: {e}");
+        std::process::exit(1);
     }
     start_youtube(&rt);
 

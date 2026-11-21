@@ -54,5 +54,9 @@ export function applyEvent(s: StateSnapshot, e: KyoshiEvent): void {
         .map((x) => x.t);
       return;
     }
+    // Transient effects: pages that animate them listen separately.
+    case "task_highlighted":
+    case "todo_expanded":
+      return;
   }
 }
