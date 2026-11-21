@@ -1,0 +1,151 @@
+use crate::runtime::Runtime;
+use crate::storage::StorageError;
+use kyoshi_core::{Command, CommandError, Event, ModerationAction};
+
+impl From<StorageError> for CommandError {
+    fn from(e: StorageError) -> Self {
+        tracing::error!("storage: {e}");
+        return CommandError::Invalid { reason: "internal error".into() };
+    }
+}
+
+/// Executes a client command: persists the change, then publishes the resulting event.
+pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError> {
+    match command {
+        Command::Moderate { message_id, action } => return moderate(rt, message_id, action).await,
+        Command::SetWordFilter { words } => {
+            let words = clean_words(words);
+            rt.storage.set_word_filter(&words).await?;
+            rt.bus.publish(Event::WordFilterChanged { words });
+            return Ok(());
+        }
+        Command::GetSnapshot => return Ok(()),
+        _ => return Err(CommandError::Invalid { reason: "not supported yet".into() }),
+    }
+}
+
+async fn moderate(rt: &Runtime, id: String, action: ModerationAction) -> Result<(), CommandError> {
+    let found = match action {
+        ModerationAction::Hide | ModerationAction::Unhide => {
+            rt.storage.set_hidden(&id, action == ModerationAction::Hide).await?
+        }
+        ModerationAction::Highlight | ModerationAction::Unhighlight => {
+            rt.storage.set_highlighted(&id, action == ModerationAction::Highlight).await?
+        }
+        ModerationAction::Pin => {
+            let exists = rt.storage.message_exists(&id).await?;
+            if exists {
+                rt.storage.set_pinned(Some(&id)).await?;
+            }
+            exists
+        }
+        ModerationAction::Unpin => {
+            if rt.storage.pinned().await?.as_deref() == Some(id.as_str()) {
+                rt.storage.set_pinned(None).await?;
+            }
+            true
+        }
+    };
+    if !found {
+        return Err(CommandError::NotFound);
+    }
+    let event = match action {
+        ModerationAction::Hide => Event::MessageHidden { id, hidden: true },
+        ModerationAction::Unhide => Event::MessageHidden { id, hidden: false },
+        ModerationAction::Highlight => Event::MessageHighlighted { id, highlighted: true },
+        ModerationAction::Unhighlight => Event::MessageHighlighted { id, highlighted: false },
+        ModerationAction::Pin => Event::MessagePinned { id: Some(id) },
+        ModerationAction::Unpin => Event::MessagePinned { id: None },
+    };
+    rt.bus.publish(event);
+    return Ok(());
+}
+
+/// Trims, drops blanks and removes case-insensitive duplicates, keeping first spelling.
+fn clean_words(words: Vec<String>) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    return words
+        .into_iter()
+        .map(|w| w.trim().to_string())
+        .filter(|w| !w.is_empty() && seen.insert(w.to_lowercase()))
+        .collect();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Config;
+    use crate::storage::Storage;
+    use kyoshi_core::{Author, Badges, ChatMessage, MessageKind, Platform, TaskId};
+
+    async fn rt_with_message() -> Runtime {
+        let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
+        let m = ChatMessage {
+            id: "m1".into(),
+            platform: Platform::YouTube,
+            author: Author { id: "a".into(), name: "n".into(), avatar_url: None, badges: Badges::default() },
+            text: "hi".into(),
+            kind: MessageKind::Text,
+            published_at_ms: 1,
+        };
+        rt.storage.insert_message(&m).await.unwrap();
+        return rt;
+    }
+
+    fn moderate_cmd(action: ModerationAction, id: &str) -> Command {
+        return Command::Moderate { message_id: id.into(), action };
+    }
+
+    #[tokio::test]
+    async fn hide_and_highlight_persist_and_publish() {
+        let rt = rt_with_message().await;
+        let mut sub = rt.bus.subscribe();
+        execute(&rt, moderate_cmd(ModerationAction::Hide, "m1")).await.unwrap();
+        execute(&rt, moderate_cmd(ModerationAction::Highlight, "m1")).await.unwrap();
+        assert_eq!(sub.try_recv().unwrap(), Event::MessageHidden { id: "m1".into(), hidden: true });
+        assert_eq!(sub.try_recv().unwrap(), Event::MessageHighlighted { id: "m1".into(), highlighted: true });
+        let chat = rt.storage.recent_chat(10).await.unwrap();
+        assert!(chat[0].hidden && chat[0].highlighted);
+        execute(&rt, moderate_cmd(ModerationAction::Unhide, "m1")).await.unwrap();
+        assert!(!rt.storage.recent_chat(10).await.unwrap()[0].hidden);
+    }
+
+    #[tokio::test]
+    async fn pin_replaces_and_unpin_only_clears_matching() {
+        let rt = rt_with_message().await;
+        execute(&rt, moderate_cmd(ModerationAction::Pin, "m1")).await.unwrap();
+        assert_eq!(rt.storage.pinned().await.unwrap().as_deref(), Some("m1"));
+        execute(&rt, moderate_cmd(ModerationAction::Unpin, "other")).await.unwrap();
+        assert_eq!(rt.storage.pinned().await.unwrap().as_deref(), Some("m1"));
+        execute(&rt, moderate_cmd(ModerationAction::Unpin, "m1")).await.unwrap();
+        assert_eq!(rt.storage.pinned().await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn unknown_message_is_not_found_and_publishes_nothing() {
+        let rt = rt_with_message().await;
+        let mut sub = rt.bus.subscribe();
+        for action in [ModerationAction::Hide, ModerationAction::Highlight, ModerationAction::Pin] {
+            assert_eq!(execute(&rt, moderate_cmd(action, "nope")).await, Err(CommandError::NotFound));
+        }
+        assert!(sub.try_recv().is_err());
+        assert_eq!(rt.storage.pinned().await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn word_filter_is_cleaned_stored_and_published() {
+        let rt = rt_with_message().await;
+        let mut sub = rt.bus.subscribe();
+        let words = vec![" Spam ".into(), "spam".into(), "".into(), "scam".into()];
+        execute(&rt, Command::SetWordFilter { words }).await.unwrap();
+        let expected = vec!["Spam".to_string(), "scam".to_string()];
+        assert_eq!(rt.storage.word_filter().await.unwrap(), expected);
+        assert_eq!(sub.try_recv().unwrap(), Event::WordFilterChanged { words: expected });
+    }
+
+    #[tokio::test]
+    async fn unimplemented_commands_error() {
+        let rt = rt_with_message().await;
+        assert!(execute(&rt, Command::CompleteTask { id: TaskId(1) }).await.is_err());
+    }
+}

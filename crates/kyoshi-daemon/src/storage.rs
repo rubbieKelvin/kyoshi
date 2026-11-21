@@ -91,6 +91,14 @@ impl Storage {
         return Ok(res.rows_affected() > 0);
     }
 
+    pub async fn message_exists(&self, id: &str) -> Result<bool> {
+        let row = sqlx::query("SELECT 1 FROM chat_messages WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        return Ok(row.is_some());
+    }
+
     pub async fn set_hidden(&self, id: &str, hidden: bool) -> Result<bool> {
         let res = sqlx::query("UPDATE chat_messages SET hidden = ? WHERE id = ?")
             .bind(hidden)

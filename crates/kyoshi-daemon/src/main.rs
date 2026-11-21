@@ -1,6 +1,7 @@
 mod auth;
 mod bus;
 mod config;
+mod dispatch;
 mod gateway;
 mod ingest;
 mod runtime;
