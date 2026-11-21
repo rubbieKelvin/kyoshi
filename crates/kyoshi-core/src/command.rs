@@ -45,6 +45,8 @@ pub enum Command {
     PlayMascot { action: MascotAction },
     SetMascotEnabled { enabled: bool },
     Obs { action: ObsAction },
+    /// Deletes a chat message on YouTube through the bot (moderator) account; costs quota.
+    DeleteMessage { message_id: String },
     GetSnapshot,
 }
 

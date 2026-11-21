@@ -6,6 +6,7 @@ use crate::obs::ObsState;
 use crate::pomodoro::PomodoroState;
 use crate::quota::QuotaState;
 use crate::todo::TodoList;
+use crate::youtube::YoutubeState;
 use serde::{Deserialize, Serialize};
 
 /// Full state sent on connect so a reloaded client catches up at once.
@@ -20,6 +21,7 @@ pub struct StateSnapshot {
     pub mascot: MascotState,
     pub quota: QuotaState,
     pub obs: ObsState,
+    pub youtube: YoutubeState,
 }
 
 /// How many chat entries a mirrored snapshot keeps.
@@ -90,6 +92,7 @@ impl StateSnapshot {
             Event::MascotEnabledChanged { enabled } => self.mascot.enabled = *enabled,
             Event::QuotaChanged { state } => self.quota = *state,
             Event::ObsChanged { state } => self.obs = state.clone(),
+            Event::YoutubeChanged { state } => self.youtube = state.clone(),
             // Momentary effects with no state to mirror.
             Event::TaskHighlighted { .. }
             | Event::TodoExpanded { .. }
@@ -176,6 +179,9 @@ mod tests {
         let o = ObsState { status: crate::obs::ObsStatus::Connected, scene: Some("Main".into()) };
         s.apply(&Event::ObsChanged { state: o.clone() });
         assert_eq!(s.obs, o);
+        let y = YoutubeState { status: crate::youtube::YoutubeStatus::Live, detail: None, bot_ready: true };
+        s.apply(&Event::YoutubeChanged { state: y.clone() });
+        assert_eq!(s.youtube, y);
         let p = PomodoroState { round: 3, ..PomodoroState::default() };
         s.apply(&Event::PomodoroChanged { state: p });
         assert_eq!(s.pomodoro.round, 3);

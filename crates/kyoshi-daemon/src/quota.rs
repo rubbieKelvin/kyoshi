@@ -5,8 +5,6 @@ use kyoshi_core::{Event, QuotaState};
 
 /// YouTube API costs, in quota units.
 pub const COST_INSERT: u32 = 20;
-/// For the app's delete-message action (milestone 2.8).
-#[allow(dead_code)]
 pub const COST_DELETE: u32 = 20;
 pub const COST_STREAM_LIST: u32 = 5;
 pub const COST_LIST: u32 = 1;
@@ -120,10 +118,11 @@ impl Quota {
         }
     }
 
-    /// A reply is allowed only if, after paying for it, the reserve is still intact.
-    pub async fn allow_reply(&self, now_ms: i64) -> bool {
+    /// 
+    /// Whether `cost` units can be spent while keeping the reserve.
+    pub async fn allow(&self, cost: u32, now_ms: i64) -> bool {
         return match self.state(now_ms).await {
-            Ok(s) => s.remaining().saturating_sub(COST_INSERT) >= s.reserve,
+            Ok(s) => s.remaining().saturating_sub(cost) >= s.reserve,
             Err(e) => {
                 tracing::error!("reading quota: {e}");
                 false
@@ -218,12 +217,12 @@ mod tests {
     async fn replies_are_refused_when_they_would_cut_into_the_reserve() {
         let (q, _rx) = quota(1_000, 100).await;
         let t = ms(2026, 11, 21, 12, 0);
-        assert!(q.allow_reply(t).await);
+        assert!(q.allow(COST_INSERT, t).await);
         q.record(880, t).await;
-        assert!(q.allow_reply(t).await, "20 left above the reserve: exactly one more reply");
+        assert!(q.allow(COST_INSERT, t).await, "20 left above the reserve: exactly one more reply");
         q.record(20, t).await;
-        assert!(!q.allow_reply(t).await);
-        assert!(q.allow_reply(ms(2026, 11, 22, 8, 0)).await, "allowed again after the reset");
+        assert!(!q.allow(COST_INSERT, t).await);
+        assert!(q.allow(COST_INSERT, ms(2026, 11, 22, 8, 0)).await, "allowed again after the reset");
     }
 
     #[tokio::test]
@@ -231,7 +230,7 @@ mod tests {
         let (q, _rx) = quota(10_000, 1_000).await;
         let t = ms(2026, 11, 21, 12, 0);
         q.mark_exhausted(t).await;
-        assert!(!q.allow_reply(t).await);
+        assert!(!q.allow(COST_INSERT, t).await);
         assert_eq!(q.state(t).await.unwrap().remaining(), 0);
     }
 }

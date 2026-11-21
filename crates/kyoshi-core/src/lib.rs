@@ -13,6 +13,7 @@ pub mod protocol;
 pub mod quota;
 pub mod state;
 pub mod todo;
+pub mod youtube;
 
 pub use chat::{Author, Badges, ChatEntry, ChatMessage, MessageKind, Platform, Role};
 pub use client::{Client, ClientError, Sender};
@@ -25,6 +26,7 @@ pub use obs::{ObsAction, ObsState, ObsStatus};
 pub use notice::{Notice, NoticeId, NoticeMode};
 pub use protocol::{ClientMessage, CommandError, ServerMessage};
 pub use state::StateSnapshot;
+pub use youtube::{YoutubeState, YoutubeStatus};
 pub use todo::{Task, TaskId, TodoList};
 
 /// Bumped on any breaking change to the socket protocol.

@@ -147,13 +147,16 @@ fn start_youtube(rt: &Runtime) {
     match auth::KeychainTokenSource::load(client_id, auth::Account::Streamer) {
         Ok(tokens) => {
             let live_chat_id = rt.config.youtube.live_chat_id.clone().filter(|s| !s.is_empty());
-            let source = ingest::youtube::YouTubeIngest::new(tokens, live_chat_id, rt.quota.clone(), rt.live_chat.clone());
+            let source = ingest::youtube::YouTubeIngest::new(tokens, live_chat_id, rt.quota.clone(), rt.live_chat.clone(), rt.youtube.clone());
             ingest::spawn(rt, source);
         }
         Err(e) => tracing::error!("youtube chat ingest off: {e}"),
     }
     match auth::KeychainTokenSource::load(client_id, auth::Account::Bot) {
-        Ok(tokens) => bot::spawn(rt, tokens),
+        Ok(tokens) => {
+            bot::spawn(rt, tokens);
+            rt.youtube.update(|y| y.bot_ready = true);
+        }
         Err(e) => tracing::info!("bot replies are logged only: {e}"),
     }
 }

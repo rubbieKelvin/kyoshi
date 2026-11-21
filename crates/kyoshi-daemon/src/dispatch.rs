@@ -34,6 +34,12 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         }
         Command::SetMascotEnabled { enabled } => return publish(rt, rt.mascot.set_enabled(&rt.storage, enabled).await?),
         Command::Obs { action } => return rt.obs.run(&action).await,
+        Command::DeleteMessage { message_id } => {
+            if !rt.storage.message_exists(&message_id).await? {
+                return Err(CommandError::NotFound);
+            }
+            return rt.bot.delete(&message_id).map_err(|reason| CommandError::Invalid { reason: reason.into() });
+        }
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
         Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),
@@ -229,6 +235,18 @@ mod tests {
         assert_eq!(sub.try_recv().unwrap(), Event::NoticeRemoved { id: notice.id });
         assert_eq!(execute(&rt, Command::RemoveNotice { id: notice.id }).await, Err(CommandError::NotFound));
         execute(&rt, Command::ClearNotices).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn delete_message_needs_a_known_message_and_a_signed_in_bot() {
+        let rt = rt_with_message().await;
+        let unknown = Command::DeleteMessage { message_id: "nope".into() };
+        assert_eq!(execute(&rt, unknown).await, Err(CommandError::NotFound));
+        let known = Command::DeleteMessage { message_id: "m1".into() };
+        assert_eq!(
+            execute(&rt, known).await,
+            Err(CommandError::Invalid { reason: "the bot account is not signed in".into() })
+        );
     }
 
     #[tokio::test]

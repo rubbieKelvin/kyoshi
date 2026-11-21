@@ -77,6 +77,7 @@ impl Storage {
             mascot: Default::default(),
             quota: Default::default(),
             obs: Default::default(),
+            youtube: Default::default(),
         });
     }
 

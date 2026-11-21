@@ -4,6 +4,7 @@ use crate::notice::{Notice, NoticeId};
 use crate::obs::ObsState;
 use crate::pomodoro::{PomodoroPhase, PomodoroState};
 use crate::quota::QuotaState;
+use crate::youtube::YoutubeState;
 use crate::todo::{Task, TaskId};
 use serde::{Deserialize, Serialize};
 
@@ -35,4 +36,5 @@ pub enum Event {
     MascotEnabledChanged { enabled: bool },
     QuotaChanged { state: QuotaState },
     ObsChanged { state: ObsState },
+    YoutubeChanged { state: YoutubeState },
 }

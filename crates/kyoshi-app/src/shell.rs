@@ -1,12 +1,13 @@
 use crate::daemon::Connection;
+use crate::pages::{chat::chat_page, live::live_page};
 use crate::state::AppState;
 use gpui_kit::component::label::Label;
 use gpui_kit::component::sidebar::{Sidebar, SidebarHeader, SidebarMenu, SidebarMenuItem};
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::tag::Tag;
+use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::*;
-use kyoshi_core::{ObsStatus, PomodoroPhase, PomodoroStatus, StateSnapshot};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -20,6 +21,11 @@ enum Page {
 
 impl Page {
     const ALL: [Page; 6] = [Page::Live, Page::Chat, Page::Tools, Page::Commands, Page::Logs, Page::Settings];
+
+    /// For development: `KYOSHI_START_PAGE=chat kyoshi` opens on that view.
+    fn from_name(name: &str) -> Option<Page> {
+        return Page::ALL.into_iter().find(|p| p.title().to_lowercase().starts_with(&name.to_lowercase()));
+    }
 
     fn title(self) -> &'static str {
         return match self {
@@ -42,7 +48,8 @@ pub struct Shell {
 impl Shell {
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
         let observe = cx.observe(&state, |_, _, cx| cx.notify());
-        return Self { state, page: Page::Live, _observe: observe };
+        let page = std::env::var("KYOSHI_START_PAGE").ok().and_then(|n| Page::from_name(&n)).unwrap_or(Page::Live);
+        return Self { state, page, _observe: observe };
     }
 }
 
@@ -55,7 +62,7 @@ fn connection_tag(c: &Connection) -> Tag {
     };
 }
 
-fn connection_detail(c: &Connection) -> String {
+pub fn connection_detail(c: &Connection) -> String {
     return match c {
         Connection::Connected => "Attached to kyoshid".into(),
         Connection::Connecting => "Looking for kyoshid".into(),
@@ -64,73 +71,6 @@ fn connection_detail(c: &Connection) -> String {
             format!("kyoshid speaks protocol {server} but this app speaks {client}. Update whichever is older.")
         }
     };
-}
-
-fn row(label: &str, value: impl Into<SharedString>) -> impl IntoElement {
-    return h_flex()
-        .justify_between()
-        .gap_4()
-        .child(Label::new(label.to_string()).secondary(""))
-        .child(Label::new(value));
-}
-
-fn pomodoro_line(s: &StateSnapshot) -> String {
-    let p = &s.pomodoro;
-    let phase = match p.phase {
-        PomodoroPhase::Focus => "Focus",
-        PomodoroPhase::ShortBreak => "Short break",
-        PomodoroPhase::LongBreak => "Long break",
-    };
-    let status = match p.status {
-        PomodoroStatus::Idle => "ready",
-        PomodoroStatus::Running => "running",
-        PomodoroStatus::Paused => "paused",
-    };
-    return format!("{phase}, {status} (round {}/{})", p.round, p.rounds_before_long);
-}
-
-fn obs_line(s: &StateSnapshot) -> String {
-    let status = match s.obs.status {
-        ObsStatus::Disabled => "not enabled",
-        ObsStatus::Disconnected => "disconnected",
-        ObsStatus::Connecting => "connecting",
-        ObsStatus::Connected => "connected",
-    };
-    return match &s.obs.scene {
-        Some(scene) => format!("{status}, scene {scene}"),
-        None => status.to_string(),
-    };
-}
-
-fn live_page(state: &AppState) -> impl IntoElement {
-    let s = &state.snapshot;
-    let active = s
-        .todo
-        .active
-        .and_then(|id| s.todo.tasks.iter().find(|t| t.id == id))
-        .map(|t| t.title.clone())
-        .unwrap_or_else(|| "none".into());
-    let pending = s.todo.tasks.iter().filter(|t| !t.done).count();
-    let mut page = v_flex()
-        .w_full()
-        .gap_3()
-        .p_6()
-        .child(Label::new("Live"))
-        .child(Label::new(connection_detail(&state.connection)).secondary(""))
-        .child(row("OBS", obs_line(s)))
-        .child(row(
-            "YouTube quota",
-            format!("{} of {} units left (reserve {})", s.quota.remaining(), s.quota.budget, s.quota.reserve),
-        ))
-        .child(row("Pomodoro", pomodoro_line(s)))
-        .child(row("Mascot", if s.mascot.enabled { "viewers can control it" } else { "kill switch on" }))
-        .child(row("To-do", format!("{pending} open, active: {active}")))
-        .child(row("Notices", s.notices.len().to_string()))
-        .child(row("Chat messages", s.chat.len().to_string()));
-    if let Some(e) = &state.last_error {
-        page = page.child(Tag::danger().child(format!("Last command failed: {e}")));
-    }
-    return page;
 }
 
 fn placeholder_page(title: &str) -> impl IntoElement {
@@ -164,13 +104,34 @@ impl Render for Shell {
 
         let content = match self.page {
             Page::Live => live_page(state).into_any_element(),
+            Page::Chat => chat_page(&self.state, cx).into_any_element(),
             other => placeholder_page(other.title()).into_any_element(),
         };
+        let banner = state.last_error.as_ref().map(|e| {
+            let app = self.state.clone();
+            h_flex()
+                .w_full()
+                .gap_2()
+                .px_6()
+                .py_2()
+                .items_center()
+                .child(Tag::danger().child(format!("Command failed: {e}")))
+                .child(Button::new("dismiss-error").label("Dismiss").ghost().compact().on_click(move |_, _, cx| {
+                    app.update(cx, |s, cx| {
+                        s.last_error = None;
+                        cx.notify();
+                    });
+                }))
+        });
 
         return v_flex()
             .size_full()
             .bg(cx.theme().background)
-            .child(h_flex().flex_1().min_h_0().child(sidebar).child(v_flex().flex_1().h_full().justify_start().child(content)))
+            .child(
+                h_flex().flex_1().min_h_0().child(sidebar).child(
+                    v_flex().flex_1().h_full().min_h_0().justify_start().children(banner).child(content),
+                ),
+            )
             .child(status_bar);
     }
 }

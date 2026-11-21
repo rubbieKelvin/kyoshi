@@ -1,8 +1,8 @@
 use super::{ChatIngest, IngestError};
 use crate::auth::TokenSource;
 use crate::quota::{COST_LIST, COST_STREAM_LIST, Quota};
-use crate::runtime::LiveChat;
-use kyoshi_core::{Author, Badges, ChatMessage, MessageKind, Platform};
+use crate::runtime::{LiveChat, YoutubeHandle};
+use kyoshi_core::{Author, Badges, ChatMessage, MessageKind, Platform, YoutubeStatus};
 use std::time::Duration;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -126,16 +126,18 @@ pub struct YouTubeIngest<T: TokenSource> {
     live_chat_id: Option<String>,
     quota: Quota,
     live_chat: LiveChat,
+    youtube: YoutubeHandle,
 }
 
 impl<T: TokenSource> YouTubeIngest<T> {
     /// `live_chat_id` None means "use the streamer's active broadcast".
-    pub fn new(tokens: T, live_chat_id: Option<String>, quota: Quota, live_chat: LiveChat) -> Self {
+    pub fn new(tokens: T, live_chat_id: Option<String>, quota: Quota, live_chat: LiveChat, youtube: YoutubeHandle) -> Self {
         return Self {
             tokens,
             live_chat_id,
             quota,
             live_chat,
+            youtube,
         };
     }
 
@@ -178,8 +180,16 @@ impl<T: TokenSource> ChatIngest for YouTubeIngest<T> {
         out: mpsc::Sender<ChatMessage>,
         shutdown: CancellationToken,
     ) -> Result<(), IngestError> {
+        self.youtube.set_status(YoutubeStatus::Connecting, None);
         let result = self.session(out, shutdown).await;
         self.live_chat.clear();
+        match &result {
+            Err(e) => self.youtube.set_status(YoutubeStatus::Disconnected, Some(e.to_string())),
+            Ok(()) if self.youtube.get().status != YoutubeStatus::Ended => {
+                self.youtube.set_status(YoutubeStatus::Disconnected, None)
+            }
+            Ok(()) => {}
+        }
         return result;
     }
 }
@@ -241,12 +251,14 @@ impl<T: TokenSource> YouTubeIngest<T> {
                         match next {
                             Ok(Some(resp)) => {
                                 backoff = 1;
+                                self.youtube.set_status(YoutubeStatus::Live, None);
                                 if let Some(t) = resp.next_page_token {
                                     page_token = Some(t);
                                 }
                                 for item in resp.items {
                                     if is_chat_ended(&item) {
                                         tracing::info!("youtube chat ended");
+                                        self.youtube.set_status(YoutubeStatus::Ended, None);
                                         return Ok(());
                                     }
                                     if let Some(m) = normalize(item) {

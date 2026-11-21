@@ -1,4 +1,6 @@
 mod daemon;
+mod format;
+mod pages;
 mod shell;
 mod state;
 
