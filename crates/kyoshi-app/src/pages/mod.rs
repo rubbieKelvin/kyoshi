@@ -1,4 +1,5 @@
 pub mod chat;
+pub mod commands;
 pub mod live;
 pub mod settings;
 pub mod tools;

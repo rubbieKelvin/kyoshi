@@ -1,7 +1,7 @@
 //! Turns daemon state into the short strings the views show. Kept free of UI code so it can be tested.
 
 use kyoshi_core::{
-    ChatMessage, Notice, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
+    ChatMessage, CommandAction, CommandInfo, CommandPatch, Notice, Role, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
     YoutubeStatus,
 };
 
@@ -51,6 +51,73 @@ pub fn parse_minutes(text: &str) -> Result<Option<u64>, String> {
     }
     let secs = (minutes * 60.0).round() as u64;
     return Ok((secs > 0).then_some(secs));
+}
+
+pub fn role_label(r: Role) -> &'static str {
+    return match r {
+        Role::Everyone => "Everyone",
+        Role::Member => "Members",
+        Role::Moderator => "Moderators",
+        Role::Owner => "Owner",
+    };
+}
+
+/// A cooldown typed in seconds; blank means none.
+pub fn parse_secs(text: &str, what: &str) -> Result<u64, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(0);
+    }
+    return t.trim_end_matches('s').trim().parse().map_err(|_| format!("{what} must be a whole number of seconds"));
+}
+
+/// Aliases typed separated by commas or spaces, with any leading `!` dropped.
+pub fn parse_aliases(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for a in text.split(|c: char| c == ',' || c.is_whitespace()) {
+        let a = a.trim().trim_start_matches('!').to_lowercase();
+        if !a.is_empty() && !out.contains(&a) {
+            out.push(a);
+        }
+    }
+    return out;
+}
+
+/// What the edit form holds when saved.
+pub struct Edited {
+    pub aliases: Vec<String>,
+    pub permission: Role,
+    pub user_cooldown_secs: u64,
+    pub global_cooldown_secs: u64,
+    /// The reply text, for a custom command that has a single reply action.
+    pub reply: Option<String>,
+}
+
+/// Only the fields that differ from the command as it is, so saving writes the least into the config file.
+pub fn diff_patch(info: &CommandInfo, e: &Edited) -> CommandPatch {
+    let mut p = CommandPatch::default();
+    if e.aliases != info.aliases {
+        p.aliases = Some(e.aliases.clone());
+    }
+    if e.permission != info.permission {
+        p.permission = Some(e.permission);
+    }
+    if e.user_cooldown_secs != info.user_cooldown_secs {
+        p.user_cooldown_secs = Some(e.user_cooldown_secs);
+    }
+    if e.global_cooldown_secs != info.global_cooldown_secs {
+        p.global_cooldown_secs = Some(e.global_cooldown_secs);
+    }
+    if let (false, Some(reply)) = (info.builtin, &e.reply) {
+        let current = match info.actions.as_slice() {
+            [CommandAction::Reply { text }] => Some(text.as_str()),
+            _ => None,
+        };
+        if current != Some(reply.as_str()) {
+            p.actions = Some(vec![CommandAction::Reply { text: reply.clone() }]);
+        }
+    }
+    return p;
 }
 
 pub fn obs_line(o: &ObsState) -> String {
@@ -150,6 +217,71 @@ mod tests {
         let paused = PomodoroState { status: PomodoroStatus::Paused, remaining_secs: 70, ..PomodoroState::default() };
         assert_eq!(clock_text(&paused, 9_999_999), "1:10");
         assert_eq!(clock_text(&PomodoroState::default(), 0), "25:00");
+    }
+
+    fn command(builtin: bool, actions: Vec<CommandAction>) -> CommandInfo {
+        return CommandInfo {
+            name: "x".into(),
+            builtin,
+            enabled: true,
+            aliases: vec!["y".into()],
+            permission: Role::Everyone,
+            user_cooldown_secs: 30,
+            global_cooldown_secs: 0,
+            actions,
+            description: String::new(),
+        };
+    }
+
+    fn unchanged(info: &CommandInfo) -> Edited {
+        let reply = match info.actions.as_slice() {
+            [CommandAction::Reply { text }] => Some(text.clone()),
+            _ => None,
+        };
+        return Edited {
+            aliases: info.aliases.clone(),
+            permission: info.permission,
+            user_cooldown_secs: info.user_cooldown_secs,
+            global_cooldown_secs: info.global_cooldown_secs,
+            reply,
+        };
+    }
+
+    #[test]
+    fn saving_without_changes_patches_nothing_and_otherwise_only_what_changed() {
+        let info = command(true, vec![]);
+        assert_eq!(diff_patch(&info, &unchanged(&info)), CommandPatch::default());
+        let edited = Edited { permission: Role::Moderator, global_cooldown_secs: 10, ..unchanged(&info) };
+        assert_eq!(
+            diff_patch(&info, &edited),
+            CommandPatch { permission: Some(Role::Moderator), global_cooldown_secs: Some(10), ..Default::default() }
+        );
+        let edited = Edited { aliases: vec![], ..unchanged(&info) };
+        assert_eq!(diff_patch(&info, &edited).aliases, Some(vec![]), "clearing aliases is a change");
+    }
+
+    #[test]
+    fn a_custom_commands_reply_is_patched_only_when_it_changes() {
+        let info = command(false, vec![CommandAction::Reply { text: "hi".into() }]);
+        assert_eq!(diff_patch(&info, &unchanged(&info)).actions, None);
+        let edited = Edited { reply: Some("hello".into()), ..unchanged(&info) };
+        assert_eq!(diff_patch(&info, &edited).actions, Some(vec![CommandAction::Reply { text: "hello".into() }]));
+        // A built-in never gets actions, and a command with several actions keeps them.
+        let builtin = command(true, vec![]);
+        assert_eq!(diff_patch(&builtin, &Edited { reply: Some("x".into()), ..unchanged(&builtin) }).actions, None);
+        let many = command(false, vec![CommandAction::SwitchScene { scene: "BRB".into() }, CommandAction::Reply { text: "hi".into() }]);
+        assert_eq!(diff_patch(&many, &Edited { reply: None, ..unchanged(&many) }).actions, None);
+    }
+
+    #[test]
+    fn form_text_parses_forgivingly() {
+        assert_eq!(parse_secs("", "x"), Ok(0));
+        assert_eq!(parse_secs(" 30 ", "x"), Ok(30));
+        assert_eq!(parse_secs("45s", "x"), Ok(45));
+        assert_eq!(parse_secs("soon", "User cooldown"), Err("User cooldown must be a whole number of seconds".into()));
+        assert!(parse_secs("-5", "x").is_err());
+        assert_eq!(parse_aliases("!Away, afk  brb,,away"), ["away", "afk", "brb"]);
+        assert!(parse_aliases("  ").is_empty());
     }
 
     #[test]
