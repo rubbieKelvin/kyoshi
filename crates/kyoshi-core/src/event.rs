@@ -2,6 +2,7 @@ use crate::chat::ChatMessage;
 use crate::mascot::MascotAction;
 use crate::notice::{Notice, NoticeId};
 use crate::pomodoro::{PomodoroPhase, PomodoroState};
+use crate::quota::QuotaState;
 use crate::todo::{Task, TaskId};
 use serde::{Deserialize, Serialize};
 
@@ -31,4 +32,5 @@ pub enum Event {
     /// Played now; the daemon spaces these out, so overlays can just play them.
     MascotPlay { action: MascotAction },
     MascotEnabledChanged { enabled: bool },
+    QuotaChanged { state: QuotaState },
 }

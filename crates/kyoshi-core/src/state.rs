@@ -2,6 +2,7 @@ use crate::chat::ChatEntry;
 use crate::mascot::MascotState;
 use crate::notice::Notice;
 use crate::pomodoro::PomodoroState;
+use crate::quota::QuotaState;
 use crate::todo::TodoList;
 use serde::{Deserialize, Serialize};
 
@@ -15,4 +16,5 @@ pub struct StateSnapshot {
     pub notices: Vec<Notice>,
     pub pomodoro: PomodoroState,
     pub mascot: MascotState,
+    pub quota: QuotaState,
 }

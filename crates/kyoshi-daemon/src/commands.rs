@@ -180,7 +180,9 @@ async fn run_all(rt: &Runtime, help: &str, runs: Vec<Run<Builtin>>) {
         for effect in effects(rt, help, &run).await {
             match effect {
                 Effect::Event(e) => rt.bus.publish(e),
-                Effect::Reply(text) => crate::bot::send(&text),
+                Effect::Reply(text) => {
+                    rt.bot.send(&text);
+                }
             }
         }
     }

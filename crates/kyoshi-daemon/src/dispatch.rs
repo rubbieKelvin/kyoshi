@@ -1,7 +1,7 @@
 use crate::runtime::Runtime;
 use crate::storage::StorageError;
 use crate::{notices, todo};
-use kyoshi_core::{Author, Badges, ChatMessage, Command, CommandError, Event, MessageKind, ModerationAction, NoticeMode, Platform, Role};
+use kyoshi_core::{Author, Badges, ChatMessage, Command, CommandError, Event, MessageKind, ModerationAction, Platform, Role};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 impl From<StorageError> for CommandError {
@@ -128,6 +128,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::storage::Storage;
+    use kyoshi_core::NoticeMode;
     use kyoshi_core::{Author, Badges, ChatMessage, MessageKind, Platform, TaskId};
 
     async fn rt_with_message() -> Runtime {

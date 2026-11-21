@@ -184,7 +184,7 @@ pub fn spawn(rt: &Runtime) {
                 _ = tick.tick() => {
                     for event in rt.pomodoro.tick(crate::notices::now_ms()) {
                         if let (Event::PomodoroPhaseChanged { .. }, true) = (&event, rt.config.pomodoro.announce_in_chat) {
-                            crate::bot::send(&announcement(&rt.pomodoro.state()));
+                            rt.bot.send(&announcement(&rt.pomodoro.state()));
                         }
                         rt.bus.publish(event);
                     }

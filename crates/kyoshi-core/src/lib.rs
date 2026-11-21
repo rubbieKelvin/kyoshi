@@ -9,6 +9,7 @@ pub mod notice;
 pub mod paths;
 pub mod pomodoro;
 pub mod protocol;
+pub mod quota;
 pub mod state;
 pub mod todo;
 
@@ -18,6 +19,7 @@ pub use command::{Command, ModerationAction};
 pub use event::Event;
 pub use pomodoro::{PomodoroAction, PomodoroPhase, PomodoroState, PomodoroStatus};
 pub use mascot::{MascotAction, MascotState};
+pub use quota::QuotaState;
 pub use notice::{Notice, NoticeId, NoticeMode};
 pub use protocol::{ClientMessage, CommandError, ServerMessage};
 pub use state::StateSnapshot;

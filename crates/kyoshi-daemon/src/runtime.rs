@@ -1,12 +1,32 @@
 use crate::bus::EventBus;
 use crate::config::Config;
+use crate::bot::BotHandle;
 use crate::mascot::MascotService;
 use crate::pomodoro::PomodoroService;
+use crate::quota::Quota;
 use crate::storage::{Result, Storage};
 use kyoshi_core::{MascotState, StateSnapshot};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+
+/// The live chat of the broadcast being read, once known; the bot posts to it.
+#[derive(Clone, Default)]
+pub struct LiveChat(Arc<Mutex<Option<String>>>);
+
+impl LiveChat {
+    pub fn set(&self, id: String) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(id);
+    }
+
+    pub fn clear(&self) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    pub fn get(&self) -> Option<String> {
+        return self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    }
+}
 
 /// Shared handles every component gets: config, bus, storage, shutdown token and task tracker.
 #[derive(Clone)]
@@ -16,17 +36,24 @@ pub struct Runtime {
     pub storage: Storage,
     pub pomodoro: PomodoroService,
     pub mascot: MascotService,
+    pub quota: Quota,
+    pub bot: BotHandle,
+    pub live_chat: LiveChat,
     pub shutdown: CancellationToken,
     pub tasks: TaskTracker,
 }
 
 impl Runtime {
     pub fn new(config: Config, storage: Storage) -> Self {
+        let bus = EventBus::new();
         return Self {
+            quota: Quota::new(storage.clone(), bus.clone(), config.quota.clone()),
+            bot: BotHandle::default(),
+            live_chat: LiveChat::default(),
             pomodoro: PomodoroService::new(&config.pomodoro),
             mascot: MascotService::new(&config.mascot),
             config: Arc::new(config),
-            bus: EventBus::new(),
+            bus,
             storage,
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
@@ -42,6 +69,7 @@ impl Runtime {
         let mut snapshot = self.storage.snapshot(SNAPSHOT_CHAT_LIMIT).await?;
         snapshot.pomodoro = self.pomodoro.state();
         snapshot.mascot = MascotState { enabled: self.mascot.enabled() };
+        snapshot.quota = self.quota.state(crate::notices::now_ms()).await?;
         return Ok(snapshot);
     }
 }

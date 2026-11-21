@@ -21,6 +21,8 @@ pub struct Config {
     pub notices: NoticesConfig,
     pub pomodoro: PomodoroConfig,
     pub mascot: MascotConfig,
+    pub quota: QuotaConfig,
+    pub bot: BotConfig,
     pub data_dir: PathBuf,
     pub socket_path: PathBuf,
 }
@@ -49,6 +51,34 @@ pub struct NoticesConfig {
 impl Default for NoticesConfig {
     fn default() -> Self {
         return Self { default_mode: NoticeMode::Scroll, default_secs: 600, max_active: 8 };
+    }
+}
+
+/// YouTube's default is 10,000 units a day. Replies stop once fewer than `reserve` units remain.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct QuotaConfig {
+    pub daily_budget: u32,
+    pub reserve: u32,
+}
+
+impl Default for QuotaConfig {
+    fn default() -> Self {
+        return Self { daily_budget: 10_000, reserve: 1_000 };
+    }
+}
+
+/// The bot posts at most one message per `min_interval_secs`; up to `queue_cap` may wait.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct BotConfig {
+    pub min_interval_secs: f64,
+    pub queue_cap: usize,
+}
+
+impl Default for BotConfig {
+    fn default() -> Self {
+        return Self { min_interval_secs: 2.0, queue_cap: 10 };
     }
 }
 
@@ -114,7 +144,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 

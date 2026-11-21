@@ -75,6 +75,7 @@ impl Storage {
             notices: self.notices().await?,
             pomodoro: Default::default(),
             mascot: Default::default(),
+            quota: Default::default(),
         });
     }
 
@@ -237,6 +238,39 @@ impl Storage {
         return self
             .put_state(KEY_ACTIVE_TASK, id.map(|i| i.0.to_string()))
             .await;
+    }
+
+    // quota
+
+    /// Adds to a day's usage and returns the new total.
+    pub async fn add_quota_usage(&self, day: &str, units: u32) -> Result<u32> {
+        let row = sqlx::query(
+            "INSERT INTO quota_usage (day, units) VALUES (?, ?)
+             ON CONFLICT(day) DO UPDATE SET units = units + excluded.units RETURNING units",
+        )
+        .bind(day)
+        .bind(i64::from(units))
+        .fetch_one(&self.pool)
+        .await?;
+        return Ok(row.get::<i64, _>("units") as u32);
+    }
+
+    /// Raises a day's usage to at least `units`, for when the API says the quota is spent.
+    pub async fn raise_quota_usage(&self, day: &str, units: u32) -> Result<u32> {
+        let row = sqlx::query(
+            "INSERT INTO quota_usage (day, units) VALUES (?, ?)
+             ON CONFLICT(day) DO UPDATE SET units = MAX(units, excluded.units) RETURNING units",
+        )
+        .bind(day)
+        .bind(i64::from(units))
+        .fetch_one(&self.pool)
+        .await?;
+        return Ok(row.get::<i64, _>("units") as u32);
+    }
+
+    pub async fn quota_used(&self, day: &str) -> Result<u32> {
+        let row = sqlx::query("SELECT units FROM quota_usage WHERE day = ?").bind(day).fetch_optional(&self.pool).await?;
+        return Ok(row.map(|r| r.get::<i64, _>("units") as u32).unwrap_or(0));
     }
 
     // notices
@@ -478,6 +512,18 @@ mod tests {
         assert!(s.remove_notice(c.id).await.unwrap());
         assert_eq!(s.clear_notices().await.unwrap(), [b.id]);
         assert!(s.notices().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn quota_usage_accumulates_per_day_and_can_be_raised() {
+        let s = Storage::open_memory().await.unwrap();
+        assert_eq!(s.quota_used("2026-11-21").await.unwrap(), 0);
+        assert_eq!(s.add_quota_usage("2026-11-21", 5).await.unwrap(), 5);
+        assert_eq!(s.add_quota_usage("2026-11-21", 20).await.unwrap(), 25);
+        assert_eq!(s.add_quota_usage("2026-11-22", 1).await.unwrap(), 1);
+        assert_eq!(s.raise_quota_usage("2026-11-21", 10).await.unwrap(), 25, "never lowers");
+        assert_eq!(s.raise_quota_usage("2026-11-21", 10_000).await.unwrap(), 10_000);
+        assert_eq!(s.quota_used("2026-11-21").await.unwrap(), 10_000);
     }
 
     #[tokio::test]

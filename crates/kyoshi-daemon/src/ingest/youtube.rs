@@ -1,5 +1,7 @@
 use super::{ChatIngest, IngestError};
 use crate::auth::TokenSource;
+use crate::quota::{COST_LIST, COST_STREAM_LIST, Quota};
+use crate::runtime::LiveChat;
 use kyoshi_core::{Author, Badges, ChatMessage, MessageKind, Platform};
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -121,17 +123,19 @@ pub fn normalize(item: LiveChatMessage) -> Option<ChatMessage> {
 
 pub struct YouTubeIngest<T: TokenSource> {
     tokens: T,
-    http: reqwest::Client,
     live_chat_id: Option<String>,
+    quota: Quota,
+    live_chat: LiveChat,
 }
 
 impl<T: TokenSource> YouTubeIngest<T> {
     /// `live_chat_id` None means "use the streamer's active broadcast".
-    pub fn new(tokens: T, live_chat_id: Option<String>) -> Self {
+    pub fn new(tokens: T, live_chat_id: Option<String>, quota: Quota, live_chat: LiveChat) -> Self {
         return Self {
             tokens,
-            http: reqwest::Client::new(),
             live_chat_id,
+            quota,
+            live_chat,
         };
     }
 
@@ -144,22 +148,28 @@ impl<T: TokenSource> YouTubeIngest<T> {
             .access_token()
             .await
             .map_err(|e| IngestError::Auth(e.to_string()))?;
-        let res = self
-            .http
-            .get("https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&mine=true")
-            .bearer_auth(token)
-            .send()
-            .await
-            .map_err(|e| IngestError::Unavailable(e.to_string()))?;
-        let v: serde_json::Value = res
-            .json()
-            .await
-            .map_err(|e| IngestError::Unavailable(e.to_string()))?;
-        return v["items"][0]["snippet"]["liveChatId"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| IngestError::Unavailable("no active broadcast with live chat".into()));
+        let found = active_chat_id(&token).await;
+        self.quota.record(COST_LIST, crate::notices::now_ms()).await;
+        return found;
     }
+}
+
+/// The live chat of the account's active broadcast (1 quota unit).
+pub async fn active_chat_id(token: &str) -> Result<String, IngestError> {
+    let res = reqwest::Client::new()
+        .get("https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&mine=true")
+        .bearer_auth(token)
+        .send()
+        .await
+        .map_err(|e| IngestError::Unavailable(e.to_string()))?;
+    let v: serde_json::Value = res
+        .json()
+        .await
+        .map_err(|e| IngestError::Unavailable(e.to_string()))?;
+    return v["items"][0]["snippet"]["liveChatId"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| IngestError::Unavailable("no active broadcast with live chat".into()));
 }
 
 impl<T: TokenSource> ChatIngest for YouTubeIngest<T> {
@@ -168,7 +178,21 @@ impl<T: TokenSource> ChatIngest for YouTubeIngest<T> {
         out: mpsc::Sender<ChatMessage>,
         shutdown: CancellationToken,
     ) -> Result<(), IngestError> {
+        let result = self.session(out, shutdown).await;
+        self.live_chat.clear();
+        return result;
+    }
+}
+
+impl<T: TokenSource> YouTubeIngest<T> {
+    /// One run of the chat feed, from resolving the live chat to the chat ending or a permanent error.
+    async fn session(
+        &mut self,
+        out: mpsc::Sender<ChatMessage>,
+        shutdown: CancellationToken,
+    ) -> Result<(), IngestError> {
         let chat_id = self.resolve_chat_id().await?;
+        self.live_chat.set(chat_id.clone());
         tracing::info!(%chat_id, "youtube chat ingest starting");
 
         let channel = Channel::from_static(ENDPOINT)
@@ -201,6 +225,7 @@ impl<T: TokenSource> ChatIngest for YouTubeIngest<T> {
                     .map_err(|_| IngestError::Auth("invalid token".into()))?,
             );
 
+            self.quota.record(COST_STREAM_LIST, crate::notices::now_ms()).await;
             let connected = tokio::select! {
                 _ = shutdown.cancelled() => return Ok(()),
                 r = client.stream_list(req) => r,

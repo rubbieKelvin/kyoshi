@@ -11,11 +11,13 @@ mod ingest;
 mod mascot;
 mod notices;
 mod pomodoro;
+mod quota;
 mod router;
 mod runtime;
 mod storage;
 mod todo;
 
+use auth::TokenSource;
 use config::Config;
 use runtime::Runtime;
 use std::time::Duration;
@@ -41,13 +43,8 @@ fn init_logging(level: &str) {
         .init();
 }
 
-/// `kyoshid auth youtube`: signs in and stores tokens in the Keychain.
-async fn run_auth(config: &Config) {
-    if std::env::args().nth(2).as_deref() != Some("youtube") {
-        eprintln!("usage: kyoshid auth youtube");
-        std::process::exit(2);
-    }
-    let Some(client_id) = config.youtube.client_id.as_deref() else {
+fn client_credentials(config: &Config) -> (String, String) {
+    let Some(client_id) = config.youtube.client_id.clone() else {
         eprintln!("set [youtube] client_id in {}", config::config_path().display());
         std::process::exit(1);
     };
@@ -61,10 +58,67 @@ async fn run_auth(config: &Config) {
             }
         },
     };
-    match auth::login_youtube(client_id, &secret).await {
-        Ok(()) => println!("Signed in. Tokens are in the macOS Keychain."),
+    return (client_id, secret);
+}
+
+/// `kyoshid auth youtube` signs in the streamer; `kyoshid auth bot` the bot's separate account.
+async fn run_auth(config: &Config) {
+    let account = match std::env::args().nth(2).as_deref() {
+        Some("youtube") => auth::Account::Streamer,
+        Some("bot") => auth::Account::Bot,
+        _ => {
+            eprintln!("usage: kyoshid auth <youtube|bot>");
+            std::process::exit(2);
+        }
+    };
+    let (client_id, secret) = client_credentials(config);
+    if let Err(e) = auth::login(&client_id, &secret, account).await {
+        eprintln!("sign-in failed: {e}");
+        std::process::exit(1);
+    }
+    println!("Signed in. Tokens are in the macOS Keychain.");
+    if account == auth::Account::Bot {
+        let described = async {
+            let token = auth::KeychainTokenSource::load(&client_id, account)?.access_token().await?;
+            return auth::own_channel(&token).await;
+        };
+        let described: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(String, String), auth::AuthError>>>> =
+            Box::pin(described);
+        match described.await {
+            Ok((id, title)) => println!(
+                "Bot channel: {title} ({id})\nNext, make it a moderator of your channel: in YouTube Studio > Settings > Community > \
+                 Moderators, or while live run `kyoshid bot moderator`."
+            ),
+            Err(e) => eprintln!("signed in, but could not read the bot's channel: {e}"),
+        }
+    }
+}
+
+/// `kyoshid bot moderator`: while a broadcast is live, adds the bot's channel as a chat moderator.
+async fn run_bot_setup(config: &Config) {
+    if std::env::args().nth(2).as_deref() != Some("moderator") {
+        eprintln!("usage: kyoshid bot moderator");
+        std::process::exit(2);
+    }
+    let (client_id, _) = client_credentials(config);
+    let result = async {
+        let bot = auth::KeychainTokenSource::load(&client_id, auth::Account::Bot)?;
+        let streamer = auth::KeychainTokenSource::load(&client_id, auth::Account::Streamer)?;
+        let (bot_channel, title) = auth::own_channel(&bot.access_token().await?).await?;
+        let streamer_token = streamer.access_token().await?;
+        let chat_id = ingest::youtube::active_chat_id(&streamer_token).await.map_err(|e| auth::AuthError::OAuth(e.to_string()))?;
+        auth::add_chat_moderator(&streamer_token, &chat_id, &bot_channel).await?;
+        // Count the call against today's quota; the daemon shares this database.
+        if let Ok(storage) = Storage::open(&config.data_dir).await {
+            let day = quota::pacific_day(notices::now_ms());
+            let _ = storage.add_quota_usage(&day, quota::COST_MODERATOR_INSERT + quota::COST_LIST).await;
+        }
+        return Ok::<_, auth::AuthError>(title);
+    };
+    match result.await {
+        Ok(title) => println!("{title} is now a moderator of your live chat."),
         Err(e) => {
-            eprintln!("sign-in failed: {e}");
+            eprintln!("could not add the bot as a moderator: {e}");
             std::process::exit(1);
         }
     }
@@ -75,12 +129,17 @@ fn start_youtube(rt: &Runtime) {
         tracing::info!("youtube not configured; chat ingest off");
         return;
     };
-    match auth::KeychainTokenSource::load(client_id) {
+    match auth::KeychainTokenSource::load(client_id, auth::Account::Streamer) {
         Ok(tokens) => {
             let live_chat_id = rt.config.youtube.live_chat_id.clone().filter(|s| !s.is_empty());
-            ingest::spawn(rt, ingest::youtube::YouTubeIngest::new(tokens, live_chat_id));
+            let source = ingest::youtube::YouTubeIngest::new(tokens, live_chat_id, rt.quota.clone(), rt.live_chat.clone());
+            ingest::spawn(rt, source);
         }
         Err(e) => tracing::error!("youtube chat ingest off: {e}"),
+    }
+    match auth::KeychainTokenSource::load(client_id, auth::Account::Bot) {
+        Ok(tokens) => bot::spawn(rt, tokens),
+        Err(e) => tracing::info!("bot replies are logged only: {e}"),
     }
 }
 
@@ -101,6 +160,10 @@ async fn main() {
     }
     if std::env::args().nth(1).as_deref() == Some("auth") {
         run_auth(&config).await;
+        return;
+    }
+    if std::env::args().nth(1).as_deref() == Some("bot") {
+        run_bot_setup(&config).await;
         return;
     }
     init_logging(&config.logging.level);

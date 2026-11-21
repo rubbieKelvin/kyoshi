@@ -10,6 +10,7 @@ use tokio::net::TcpListener;
 
 const SERVICE: &str = "kyoshi";
 const ACCOUNT_REFRESH: &str = "youtube-refresh-token";
+const ACCOUNT_BOT_REFRESH: &str = "youtube-bot-refresh-token";
 const ACCOUNT_SECRET: &str = "google-client-secret";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
@@ -19,7 +20,7 @@ const YOUTUBE_SCOPE: &str = "https://www.googleapis.com/auth/youtube";
 pub enum AuthError {
     #[error("keychain: {0}")]
     Keychain(#[from] keyring::Error),
-    #[error("not signed in; run `kyoshid auth youtube`")]
+    #[error("not signed in; run `kyoshid auth youtube` (or `auth bot` for the bot account)")]
     NotSignedIn,
     #[error("oauth: {0}")]
     OAuth(String),
@@ -39,6 +40,22 @@ fn read_secret(account: &str) -> Result<Option<String>, AuthError> {
         Err(keyring::Error::NoEntry) => Ok(None),
         Err(e) => Err(e.into()),
     };
+}
+
+/// The streamer posts nothing but reads chat; the bot is a separate Google account that replies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Account {
+    Streamer,
+    Bot,
+}
+
+impl Account {
+    fn refresh_key(self) -> &'static str {
+        return match self {
+            Account::Streamer => ACCOUNT_REFRESH,
+            Account::Bot => ACCOUNT_BOT_REFRESH,
+        };
+    }
 }
 
 pub fn store_client_secret(secret: &str) -> Result<(), AuthError> {
@@ -68,9 +85,9 @@ pub struct KeychainTokenSource {
 }
 
 impl KeychainTokenSource {
-    pub fn load(client_id: &str) -> Result<Self, AuthError> {
+    pub fn load(client_id: &str, account: Account) -> Result<Self, AuthError> {
         let client_secret = read_secret(ACCOUNT_SECRET)?.ok_or(AuthError::NotSignedIn)?;
-        let refresh_token = read_secret(ACCOUNT_REFRESH)?.ok_or(AuthError::NotSignedIn)?;
+        let refresh_token = read_secret(account.refresh_key())?.ok_or(AuthError::NotSignedIn)?;
         return Ok(Self { client_id: client_id.into(), client_secret, refresh_token, http: reqwest::Client::new() });
     }
 }
@@ -96,7 +113,7 @@ impl TokenSource for KeychainTokenSource {
 }
 
 /// Browser sign-in via a loopback redirect; stores the refresh token in the Keychain.
-pub async fn login_youtube(client_id: &str, client_secret: &str) -> Result<(), AuthError> {
+pub async fn login(client_id: &str, client_secret: &str, account: Account) -> Result<(), AuthError> {
     let oauth = |e: &dyn std::fmt::Display| AuthError::OAuth(e.to_string());
     let http = reqwest::ClientBuilder::new().redirect(reqwest::redirect::Policy::none()).build()?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -143,6 +160,39 @@ pub async fn login_youtube(client_id: &str, client_secret: &str) -> Result<(), A
     let refresh = tok.refresh_token().ok_or_else(|| AuthError::OAuth("no refresh token returned".into()))?;
 
     store_client_secret(client_secret)?;
-    entry(ACCOUNT_REFRESH)?.set_password(refresh.secret())?;
+    entry(account.refresh_key())?.set_password(refresh.secret())?;
+    return Ok(());
+}
+
+const API_BASE: &str = "https://www.googleapis.com/youtube/v3";
+
+/// The signed-in account's own channel: (id, title).
+pub async fn own_channel(token: &str) -> Result<(String, String), AuthError> {
+    let v: serde_json::Value = reqwest::Client::new()
+        .get(format!("{API_BASE}/channels?part=snippet&mine=true"))
+        .bearer_auth(token)
+        .send()
+        .await?
+        .json()
+        .await?;
+    let item = &v["items"][0];
+    let (Some(id), Some(title)) = (item["id"].as_str(), item["snippet"]["title"].as_str()) else {
+        return Err(AuthError::OAuth(format!("this account has no YouTube channel: {v}")));
+    };
+    return Ok((id.to_string(), title.to_string()));
+}
+
+/// Makes the bot's channel a moderator of the streamer's live chat (the streamer's token does this).
+pub async fn add_chat_moderator(streamer_token: &str, live_chat_id: &str, bot_channel_id: &str) -> Result<(), AuthError> {
+    let body = serde_json::json!({"snippet": {"liveChatId": live_chat_id, "moderatorDetails": {"channelId": bot_channel_id}}});
+    let res = reqwest::Client::new()
+        .post(format!("{API_BASE}/liveChat/moderators?part=snippet"))
+        .bearer_auth(streamer_token)
+        .json(&body)
+        .send()
+        .await?;
+    if !res.status().is_success() {
+        return Err(AuthError::OAuth(format!("adding moderator failed: {}", res.text().await.unwrap_or_default())));
+    }
     return Ok(());
 }
