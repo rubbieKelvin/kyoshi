@@ -1,6 +1,7 @@
 mod auth;
 mod bus;
 mod config;
+mod gateway;
 mod ingest;
 mod runtime;
 mod storage;
@@ -100,6 +101,13 @@ async fn main() {
     tracing::info!(dir = %config.data_dir.display(), "storage ready");
 
     let rt = Runtime::new(config, storage);
+    match gateway::bind(rt.config.overlay.port).await {
+        Ok(listener) => gateway::spawn(&rt, listener),
+        Err(e) => {
+            tracing::error!("binding overlay port {}: {e}", rt.config.overlay.port);
+            std::process::exit(1);
+        }
+    }
     start_youtube(&rt);
 
     termination_signal().await;

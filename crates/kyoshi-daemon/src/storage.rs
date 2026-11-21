@@ -1,4 +1,4 @@
-use kyoshi_core::{Author, ChatEntry, ChatMessage, MessageKind, Platform, Task, TaskId, TodoList};
+use kyoshi_core::{Author, ChatEntry, ChatMessage, MessageKind, Platform, StateSnapshot, Task, TaskId, TodoList};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 use std::path::Path;
@@ -60,6 +60,15 @@ impl Storage {
 
     pub async fn close(&self) {
         self.pool.close().await;
+    }
+
+    pub async fn snapshot(&self, chat_limit: u32) -> Result<StateSnapshot> {
+        return Ok(StateSnapshot {
+            chat: self.recent_chat(chat_limit).await?,
+            pinned: self.pinned().await?,
+            word_filter: self.word_filter().await?,
+            todo: self.todo().await?,
+        });
     }
 
     // chat
