@@ -1,5 +1,6 @@
 mod daemon;
 mod format;
+mod hotkeys;
 mod pages;
 mod shell;
 mod state;
@@ -18,7 +19,8 @@ fn main() {
             // The connection lives on its own thread; updates reach the UI through this channel.
             let (link, updates) = daemon::start(socket);
             let state = cx.new(|_| AppState::new(link));
-            let pump = state.clone();
+            state.update(cx, |s, _| s.enable_hotkeys());
+        let pump = state.clone();
             cx.spawn(async move |cx| {
                 while let Ok(update) = updates.recv().await {
                     pump.update(cx, |s, cx| {
@@ -29,7 +31,20 @@ fn main() {
             })
             .detach();
 
-            cx.on_window_closed(|cx, _| {
+            // Hotkey presses arrive on their own thread; handle them here, on the main one.
+        let presses = hotkeys::listen();
+        let hotkey_state = state.clone();
+        cx.spawn(async move |cx| {
+            while let Ok(id) = presses.recv().await {
+                hotkey_state.update(cx, |s, cx| {
+                    s.on_hotkey(id);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+
+        cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
                     cx.quit();
                 }

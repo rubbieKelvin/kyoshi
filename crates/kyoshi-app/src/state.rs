@@ -1,4 +1,5 @@
 use crate::daemon::{Connection, DaemonLink, Update};
+use crate::hotkeys::{HotkeyStatus, Hotkeys};
 use kyoshi_core::{Command, StateSnapshot};
 
 /// The app's view of the daemon. It holds no state of its own: everything here is mirrored from
@@ -11,6 +12,9 @@ pub struct AppState {
     /// The last command that failed, for the UI to show.
     pub last_error: Option<String>,
     link: DaemonLink,
+    hotkeys: Option<Hotkeys>,
+    /// Why global hotkeys are off, if they couldn't be started.
+    pub hotkey_error: Option<String>,
 }
 
 impl AppState {
@@ -21,13 +25,38 @@ impl AppState {
             has_snapshot: false,
             last_error: None,
             link,
+            hotkeys: None,
+            hotkey_error: None,
         };
+    }
+
+    /// Turns on global hotkeys. Call once, on the main thread.
+    pub fn enable_hotkeys(&mut self) {
+        match Hotkeys::new() {
+            Ok(h) => self.hotkeys = Some(h),
+            Err(e) => self.hotkey_error = Some(e),
+        }
+    }
+
+    pub fn hotkey_status(&self) -> &[HotkeyStatus] {
+        return self.hotkeys.as_ref().map(|h| h.status()).unwrap_or(&[]);
+    }
+
+    /// A registered hotkey was pressed: do what it is bound to.
+    pub fn on_hotkey(&mut self, id: u32) {
+        let Some(action) = self.hotkeys.as_ref().and_then(|h| h.action_for(id)) else {
+            return;
+        };
+        self.send(action.command());
     }
 
     pub fn apply(&mut self, update: Update) {
         match update {
             Update::Connection(c) => self.connection = c,
             Update::Snapshot(s) => {
+                if let Some(h) = self.hotkeys.as_mut() {
+                    h.apply(&s.info.hotkeys);
+                }
                 self.snapshot = s;
                 self.has_snapshot = true;
             }

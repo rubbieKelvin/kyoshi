@@ -10,16 +10,31 @@ use crate::todo::TodoList;
 use crate::youtube::YoutubeState;
 use serde::{Deserialize, Serialize};
 
+/// Global hotkey bindings such as `ctrl+alt+cmd+d`. The app registers them; an empty string means unbound.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotkeyBindings {
+    pub tick_task: String,
+    pub start_pomodoro: String,
+}
+
+impl Default for HotkeyBindings {
+    fn default() -> Self {
+        return Self { tick_task: "ctrl+alt+cmd+d".into(), start_pomodoro: "ctrl+alt+cmd+p".into() };
+    }
+}
+
 /// Facts about the running daemon that clients can't read from its config file.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DaemonInfo {
     /// The port the overlay pages and `/ws` are served on, on 127.0.0.1.
     pub overlay_port: u16,
+    pub hotkeys: HotkeyBindings,
 }
 
 impl Default for DaemonInfo {
     fn default() -> Self {
-        return Self { overlay_port: 7878 };
+        return Self { overlay_port: 7878, hotkeys: HotkeyBindings::default() };
     }
 }
 

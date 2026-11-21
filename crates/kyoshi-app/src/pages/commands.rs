@@ -1,4 +1,4 @@
-use super::{command_button, heading};
+use super::{command_button, heading, note};
 use crate::format::{Edited, diff_patch, parse_aliases, parse_secs, role_label};
 use crate::state::AppState;
 use gpui_kit::component::button::{Button, ButtonVariants};
@@ -280,11 +280,6 @@ fn add_panel(form: &Entity<CommandsForm>, state: &Entity<AppState>, cx: &App) ->
                 .child(role_buttons("new-perm", f.new_perm, form, |f, r| f.new_perm = r))
                 .child(Button::new("add-command").label("Add").primary().on_click(move |_, window, cx| add(&add_form, &add_state, window, cx))),
         );
-}
-
-/// A paragraph that wraps instead of stretching the page.
-fn note(text: &str) -> impl IntoElement {
-    return div().w_full().min_w_0().child(Label::new(text.to_string()).secondary(""));
 }
 
 pub fn commands_page(state: &Entity<AppState>, form: &Entity<CommandsForm>, cx: &App) -> impl IntoElement {

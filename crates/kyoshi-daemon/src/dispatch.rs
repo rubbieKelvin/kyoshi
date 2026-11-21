@@ -48,6 +48,7 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         Command::DeleteCustomCommand { name } => return publish_commands(rt, rt.commands.edit(Edit::Delete(name))),
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
+        Command::CompleteActiveTask => return publish(rt, todo::complete_active(&rt.storage).await?),
         Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),
         Command::RemoveTask { id } => return publish(rt, todo::remove(&rt.storage, id).await?),
         Command::SetActiveTask { id } => return publish(rt, todo::set_active(&rt.storage, id).await?),
@@ -284,6 +285,20 @@ mod tests {
         execute(&rt, Command::UpdateCommand { name: "help".into(), patch: off }).await.unwrap();
         assert_eq!(execute(&rt, Command::DeleteCustomCommand { name: "nope".into() }).await, Err(CommandError::NotFound));
         assert!(rt.snapshot().await.unwrap().commands.iter().any(|c| c.name == "help" && !c.enabled));
+    }
+
+    #[tokio::test]
+    async fn complete_active_task_ticks_the_active_one_and_promotes_the_next() {
+        let rt = rt_with_message().await;
+        assert_eq!(execute(&rt, Command::CompleteActiveTask).await, Err(CommandError::NotFound), "no tasks yet");
+        execute(&rt, Command::AddTask { title: "a".into() }).await.unwrap();
+        execute(&rt, Command::AddTask { title: "b".into() }).await.unwrap();
+        let mut sub = rt.bus.subscribe();
+        execute(&rt, Command::CompleteActiveTask).await.unwrap();
+        assert!(matches!(sub.try_recv().unwrap(), Event::TaskDone { .. }));
+        assert!(matches!(sub.try_recv().unwrap(), Event::TaskActivated { id: Some(_) }));
+        let todo = rt.storage.todo().await.unwrap();
+        assert!(todo.tasks[0].done && todo.active == Some(todo.tasks[1].id));
     }
 
     #[tokio::test]

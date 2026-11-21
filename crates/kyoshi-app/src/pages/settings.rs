@@ -1,5 +1,6 @@
-use super::heading;
+use super::{heading, note};
 use crate::format::{obs_line, youtube_line};
+use crate::hotkeys::{Registration, pretty_binding};
 use crate::state::AppState;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::label::Label;
@@ -36,13 +37,44 @@ fn url_row(id: &str, label: &str, url: String) -> impl IntoElement {
 
 fn status_row(label: &str, value: String, hint: &str) -> impl IntoElement {
     return v_flex()
+        .w_full()
+        .min_w_0()
         .gap_1()
-        .child(h_flex().justify_between().gap_4().child(Label::new(label.to_string())).child(Label::new(value)))
-        .child(Label::new(hint.to_string()).secondary(""));
+        .child(
+            h_flex()
+                .w_full()
+                .min_w_0()
+                .justify_between()
+                .gap_4()
+                .child(Label::new(label.to_string()))
+                .child(div().min_w_0().child(Label::new(value))),
+        )
+        .child(note(hint));
+}
+
+fn hotkeys_section(state: &AppState) -> impl IntoElement {
+    let mut rows = v_flex().gap_2();
+    for h in state.hotkey_status() {
+        let (value, hint) = match &h.registration {
+            Registration::Active => (pretty_binding(&h.binding), "Active in every app".to_string()),
+            Registration::Unbound => ("not set".to_string(), "Set it under [hotkeys] in the config file".to_string()),
+            Registration::Failed(why) => (pretty_binding(&h.binding), format!("Not registered: {why}")),
+        };
+        rows = rows.child(status_row(h.action.label(), value, &hint));
+    }
+    if let Some(e) = &state.hotkey_error {
+        rows = rows.child(note(e));
+    }
+    return v_flex()
+        .gap_2()
+        .child(heading("Global hotkeys"))
+        .child(note("Shortcuts that work while another app is in front. Change them under [hotkeys] in the config file, then restart the app."))
+        .child(rows);
 }
 
 pub fn settings_page(state: &Entity<AppState>, cx: &App) -> impl IntoElement {
-    let s = &state.read(cx).snapshot;
+    let app = state.read(cx);
+    let s = &app.snapshot;
     let mut overlays = v_flex().gap_2();
     for (label, name) in OVERLAYS {
         overlays = overlays.child(url_row(name, label, overlay_url(s.info.overlay_port, name)));
@@ -52,6 +84,7 @@ pub fn settings_page(state: &Entity<AppState>, cx: &App) -> impl IntoElement {
         .w_full()
         .h_full()
         .min_h_0()
+        .min_w_0()
         .overflow_y_scroll()
         .gap_6()
         .p_6()
@@ -60,9 +93,10 @@ pub fn settings_page(state: &Entity<AppState>, cx: &App) -> impl IntoElement {
             v_flex()
                 .gap_2()
                 .child(heading("Overlay URLs"))
-                .child(Label::new("Add each as a Browser Source in OBS.").secondary(""))
+                .child(note("Add each as a Browser Source in OBS."))
                 .child(overlays),
         )
+        .child(hotkeys_section(app))
         .child(
             v_flex()
                 .gap_3()
@@ -85,7 +119,7 @@ pub fn settings_page(state: &Entity<AppState>, cx: &App) -> impl IntoElement {
             v_flex()
                 .gap_2()
                 .child(heading("Audio input and model"))
-                .child(Label::new("Choosing the microphone and the summary model arrives with the voice log.").secondary("")),
+                .child(note("Choosing the microphone and the summary model arrives with the voice log.")),
         );
 }
 

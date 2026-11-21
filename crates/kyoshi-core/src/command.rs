@@ -25,6 +25,8 @@ pub enum Command {
     AddTask { title: String },
     CompleteTask { id: TaskId },
     RemoveTask { id: TaskId },
+    /// Ticks off the active task and promotes the next; what the tick-task hotkey sends.
+    CompleteActiveTask,
     SetActiveTask { id: Option<TaskId> },
     ReorderTasks { order: Vec<TaskId> },
     Moderate { message_id: String, action: ModerationAction },

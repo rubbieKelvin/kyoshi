@@ -1,4 +1,4 @@
-use kyoshi_core::{CommandAction, NoticeMode, Role};
+use kyoshi_core::{CommandAction, HotkeyBindings, NoticeMode, Role};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,7 @@ pub struct Config {
     pub quota: QuotaConfig,
     pub bot: BotConfig,
     pub obs: ObsConfig,
+    pub hotkeys: HotkeyBindings,
     pub custom_commands: Vec<CustomCommand>,
     pub data_dir: PathBuf,
     pub socket_path: PathBuf,
@@ -182,7 +183,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 
@@ -283,6 +284,16 @@ mod tests {
             "no enabled value means toggle"
         );
         assert_eq!(brb.actions[3].obs(), None);
+    }
+
+    #[test]
+    fn hotkeys_have_defaults_and_can_be_partly_overridden_or_unbound() {
+        let d = Config::default().hotkeys;
+        assert_eq!((d.tick_task.as_str(), d.start_pomodoro.as_str()), ("ctrl+alt+cmd+d", "ctrl+alt+cmd+p"));
+        let c = Config::parse("[hotkeys]\ntick_task = \"cmd+shift+t\"\nstart_pomodoro = \"\"\n", Path::new("c")).unwrap();
+        assert_eq!((c.hotkeys.tick_task.as_str(), c.hotkeys.start_pomodoro.as_str()), ("cmd+shift+t", ""));
+        let c = Config::parse("[hotkeys]\ntick_task = \"cmd+shift+t\"\n", Path::new("c")).unwrap();
+        assert_eq!(c.hotkeys.start_pomodoro, "ctrl+alt+cmd+p", "an unset binding keeps its default");
     }
 
     #[test]

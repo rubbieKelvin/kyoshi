@@ -9,6 +9,7 @@ authors.workspace = true
 kyoshi-core.workspace = true
 gpui-kit.workspace = true
 async-channel.workspace = true
+global-hotkey = "0.10"
 
 [[bin]]
 name = "kyoshi"

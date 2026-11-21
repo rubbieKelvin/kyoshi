@@ -114,7 +114,7 @@ impl Runtime {
         snapshot.obs = self.obs.state();
         snapshot.youtube = self.youtube.get();
         snapshot.commands = self.commands.infos();
-        snapshot.info = DaemonInfo { overlay_port: self.config.overlay.port };
+        snapshot.info = DaemonInfo { overlay_port: self.config.overlay.port, hotkeys: self.config.hotkeys.clone() };
         snapshot.quota = self.quota.state(crate::notices::now_ms()).await?;
         return Ok(snapshot);
     }
