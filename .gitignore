@@ -1,3 +1,5 @@
 /target
 *TS.md
 C*DE.md
+/.spike
+*.env

@@ -8,6 +8,15 @@ Derived from `docs/PRD.md`. The PRD roadmap names four phases, riskiest first, e
 
 Goal: prove the two risky integrations before building on them. Throwaway spikes are fine; keep the findings.
 
+### for me to do manually in 0.2
+1. In Google Cloud Console, create a project and enable YouTube Data API v3.
+2. Open OAuth consent screen. Pick External, leave the status as Testing, and add your streamer Google account as a test user. Add the youtube scope.
+3. Create an OAuth client ID of type Desktop app, and copy its client ID and secret.
+4. Run:
+KYOSHI_CLIENT_ID=... KYOSHI_CLIENT_SECRET=... cargo run -p kyoshi-daemon --example oauth_spike
+   This opens the browser and completes the loopback redirect. It then calls channels.list?mine=true and saves the refresh token with an issue timestamp to .spike/tokens.json, which is now gitignored.
+5. To check refresh-token lifetime in Testing status, run the same command with refresh appended after about 7 days. Google documents a 7-day expiry for Testing apps. The command prints the token's age and whether the refresh worked.
+
 | # | Milestone | Done when |
 | --- | --- | --- |
 | 0.1 | Workspace scaffold | `kyoshi-core`, `kyoshi-daemon`, `kyoshi-app` build (done) |

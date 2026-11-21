@@ -7,8 +7,22 @@ authors.workspace = true
 
 [dependencies]
 kyoshi-core.workspace = true
+prost = "0.14.6"
+prost-types = "0.14.6"
 tokio.workspace = true
+tonic = { version = "0.14.9", features = ["tls-native-roots"] }
+tonic-prost = "0.14.9"
 
 [[bin]]
 name = "kyoshid"
 path = "src/main.rs"
+
+[dev-dependencies]
+oauth2 = "5"
+reqwest = { version = "0.12", features = ["json"] }
+serde.workspace = true
+serde_json.workspace = true
+tokio-stream = "0.1.19"
+
+[build-dependencies]
+tonic-prost-build = "0.14.9"
