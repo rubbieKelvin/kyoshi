@@ -1,4 +1,5 @@
 use crate::chat::ChatEntry;
+use crate::notice::Notice;
 use crate::todo::TodoList;
 use serde::{Deserialize, Serialize};
 
@@ -9,4 +10,5 @@ pub struct StateSnapshot {
     pub pinned: Option<String>,
     pub word_filter: Vec<String>,
     pub todo: TodoList,
+    pub notices: Vec<Notice>,
 }

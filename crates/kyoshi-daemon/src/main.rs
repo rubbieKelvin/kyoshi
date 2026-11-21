@@ -7,6 +7,7 @@ mod config;
 mod dispatch;
 mod gateway;
 mod ingest;
+mod notices;
 mod router;
 mod runtime;
 mod storage;
@@ -130,6 +131,7 @@ async fn main() {
         tracing::error!("command config: {e}");
         std::process::exit(1);
     }
+    notices::spawn_expiry(&rt);
     start_youtube(&rt);
 
     termination_signal().await;

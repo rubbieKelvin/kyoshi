@@ -1,4 +1,5 @@
 use crate::chat::ChatMessage;
+use crate::notice::{Notice, NoticeId};
 use crate::todo::{Task, TaskId};
 use serde::{Deserialize, Serialize};
 
@@ -18,4 +19,6 @@ pub enum Event {
     TasksReordered { order: Vec<TaskId> },
     TaskHighlighted { id: TaskId },
     TodoExpanded { seconds: u32 },
+    NoticeAdded { notice: Notice },
+    NoticeRemoved { id: NoticeId },
 }

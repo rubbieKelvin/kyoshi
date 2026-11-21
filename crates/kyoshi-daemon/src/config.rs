@@ -1,4 +1,4 @@
-use kyoshi_core::Role;
+use kyoshi_core::{NoticeMode, Role};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,7 @@ pub struct Config {
     pub overlay: OverlayConfig,
     pub youtube: YouTubeConfig,
     pub commands: HashMap<String, CommandOverride>,
+    pub notices: NoticesConfig,
     pub data_dir: PathBuf,
     pub socket_path: PathBuf,
 }
@@ -32,6 +33,21 @@ pub struct LoggingConfig {
 #[serde(default)]
 pub struct OverlayConfig {
     pub port: u16,
+}
+
+/// Defaults for notices added from chat; `default_secs = 0` means they never expire.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct NoticesConfig {
+    pub default_mode: NoticeMode,
+    pub default_secs: u64,
+    pub max_active: usize,
+}
+
+impl Default for NoticesConfig {
+    fn default() -> Self {
+        return Self { default_mode: NoticeMode::Scroll, default_secs: 600, max_active: 8 };
+    }
 }
 
 /// `[commands.<name>]` adjusts a built-in command; unset fields keep their defaults.
@@ -56,7 +72,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 

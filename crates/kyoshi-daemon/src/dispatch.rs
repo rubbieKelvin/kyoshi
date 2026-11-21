@@ -1,7 +1,7 @@
 use crate::runtime::Runtime;
 use crate::storage::StorageError;
-use crate::todo;
-use kyoshi_core::{Author, Badges, ChatMessage, Command, CommandError, Event, MessageKind, ModerationAction, Platform, Role};
+use crate::{notices, todo};
+use kyoshi_core::{Author, Badges, ChatMessage, Command, CommandError, Event, MessageKind, ModerationAction, NoticeMode, Platform, Role};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 impl From<StorageError> for CommandError {
@@ -22,6 +22,12 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             return Ok(());
         }
         Command::SimulateChat { name, role, text, kind } => return simulate_chat(rt, name, role, text, kind).await,
+        Command::AddNotice { text, mode, duration_secs } => {
+            let events = notices::add(&rt.storage, &rt.config.notices, &text, mode, duration_secs, notices::now_ms()).await?;
+            return publish(rt, events);
+        }
+        Command::RemoveNotice { id } => return publish(rt, notices::remove(&rt.storage, id).await?),
+        Command::ClearNotices => return publish(rt, notices::clear(&rt.storage).await?),
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
         Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),
@@ -202,6 +208,20 @@ mod tests {
         assert_eq!(message.kind, sc);
         let bad = Command::SimulateChat { name: " ".into(), role: Role::Everyone, text: "hi".into(), kind: MessageKind::Text };
         assert!(matches!(execute(&rt, bad).await, Err(CommandError::Invalid { .. })));
+    }
+
+    #[tokio::test]
+    async fn notice_commands_publish_events() {
+        let rt = rt_with_message().await;
+        let mut sub = rt.bus.subscribe();
+        let add = Command::AddNotice { text: "back in 5".into(), mode: NoticeMode::Static, duration_secs: Some(300) };
+        execute(&rt, add).await.unwrap();
+        let Event::NoticeAdded { notice } = sub.try_recv().unwrap() else { panic!() };
+        assert!(notice.expires_at_ms.is_some());
+        execute(&rt, Command::RemoveNotice { id: notice.id }).await.unwrap();
+        assert_eq!(sub.try_recv().unwrap(), Event::NoticeRemoved { id: notice.id });
+        assert_eq!(execute(&rt, Command::RemoveNotice { id: notice.id }).await, Err(CommandError::NotFound));
+        execute(&rt, Command::ClearNotices).await.unwrap();
     }
 
     #[tokio::test]

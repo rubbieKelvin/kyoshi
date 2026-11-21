@@ -52,4 +52,15 @@ describe("applyEvent", () => {
     applyEvent(s, { type: "tasks_reordered", order: [3, 1] });
     expect(s.todo.tasks.map((x) => x.id)).toEqual([3, 1, 2]);
   });
+
+  it("notices are added idempotently and removed by id", () => {
+    const s = emptySnapshot();
+    const n = { id: 1, text: "Back in 5", mode: "static" as const, expires_at_ms: null };
+    applyEvent(s, { type: "notice_added", notice: n });
+    applyEvent(s, { type: "notice_added", notice: n });
+    applyEvent(s, { type: "notice_added", notice: { ...n, id: 2 } });
+    expect(s.notices.map((x) => x.id)).toEqual([1, 2]);
+    applyEvent(s, { type: "notice_removed", id: 1 });
+    expect(s.notices.map((x) => x.id)).toEqual([2]);
+  });
 });

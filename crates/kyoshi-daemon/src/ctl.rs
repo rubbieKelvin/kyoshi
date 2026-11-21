@@ -1,7 +1,9 @@
 //! `kyoshid ctl ...`: drives a running daemon over its socket. Mainly a dev and debugging tool.
 
 use crate::config::Config;
-use kyoshi_core::{Client, ClientError, Command, MessageKind, ModerationAction, Role, ServerMessage, StateSnapshot, TaskId};
+use kyoshi_core::{
+    Client, ClientError, Command, MessageKind, ModerationAction, NoticeId, NoticeMode, Role, ServerMessage, StateSnapshot, TaskId,
+};
 
 const USAGE: &str = "usage: kyoshid ctl <command>
   status                          print the current state as JSON
@@ -11,6 +13,9 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   member <name> [level]           new member announcement
   milestone <name> <months> [text...]
   gift <name> <count>             membership gift announcement
+  notice add <scroll|static> <secs|0> <text...>   0 seconds means no expiry
+  notice rm <id>
+  notice clear
   todo list
   todo add <text...>
   todo done [id]                  completes the active task when no id is given
@@ -87,6 +92,20 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
             let kind = MessageKind::MembershipGift { count: count.parse().unwrap_or_else(|_| fail("count must be a number")) };
             client.call(Command::SimulateChat { name: (*name).into(), role: Role::Everyone, text: String::new(), kind })?;
         }
+        ["notice", "add", mode, secs, text @ ..] if !text.is_empty() => {
+            let mode = match *mode {
+                "scroll" => NoticeMode::Scroll,
+                "static" => NoticeMode::Static,
+                _ => fail("mode must be scroll or static"),
+            };
+            let secs: u64 = secs.parse().unwrap_or_else(|_| fail("secs must be a number"));
+            client.call(Command::AddNotice { text: text.join(" "), mode, duration_secs: (secs > 0).then_some(secs) })?;
+        }
+        ["notice", "rm", id] => {
+            let id: u64 = id.parse().unwrap_or_else(|_| fail("expected a numeric notice id"));
+            client.call(Command::RemoveNotice { id: NoticeId(id) })?;
+        }
+        ["notice", "clear"] => client.call(Command::ClearNotices)?,
         ["todo", "list"] => {
             let todo = snapshot(&mut client)?.todo;
             for t in &todo.tasks {

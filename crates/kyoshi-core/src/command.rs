@@ -1,4 +1,5 @@
 use crate::chat::{MessageKind, Role};
+use crate::notice::{NoticeId, NoticeMode};
 use crate::todo::TaskId;
 use serde::{Deserialize, Serialize};
 
@@ -32,6 +33,10 @@ pub enum Command {
         #[serde(default = "text_kind")]
         kind: MessageKind,
     },
+    /// `duration_secs` of None keeps the notice until removed.
+    AddNotice { text: String, mode: NoticeMode, duration_secs: Option<u64> },
+    RemoveNotice { id: NoticeId },
+    ClearNotices,
     GetSnapshot,
 }
 

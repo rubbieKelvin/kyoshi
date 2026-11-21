@@ -4,6 +4,7 @@ pub mod chat;
 pub mod client;
 pub mod command;
 pub mod event;
+pub mod notice;
 pub mod paths;
 pub mod protocol;
 pub mod state;
@@ -13,6 +14,7 @@ pub use chat::{Author, Badges, ChatEntry, ChatMessage, MessageKind, Platform, Ro
 pub use client::{Client, ClientError};
 pub use command::{Command, ModerationAction};
 pub use event::Event;
+pub use notice::{Notice, NoticeId, NoticeMode};
 pub use protocol::{ClientMessage, CommandError, ServerMessage};
 pub use state::StateSnapshot;
 pub use todo::{Task, TaskId, TodoList};

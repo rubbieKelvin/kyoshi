@@ -1,8 +1,8 @@
-use crate::config::{CommandOverride, Config};
+use crate::config::{CommandOverride, Config, NoticesConfig};
 use crate::router::{CommandDef, Outcome, Router, RouterError, Run};
 use crate::runtime::Runtime;
 use crate::storage::Storage;
-use crate::todo;
+use crate::{notices, todo};
 use kyoshi_core::{Event, Role};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -19,6 +19,8 @@ pub enum Builtin {
     Todo,
     TodoAdd,
     TodoDone,
+    Notice,
+    NoticeClear,
     Pomo,
 }
 
@@ -42,10 +44,10 @@ fn def(name: &str, aliases: &[&str], user: u64, global: u64, action: Builtin) ->
     };
 }
 
-fn owner_sub(name: &str, sub: &str, action: Builtin) -> CommandDef<Builtin> {
+fn staff(name: &str, sub: Option<&str>, permission: Role, action: Builtin) -> CommandDef<Builtin> {
     let mut d = def(name, &[], 0, 0, action);
-    d.sub = Some(sub.into());
-    d.permission = Role::Owner;
+    d.sub = sub.map(str::to_string);
+    d.permission = permission;
     return d;
 }
 
@@ -55,8 +57,10 @@ fn defaults() -> Vec<CommandDef<Builtin>> {
         def("task", &[], 30, 10, Builtin::Task),
         def("todo", &[], 30, 15, Builtin::Todo),
         def("pomo", &[], 30, 10, Builtin::Pomo),
-        owner_sub("todo", "add", Builtin::TodoAdd),
-        owner_sub("todo", "done", Builtin::TodoDone),
+        staff("todo", Some("add"), Role::Owner, Builtin::TodoAdd),
+        staff("todo", Some("done"), Role::Owner, Builtin::TodoDone),
+        staff("notice", None, Role::Moderator, Builtin::Notice),
+        staff("notice", Some("clear"), Role::Moderator, Builtin::NoticeClear),
     ];
 }
 
@@ -104,7 +108,7 @@ pub fn help_text(router: &Router<Builtin>) -> String {
     return format!("Commands: {}", names.join(", "));
 }
 
-pub async fn effects(storage: &Storage, help: &str, run: &Run<Builtin>) -> Vec<Effect> {
+pub async fn effects(storage: &Storage, cfg: &NoticesConfig, help: &str, run: &Run<Builtin>) -> Vec<Effect> {
     match run.action {
         Builtin::Help => return vec![Effect::Reply(help.to_string())],
         Builtin::Task => {
@@ -120,6 +124,12 @@ pub async fn effects(storage: &Storage, help: &str, run: &Run<Builtin>) -> Vec<E
         Builtin::Todo => return vec![Effect::Event(Event::TodoExpanded { seconds: TODO_EXPAND_SECONDS })],
         Builtin::TodoAdd => return todo_effects(todo::add(storage, &run.args).await, "!todo add"),
         Builtin::TodoDone => return todo_effects(todo::complete_active(storage).await, "!todo done"),
+        Builtin::Notice => {
+            let secs = (cfg.default_secs > 0).then_some(cfg.default_secs);
+            let result = notices::add(storage, cfg, &run.args, cfg.default_mode, secs, notices::now_ms()).await;
+            return todo_effects(result, "!notice");
+        }
+        Builtin::NoticeClear => return todo_effects(notices::clear(storage).await, "!notice clear"),
         Builtin::Pomo => {
             tracing::debug!("!pomo requested; the timer arrives in milestone 2.2");
             return vec![];
@@ -139,7 +149,7 @@ fn todo_effects(result: Result<Vec<Event>, kyoshi_core::CommandError>, what: &st
 
 async fn run_all(rt: &Runtime, help: &str, runs: Vec<Run<Builtin>>) {
     for run in runs {
-        for effect in effects(&rt.storage, help, &run).await {
+        for effect in effects(&rt.storage, &rt.config.notices, help, &run).await {
             match effect {
                 Effect::Event(e) => rt.bus.publish(e),
                 Effect::Reply(text) => tracing::info!(%text, "bot reply (sender not built yet)"),
@@ -213,6 +223,8 @@ mod tests {
         assert_eq!(help_text(&r), "Commands: !help, !task, !todo, !pomo");
         let add = r.defs().find(|d| d.full_name() == "todo add").unwrap();
         assert_eq!((add.permission, add.user_cooldown, add.global_cooldown), (Role::Owner, Duration::ZERO, Duration::ZERO));
+        assert_eq!(by_name["notice"].permission, Role::Moderator);
+        assert_eq!(by_name["notice clear"].permission, Role::Moderator);
     }
 
     #[test]
@@ -226,7 +238,7 @@ mod tests {
         o.insert("bogus".to_string(), CommandOverride::default());
         let r = build_router(&o).unwrap();
         let names: Vec<_> = r.defs().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["task", "todo", "pomo", "todo", "todo"]);
+        assert_eq!(names, ["task", "todo", "pomo", "todo", "todo", "notice", "notice"]);
         let task = r.defs().next().unwrap();
         assert_eq!((task.permission, task.global_cooldown, task.aliases.clone()), (Role::Member, Duration::from_secs(1), vec!["t".to_string()]));
     }
@@ -243,23 +255,36 @@ mod tests {
         let s = Storage::open_memory().await.unwrap();
         let run = |action| Run { name: "x".into(), action, args: String::new(), user: "u".into() };
 
-        assert_eq!(effects(&s, "Commands: !x", &run(Builtin::Help)).await, [Effect::Reply("Commands: !x".into())]);
-        assert!(effects(&s, "", &run(Builtin::Task)).await.is_empty());
+        assert_eq!(effects(&s, &NoticesConfig::default(), "Commands: !x", &run(Builtin::Help)).await, [Effect::Reply("Commands: !x".into())]);
+        assert!(effects(&s, &NoticesConfig::default(), "", &run(Builtin::Task)).await.is_empty());
         let t = s.add_task("a").await.unwrap();
         s.set_active_task(Some(t.id)).await.unwrap();
-        assert_eq!(effects(&s, "", &run(Builtin::Task)).await, [Effect::Event(Event::TaskHighlighted { id: t.id })]);
-        assert_eq!(effects(&s, "", &run(Builtin::Todo)).await, [Effect::Event(Event::TodoExpanded { seconds: 10 })]);
-        assert!(effects(&s, "", &run(Builtin::Pomo)).await.is_empty());
+        assert_eq!(effects(&s, &NoticesConfig::default(), "", &run(Builtin::Task)).await, [Effect::Event(Event::TaskHighlighted { id: t.id })]);
+        assert_eq!(effects(&s, &NoticesConfig::default(), "", &run(Builtin::Todo)).await, [Effect::Event(Event::TodoExpanded { seconds: 10 })]);
+        assert!(effects(&s, &NoticesConfig::default(), "", &run(Builtin::Pomo)).await.is_empty());
 
         let mut add = run(Builtin::TodoAdd);
         add.args = "  ship it ".into();
-        let ev = effects(&s, "", &add).await;
+        let ev = effects(&s, &NoticesConfig::default(), "", &add).await;
         assert!(matches!(ev[0], Effect::Event(Event::TaskAdded { .. })));
         assert_eq!(s.todo().await.unwrap().tasks.last().unwrap().title, "ship it");
         add.args = "  ".into();
-        assert!(effects(&s, "", &add).await.is_empty());
-        let ev = effects(&s, "", &run(Builtin::TodoDone)).await;
+        assert!(effects(&s, &NoticesConfig::default(), "", &add).await.is_empty());
+        let ev = effects(&s, &NoticesConfig::default(), "", &run(Builtin::TodoDone)).await;
         assert!(matches!(ev[0], Effect::Event(Event::TaskDone { .. })));
+
+        let mut notice = run(Builtin::Notice);
+        notice.args = "Back in 5".into();
+        let ev = effects(&s, &NoticesConfig::default(), "", &notice).await;
+        let Effect::Event(Event::NoticeAdded { notice: n }) = &ev[0] else { panic!() };
+        assert!(n.expires_at_ms.is_some() && n.mode == kyoshi_core::NoticeMode::Scroll);
+        let forever = NoticesConfig { default_secs: 0, ..Default::default() };
+        let Effect::Event(Event::NoticeAdded { notice: n }) = &effects(&s, &forever, "", &notice).await[0] else { panic!() };
+        assert!(n.expires_at_ms.is_none());
+        notice.args = " ".into();
+        assert!(effects(&s, &NoticesConfig::default(), "", &notice).await.is_empty());
+        let ev = effects(&s, &NoticesConfig::default(), "", &run(Builtin::NoticeClear)).await;
+        assert_eq!(ev.len(), 2);
     }
 
     #[tokio::test]

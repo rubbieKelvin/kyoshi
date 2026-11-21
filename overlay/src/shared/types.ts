@@ -50,11 +50,19 @@ export interface TodoList {
   active: number | null;
 }
 
+export interface Notice {
+  id: number;
+  text: string;
+  mode: "scroll" | "static";
+  expires_at_ms: number | null;
+}
+
 export interface StateSnapshot {
   chat: ChatEntry[];
   pinned: string | null;
   word_filter: string[];
   todo: TodoList;
+  notices: Notice[];
 }
 
 export type KyoshiEvent =
@@ -69,7 +77,9 @@ export type KyoshiEvent =
   | { type: "task_activated"; id: number | null }
   | { type: "tasks_reordered"; order: number[] }
   | { type: "task_highlighted"; id: number }
-  | { type: "todo_expanded"; seconds: number };
+  | { type: "todo_expanded"; seconds: number }
+  | { type: "notice_added"; notice: Notice }
+  | { type: "notice_removed"; id: number };
 
 export type ServerMessage =
   | { type: "welcome"; protocol_version: number }

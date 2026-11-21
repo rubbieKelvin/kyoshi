@@ -13,6 +13,7 @@ export default defineConfig({
         index: resolve(import.meta.dirname, "index.html"),
         chat: resolve(import.meta.dirname, "chat/index.html"),
         todo: resolve(import.meta.dirname, "todo/index.html"),
+        ticker: resolve(import.meta.dirname, "ticker/index.html"),
       },
     },
   },

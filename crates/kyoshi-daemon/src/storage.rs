@@ -1,4 +1,7 @@
-use kyoshi_core::{Author, ChatEntry, ChatMessage, MessageKind, Platform, StateSnapshot, Task, TaskId, TodoList};
+use kyoshi_core::{
+    Author, ChatEntry, ChatMessage, MessageKind, Notice, NoticeId, NoticeMode, Platform, StateSnapshot, Task, TaskId,
+    TodoList,
+};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 use std::path::Path;
@@ -68,6 +71,7 @@ impl Storage {
             pinned: self.pinned().await?,
             word_filter: self.word_filter().await?,
             todo: self.todo().await?,
+            notices: self.notices().await?,
         });
     }
 
@@ -232,6 +236,55 @@ impl Storage {
             .await;
     }
 
+    // notices
+
+    pub async fn add_notice(&self, text: &str, mode: NoticeMode, expires_at_ms: Option<i64>) -> Result<Notice> {
+        let row = sqlx::query("INSERT INTO notices (text, mode, expires_at_ms) VALUES (?, ?, ?) RETURNING id")
+            .bind(text)
+            .bind(mode_str(mode))
+            .bind(expires_at_ms)
+            .fetch_one(&self.pool)
+            .await?;
+        let id: i64 = row.get("id");
+        return Ok(Notice { id: NoticeId(id as u64), text: text.to_string(), mode, expires_at_ms });
+    }
+
+    /// Oldest first.
+    pub async fn notices(&self) -> Result<Vec<Notice>> {
+        let rows = sqlx::query("SELECT id, text, mode, expires_at_ms FROM notices ORDER BY id ASC")
+            .fetch_all(&self.pool)
+            .await?;
+        return Ok(rows
+            .into_iter()
+            .map(|r| Notice {
+                id: NoticeId(r.get::<i64, _>("id") as u64),
+                text: r.get("text"),
+                mode: if r.get::<String, _>("mode") == "static" { NoticeMode::Static } else { NoticeMode::Scroll },
+                expires_at_ms: r.get("expires_at_ms"),
+            })
+            .collect());
+    }
+
+    pub async fn remove_notice(&self, id: NoticeId) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM notices WHERE id = ?").bind(id.0 as i64).execute(&self.pool).await?;
+        return Ok(res.rows_affected() > 0);
+    }
+
+    /// Deletes every notice and returns their ids.
+    pub async fn clear_notices(&self) -> Result<Vec<NoticeId>> {
+        let rows = sqlx::query("DELETE FROM notices RETURNING id").fetch_all(&self.pool).await?;
+        return Ok(rows.into_iter().map(|r| NoticeId(r.get::<i64, _>("id") as u64)).collect());
+    }
+
+    /// Deletes notices whose expiry is at or before `now_ms` and returns their ids.
+    pub async fn take_expired_notices(&self, now_ms: i64) -> Result<Vec<NoticeId>> {
+        let rows = sqlx::query("DELETE FROM notices WHERE expires_at_ms IS NOT NULL AND expires_at_ms <= ? RETURNING id")
+            .bind(now_ms)
+            .fetch_all(&self.pool)
+            .await?;
+        return Ok(rows.into_iter().map(|r| NoticeId(r.get::<i64, _>("id") as u64)).collect());
+    }
+
     // overlay settings
 
     pub async fn pinned(&self) -> Result<Option<String>> {
@@ -281,6 +334,13 @@ impl Storage {
         }
         return Ok(());
     }
+}
+
+fn mode_str(m: NoticeMode) -> &'static str {
+    return match m {
+        NoticeMode::Scroll => "scroll",
+        NoticeMode::Static => "static",
+    };
 }
 
 #[cfg(test)]
@@ -392,6 +452,21 @@ mod tests {
         assert_eq!(list.tasks[0].title, "keep me");
         assert_eq!(list.active, Some(t.id));
         assert!(!s.insert_message(&msg("a", 1)).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn notices_persist_expire_and_clear() {
+        let s = Storage::open_memory().await.unwrap();
+        let a = s.add_notice("back in 5", NoticeMode::Static, Some(1_000)).await.unwrap();
+        let b = s.add_notice("repo in description", NoticeMode::Scroll, None).await.unwrap();
+        let c = s.add_notice("later", NoticeMode::Scroll, Some(5_000)).await.unwrap();
+        assert_eq!(s.notices().await.unwrap(), [a.clone(), b.clone(), c.clone()]);
+        assert!(s.take_expired_notices(999).await.unwrap().is_empty());
+        assert_eq!(s.take_expired_notices(1_000).await.unwrap(), [a.id]);
+        assert!(!s.remove_notice(a.id).await.unwrap());
+        assert!(s.remove_notice(c.id).await.unwrap());
+        assert_eq!(s.clear_notices().await.unwrap(), [b.id]);
+        assert!(s.notices().await.unwrap().is_empty());
     }
 
     #[tokio::test]
