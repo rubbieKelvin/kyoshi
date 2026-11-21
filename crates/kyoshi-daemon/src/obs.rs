@@ -1,3 +1,4 @@
+use crate::config::ObsConfig;
 use crate::runtime::Runtime;
 use futures_util::StreamExt;
 use kyoshi_core::{CommandError, Event, ObsAction, ObsState, ObsStatus};
@@ -8,6 +9,7 @@ use obws::requests::filters::SetEnabled as SetFilterEnabled;
 use obws::responses::StatusCode;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use tokio::sync::watch;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const HEALTH_CHECK: Duration = Duration::from_secs(10);
@@ -108,10 +110,13 @@ fn publish(rt: &Runtime, changed: Option<ObsState>) {
 enum SessionEnd {
     Disconnected,
     Shutdown,
+    /// The settings or password changed; reconnect straight away.
+    Reconfigured,
 }
 
-/// Follows scene changes and watches that the connection is alive.
-async fn session(rt: &Runtime, client: &Client) -> SessionEnd {
+/// Follows scene changes and watches that the connection is alive. It also ends when the OBS settings
+/// or the password change, so the loop can reconnect with the new ones.
+async fn session(rt: &Runtime, client: &Client, used: &ObsConfig, settings: &mut watch::Receiver<u64>, links: &mut watch::Receiver<u64>) -> SessionEnd {
     let Ok(mut events) = client.events() else {
         return SessionEnd::Disconnected;
     };
@@ -120,6 +125,12 @@ async fn session(rt: &Runtime, client: &Client) -> SessionEnd {
     loop {
         tokio::select! {
             _ = rt.shutdown.cancelled() => return SessionEnd::Shutdown,
+            _ = settings.changed() => {
+                if rt.cfg().obs != *used {
+                    return SessionEnd::Reconfigured;
+                }
+            }
+            _ = links.changed() => return SessionEnd::Reconfigured,
             ev = events.next() => match ev {
                 None => return SessionEnd::Disconnected,
                 Some(ObsEvent::CurrentProgramSceneChanged { id }) => {
@@ -137,15 +148,29 @@ async fn session(rt: &Runtime, client: &Client) -> SessionEnd {
     }
 }
 
-/// Keeps a connection to OBS for as long as the daemon runs, retrying with backoff.
-pub fn spawn(rt: &Runtime, password: Option<String>) {
+/// Keeps a connection to OBS for as long as the daemon runs, retrying with backoff. It follows the OBS
+/// settings and password as they change, and stays idle while OBS control is switched off.
+pub fn spawn(rt: &Runtime) {
     let rt = rt.clone();
-    let (host, port) = (rt.config.obs.host.clone(), rt.config.obs.port);
+    let mut settings = rt.settings.subscribe();
+    let mut links = rt.links.subscribe();
     rt.clone().tasks.spawn(async move {
         let mut backoff = Duration::from_secs(1);
         loop {
+            let cfg = rt.cfg().obs.clone();
+            if !cfg.enabled {
+                rt.obs.set_client(None);
+                publish(&rt, rt.obs.update(|s| (s.status, s.scene) = (ObsStatus::Disabled, None)));
+                tokio::select! {
+                    _ = rt.shutdown.cancelled() => return,
+                    _ = settings.changed() => {}
+                    _ = links.changed() => {}
+                }
+                continue;
+            }
             publish(&rt, rt.obs.update(|s| s.status = ObsStatus::Connecting));
-            let connect = tokio::time::timeout(CONNECT_TIMEOUT, Client::connect(&host, port, password.as_deref()));
+            let password = rt.secrets.get(crate::auth::SECRET_OBS).ok().flatten();
+            let connect = tokio::time::timeout(CONNECT_TIMEOUT, Client::connect(&cfg.host, cfg.port, password.as_deref()));
             let connected = tokio::select! {
                 _ = rt.shutdown.cancelled() => return,
                 c = connect => c,
@@ -162,15 +187,16 @@ pub fn spawn(rt: &Runtime, password: Option<String>) {
                     };
                     rt.obs.set_client(Some(client.clone()));
                     publish(&rt, rt.obs.update(|s| (s.status, s.scene) = (ObsStatus::Connected, scene)));
-                    tracing::info!(%host, port, "connected to OBS");
+                    tracing::info!(host = %cfg.host, port = cfg.port, "connected to OBS");
                     backoff = Duration::from_secs(1);
-                    let end = session(&rt, &client).await;
+                    let end = session(&rt, &client, &cfg, &mut settings, &mut links).await;
                     rt.obs.set_client(None);
                     publish(&rt, rt.obs.update(|s| (s.status, s.scene) = (ObsStatus::Disconnected, None)));
-                    if matches!(end, SessionEnd::Shutdown) {
-                        return;
+                    match end {
+                        SessionEnd::Shutdown => return,
+                        SessionEnd::Reconfigured => continue,
+                        SessionEnd::Disconnected => tracing::warn!("lost the connection to OBS"),
                     }
-                    tracing::warn!("lost the connection to OBS");
                 }
                 Ok(Err(e)) => {
                     publish(&rt, rt.obs.update(|s| s.status = ObsStatus::Disconnected));
@@ -181,6 +207,8 @@ pub fn spawn(rt: &Runtime, password: Option<String>) {
             tokio::select! {
                 _ = rt.shutdown.cancelled() => return,
                 _ = tokio::time::sleep(backoff) => {}
+                _ = settings.changed() => backoff = Duration::from_secs(1),
+                _ = links.changed() => backoff = Duration::from_secs(1),
             }
             backoff = (backoff * 2).min(MAX_BACKOFF);
         }
@@ -190,7 +218,7 @@ pub fn spawn(rt: &Runtime, password: Option<String>) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::{Config, ObsConfig};
+    use crate::config::Config;
     use crate::storage::Storage;
     use axum::Router;
     use axum::extract::State;
@@ -328,7 +356,7 @@ mod tests {
     async fn connected(mock: &Mock, config: Config) -> Runtime {
         let config = Config { obs: ObsConfig { enabled: true, port: mock.port, ..Default::default() }, ..config };
         let rt = Runtime::new(config, Storage::open_memory().await.unwrap());
-        spawn(&rt, None);
+        spawn(&rt);
         wait_for(&rt, ObsStatus::Connected).await;
         return rt;
     }
@@ -361,7 +389,7 @@ mod tests {
         let config = Config { obs: ObsConfig { enabled: true, port: m.port, ..Default::default() }, ..Config::default() };
         let rt = Runtime::new(config, Storage::open_memory().await.unwrap());
         let mut sub = rt.bus.subscribe();
-        spawn(&rt, None);
+        spawn(&rt);
         wait_for(&rt, ObsStatus::Connected).await;
         assert_eq!(rt.obs.state(), ObsState { status: ObsStatus::Connected, scene: Some("Main".into()) });
 

@@ -81,6 +81,8 @@ impl Storage {
             info: Default::default(),
             commands: Vec::new(),
             settings: Vec::new(),
+            auth: Default::default(),
+            secrets: Default::default(),
         });
     }
 
@@ -348,6 +350,14 @@ impl Storage {
         return self
             .put_state(KEY_WORD_FILTER, Some(serde_json::to_string(words)?))
             .await;
+    }
+
+    pub async fn account_channel(&self, key: &str) -> Result<Option<String>> {
+        return self.get_state(key).await;
+    }
+
+    pub async fn set_account_channel(&self, key: &str, channel: Option<&str>) -> Result<()> {
+        return self.put_state(key, channel.map(str::to_string)).await;
     }
 
     pub async fn mascot_enabled(&self) -> Result<Option<bool>> {

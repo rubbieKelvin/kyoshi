@@ -1,5 +1,6 @@
 use crate::bus::EventBus;
 use crate::config::Config;
+use crate::auth::{MemoryStore, SecretStore};
 use crate::bot::BotHandle;
 use crate::command_store::CommandStore;
 use crate::mascot::MascotService;
@@ -7,9 +8,12 @@ use crate::obs::ObsBridge;
 use crate::pomodoro::PomodoroService;
 use crate::quota::Quota;
 use crate::settings::SettingsStore;
+use crate::signin::{AuthService, secrets_state};
 use crate::storage::{Result, Storage};
-use kyoshi_core::{Event, MascotState, StateSnapshot, YoutubeState, YoutubeStatus};
+use kyoshi_core::{Event, MascotState, SecretsState, StateSnapshot, YoutubeState, YoutubeStatus};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -80,6 +84,19 @@ pub struct Runtime {
     pub youtube: YoutubeHandle,
     pub commands: CommandStore,
     pub settings: SettingsStore,
+    /// Where passwords and tokens live: the Keychain in the daemon, memory in tests.
+    pub secrets: Arc<dyn SecretStore>,
+    secrets_state: Arc<Mutex<SecretsState>>,
+    pub auth: AuthService,
+    /// Bumped when sign-ins or secrets change, so the OBS, YouTube and bot loops can pick them up.
+    pub links: Arc<watch::Sender<u64>>,
+    /// Bumped to make the YouTube loop look for the live broadcast now.
+    pub connect_requests: Arc<watch::Sender<u64>>,
+    /// Set by Disconnect, so the YouTube loop doesn't reconnect by itself until asked to.
+    pub youtube_paused: Arc<AtomicBool>,
+    /// Stops the chat session currently being read, if any.
+    pub youtube_session: Arc<Mutex<Option<tokio_util::sync::CancellationToken>>>,
+    restart: Arc<AtomicBool>,
     pub shutdown: CancellationToken,
     pub tasks: TaskTracker,
 }
@@ -91,6 +108,56 @@ impl Runtime {
         return self.settings.config();
     }
 
+    pub fn secrets_state(&self) -> SecretsState {
+        return *self.secrets_state.lock().unwrap_or_else(|e| e.into_inner());
+    }
+
+    /// Rereads which secrets are set, tells clients if that changed, and wakes whatever uses them.
+    pub fn refresh_secrets(&self) {
+        let now = secrets_state(&*self.secrets);
+        let changed = {
+            let mut s = self.secrets_state.lock().unwrap_or_else(|e| e.into_inner());
+            let changed = *s != now;
+            *s = now;
+            changed
+        };
+        if changed {
+            self.bus.publish(Event::SecretsChanged { secrets: now });
+        }
+        self.poke_links();
+    }
+
+    pub fn poke_links(&self) {
+        self.links.send_modify(|n| *n += 1);
+    }
+
+    /// Looks for the live broadcast now, and lets the YouTube loop reconnect by itself again.
+    pub fn request_connect(&self) {
+        self.youtube_paused.store(false, Ordering::Relaxed);
+        self.connect_requests.send_modify(|n| *n += 1);
+    }
+
+    pub fn disconnect_youtube(&self) {
+        self.youtube_paused.store(true, Ordering::Relaxed);
+        if let Some(session) = self.youtube_session.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            session.cancel();
+        }
+    }
+
+    /// Shuts the daemon down cleanly and starts it again. The pause lets the reply reach the client first.
+    pub fn request_restart(&self) {
+        self.restart.store(true, Ordering::Relaxed);
+        let shutdown = self.shutdown.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            shutdown.cancel();
+        });
+    }
+
+    pub fn restart_requested(&self) -> bool {
+        return self.restart.load(Ordering::Relaxed);
+    }
+
     pub fn new(config: Config, storage: Storage) -> Self {
         let bus = EventBus::new();
         return Self {
@@ -99,6 +166,14 @@ impl Runtime {
             bot: BotHandle::default(),
             commands: CommandStore::new(&config),
             settings: SettingsStore::new(&config),
+            secrets: Arc::new(MemoryStore::default()),
+            secrets_state: Arc::default(),
+            auth: AuthService::new(bus.clone()),
+            links: Arc::new(watch::channel(0).0),
+            connect_requests: Arc::new(watch::channel(0).0),
+            youtube_paused: Arc::default(),
+            youtube_session: Arc::default(),
+            restart: Arc::default(),
             live_chat: LiveChat::default(),
             youtube: YoutubeHandle::new(config.youtube.client_id.is_some(), bus.clone()),
             pomodoro: PomodoroService::new(&config.pomodoro),
@@ -125,6 +200,8 @@ impl Runtime {
         snapshot.commands = self.commands.infos();
         snapshot.info = self.settings.info();
         snapshot.settings = self.settings.infos();
+        snapshot.auth = self.auth.state();
+        snapshot.secrets = self.secrets_state();
         snapshot.quota = self.quota.state(crate::notices::now_ms()).await?;
         return Ok(snapshot);
     }

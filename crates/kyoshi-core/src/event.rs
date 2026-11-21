@@ -1,4 +1,5 @@
 use crate::chat::ChatMessage;
+use crate::accounts::{AuthState, SecretsState};
 use crate::commands::CommandInfo;
 use crate::mascot::MascotAction;
 use crate::notice::{Notice, NoticeId};
@@ -42,6 +43,8 @@ pub enum Event {
     YoutubeChanged { state: YoutubeState },
     /// The effective chat commands changed (edited in the app or in the config file).
     CommandsChanged { commands: Vec<CommandInfo> },
+    AuthChanged { auth: AuthState },
+    SecretsChanged { secrets: SecretsState },
     /// A setting changed (in the app or in the config file). `info` carries what clients derive from them.
     SettingsChanged { settings: Vec<SettingInfo>, info: DaemonInfo },
 }

@@ -17,11 +17,13 @@ mod quota;
 mod router;
 mod runtime;
 mod settings;
+mod signin;
 mod storage;
+mod supervisor;
 mod todo;
 mod toml_util;
 
-use auth::TokenSource;
+use auth::{SecretStore, TokenSource};
 use config::Config;
 use runtime::Runtime;
 use std::time::Duration;
@@ -54,7 +56,7 @@ fn client_credentials(config: &Config) -> (String, String) {
     };
     let secret = match std::env::var("KYOSHI_CLIENT_SECRET") {
         Ok(s) => s,
-        Err(_) => match auth::client_secret() {
+        Err(_) => match auth::Keychain.get(auth::SECRET_CLIENT) {
             Ok(Some(s)) => s,
             _ => {
                 eprintln!("set KYOSHI_CLIENT_SECRET (it is stored in the Keychain after sign-in)");
@@ -72,7 +74,7 @@ async fn run_auth(config: &Config) {
             eprintln!("set KYOSHI_OBS_PASSWORD to the password from OBS > Tools > WebSocket Server Settings");
             std::process::exit(1);
         };
-        match auth::store_obs_password(&password) {
+        match auth::Keychain.set(auth::SECRET_OBS, &password) {
             Ok(()) => println!("OBS password stored in the macOS Keychain. Set [obs] enabled = true in the config."),
             Err(e) => {
                 eprintln!("could not store the password: {e}");
@@ -90,14 +92,14 @@ async fn run_auth(config: &Config) {
         }
     };
     let (client_id, secret) = client_credentials(config);
-    if let Err(e) = auth::login(&client_id, &secret, account).await {
+    if let Err(e) = auth::login(&auth::Keychain, &client_id, &secret, account).await {
         eprintln!("sign-in failed: {e}");
         std::process::exit(1);
     }
     println!("Signed in. Tokens are in the macOS Keychain.");
     if account == auth::Account::Bot {
         let described = async {
-            let token = auth::KeychainTokenSource::load(&client_id, account)?.access_token().await?;
+            let token = auth::KeychainTokenSource::load(&auth::Keychain, &client_id, account)?.access_token().await?;
             return auth::own_channel(&token).await;
         };
         let described: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(String, String), auth::AuthError>>>> =
@@ -120,8 +122,8 @@ async fn run_bot_setup(config: &Config) {
     }
     let (client_id, _) = client_credentials(config);
     let result = async {
-        let bot = auth::KeychainTokenSource::load(&client_id, auth::Account::Bot)?;
-        let streamer = auth::KeychainTokenSource::load(&client_id, auth::Account::Streamer)?;
+        let bot = auth::KeychainTokenSource::load(&auth::Keychain, &client_id, auth::Account::Bot)?;
+        let streamer = auth::KeychainTokenSource::load(&auth::Keychain, &client_id, auth::Account::Streamer)?;
         let (bot_channel, title) = auth::own_channel(&bot.access_token().await?).await?;
         let streamer_token = streamer.access_token().await?;
         let chat_id = ingest::youtube::active_chat_id(&streamer_token).await.map_err(|e| auth::AuthError::OAuth(e.to_string()))?;
@@ -139,28 +141,6 @@ async fn run_bot_setup(config: &Config) {
             eprintln!("could not add the bot as a moderator: {e}");
             std::process::exit(1);
         }
-    }
-}
-
-fn start_youtube(rt: &Runtime) {
-    let Some(client_id) = rt.config.youtube.client_id.as_deref() else {
-        tracing::info!("youtube not configured; chat ingest off");
-        return;
-    };
-    match auth::KeychainTokenSource::load(client_id, auth::Account::Streamer) {
-        Ok(tokens) => {
-            let live_chat_id = rt.config.youtube.live_chat_id.clone().filter(|s| !s.is_empty());
-            let source = ingest::youtube::YouTubeIngest::new(tokens, live_chat_id, rt.quota.clone(), rt.live_chat.clone(), rt.youtube.clone());
-            ingest::spawn(rt, source);
-        }
-        Err(e) => tracing::error!("youtube chat ingest off: {e}"),
-    }
-    match auth::KeychainTokenSource::load(client_id, auth::Account::Bot) {
-        Ok(tokens) => {
-            bot::spawn(rt, tokens);
-            rt.youtube.update(|y| y.bot_ready = true);
-        }
-        Err(e) => tracing::info!("bot replies are logged only: {e}"),
     }
 }
 
@@ -199,7 +179,14 @@ async fn main() {
     };
     tracing::info!(dir = %config.data_dir.display(), "storage ready");
 
-    let rt = Runtime::new(config, storage);
+    let mut rt = Runtime::new(config, storage);
+    // Development only: keep secrets in memory instead of the Keychain, so tests never touch real ones.
+    if std::env::var("KYOSHI_SECRETS").as_deref() == Ok("memory") {
+        tracing::warn!("KYOSHI_SECRETS=memory: secrets are kept in memory and lost on exit");
+        rt.secrets = std::sync::Arc::new(auth::MemoryStore::default());
+    } else {
+        rt.secrets = std::sync::Arc::new(auth::Keychain);
+    }
     match api::bind(&rt.config.socket_path).await {
         Ok(listener) => api::spawn(&rt, listener, rt.config.socket_path.clone()),
         Err(e) => {
@@ -225,18 +212,17 @@ async fn main() {
         tracing::warn!("loading mascot setting: {e}");
     }
     mascot::spawn(&rt);
-    if rt.config.obs.enabled {
-        let password = auth::obs_password().unwrap_or_else(|e| {
-            tracing::warn!("reading the OBS password: {e}");
-            None
-        });
-        obs::spawn(&rt, password);
-    }
+    rt.refresh_secrets();
+    rt.auth.load(&*rt.secrets, &rt.storage).await;
+    obs::spawn(&rt);
     notices::spawn_expiry(&rt);
     pomodoro::spawn(&rt);
-    start_youtube(&rt);
+    supervisor::spawn(&rt);
 
-    termination_signal().await;
+    tokio::select! {
+        _ = termination_signal() => {}
+        _ = rt.shutdown.cancelled() => {}
+    }
     tracing::info!("shutting down");
     rt.shutdown.cancel();
     rt.tasks.close();
@@ -252,5 +238,24 @@ async fn main() {
     }
 
     rt.storage.close().await;
+    if rt.restart_requested() {
+        restart();
+    }
     tracing::info!("bye");
+}
+
+/// Replaces this process with a fresh copy of itself, with the same arguments.
+fn restart() {
+    use std::os::unix::process::CommandExt;
+    tracing::info!("restarting");
+    let exe = match std::env::current_exe() {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::error!("cannot restart: {e}");
+            std::process::exit(1);
+        }
+    };
+    let error = std::process::Command::new(exe).args(std::env::args().skip(1)).exec();
+    tracing::error!("restarting failed: {error}");
+    std::process::exit(1);
 }

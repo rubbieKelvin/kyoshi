@@ -1,5 +1,6 @@
 //! Events, commands and state shared by kyoshid and the Kyoshi app.
 
+pub mod accounts;
 pub mod chat;
 pub mod client;
 pub mod command;
@@ -18,6 +19,7 @@ pub mod todo;
 pub mod youtube;
 
 pub use chat::{Author, Badges, ChatEntry, ChatMessage, MessageKind, Platform, Role};
+pub use accounts::{AuthAccount, AuthEntry, AuthState, Secret, SecretKind, SecretsState, SignInStatus};
 pub use client::{Client, ClientError, Sender};
 pub use commands::{CommandAction, CommandInfo, CommandPatch, CustomCommandSpec};
 pub use command::{Command, ModerationAction};

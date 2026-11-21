@@ -1,6 +1,7 @@
 use crate::runtime::Runtime;
 use crate::storage::StorageError;
 use crate::command_store::Edit;
+use crate::signin;
 use crate::{notices, todo};
 use kyoshi_core::{Author, Badges, ChatMessage, Command, CommandError, Event, MessageKind, ModerationAction, Platform, Role};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,6 +49,22 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         Command::DeleteCustomCommand { name } => return publish_commands(rt, rt.commands.edit(Edit::Delete(name))),
         Command::SetSetting { key, value } => return rt.settings.set(&key, value),
         Command::ResetSetting { key } => return rt.settings.reset(&key),
+        Command::SetSecret { kind, value } => return signin::set_secret(rt, kind, value),
+        Command::ClearSecret { kind } => return signin::clear_secret(rt, kind),
+        Command::SignIn { account } => return signin::sign_in(rt, account),
+        Command::SignOut { account } => return signin::sign_out(rt, account).await,
+        Command::ConnectYoutube => {
+            rt.request_connect();
+            return Ok(());
+        }
+        Command::DisconnectYoutube => {
+            rt.disconnect_youtube();
+            return Ok(());
+        }
+        Command::RestartDaemon => {
+            rt.request_restart();
+            return Ok(());
+        }
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
         Command::CompleteActiveTask => return publish(rt, todo::complete_active(&rt.storage).await?),

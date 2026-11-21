@@ -1,3 +1,4 @@
+use crate::accounts::{AuthAccount, Secret, SecretKind};
 use crate::chat::{MessageKind, Role};
 use crate::commands::{CommandPatch, CustomCommandSpec};
 use crate::mascot::MascotAction;
@@ -59,6 +60,18 @@ pub enum Command {
     SetSetting { key: String, value: SettingValue },
     /// Removes a key from the config file so its default applies again.
     ResetSetting { key: String },
+    /// Stores a secret in the macOS Keychain. It is never sent back; only whether it is set is.
+    SetSecret { kind: SecretKind, value: Secret },
+    ClearSecret { kind: SecretKind },
+    /// Opens the browser for the Google sign-in. Progress comes back as `AuthChanged` events.
+    SignIn { account: AuthAccount },
+    /// Forgets the account's sign-in.
+    SignOut { account: AuthAccount },
+    /// Looks for the live broadcast now and starts reading its chat.
+    ConnectYoutube,
+    DisconnectYoutube,
+    /// Restarts kyoshid, for the settings that need it.
+    RestartDaemon,
     GetSnapshot,
 }
 

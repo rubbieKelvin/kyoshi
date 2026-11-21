@@ -11,8 +11,8 @@ use tokio::net::TcpListener;
 const SERVICE: &str = "kyoshi";
 const ACCOUNT_REFRESH: &str = "youtube-refresh-token";
 const ACCOUNT_BOT_REFRESH: &str = "youtube-bot-refresh-token";
-const ACCOUNT_SECRET: &str = "google-client-secret";
-const ACCOUNT_OBS: &str = "obs-websocket-password";
+pub const SECRET_CLIENT: &str = "google-client-secret";
+pub const SECRET_OBS: &str = "obs-websocket-password";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const YOUTUBE_SCOPE: &str = "https://www.googleapis.com/auth/youtube";
@@ -31,16 +31,57 @@ pub enum AuthError {
     Io(#[from] std::io::Error),
 }
 
-fn entry(account: &str) -> Result<keyring::Entry, AuthError> {
-    return Ok(keyring::Entry::new(SERVICE, account)?);
+/// Where secrets live. The macOS Keychain in the daemon; memory in tests, so they never touch it.
+pub trait SecretStore: Send + Sync + 'static {
+    fn get(&self, name: &str) -> Result<Option<String>, AuthError>;
+    fn set(&self, name: &str, value: &str) -> Result<(), AuthError>;
+    fn delete(&self, name: &str) -> Result<(), AuthError>;
 }
 
-fn read_secret(account: &str) -> Result<Option<String>, AuthError> {
-    return match entry(account)?.get_password() {
-        Ok(v) => Ok(Some(v)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(e.into()),
-    };
+pub struct Keychain;
+
+fn entry(name: &str) -> Result<keyring::Entry, AuthError> {
+    return Ok(keyring::Entry::new(SERVICE, name)?);
+}
+
+impl SecretStore for Keychain {
+    fn get(&self, name: &str) -> Result<Option<String>, AuthError> {
+        return match entry(name)?.get_password() {
+            Ok(v) => Ok(Some(v)),
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(e) => Err(e.into()),
+        };
+    }
+
+    fn set(&self, name: &str, value: &str) -> Result<(), AuthError> {
+        return Ok(entry(name)?.set_password(value)?);
+    }
+
+    fn delete(&self, name: &str) -> Result<(), AuthError> {
+        return match entry(name)?.delete_credential() {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(e) => Err(e.into()),
+        };
+    }
+}
+
+#[derive(Default)]
+pub struct MemoryStore(std::sync::Mutex<HashMap<String, String>>);
+
+impl SecretStore for MemoryStore {
+    fn get(&self, name: &str) -> Result<Option<String>, AuthError> {
+        return Ok(self.0.lock().unwrap_or_else(|e| e.into_inner()).get(name).cloned());
+    }
+
+    fn set(&self, name: &str, value: &str) -> Result<(), AuthError> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(name.into(), value.into());
+        return Ok(());
+    }
+
+    fn delete(&self, name: &str) -> Result<(), AuthError> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(name);
+        return Ok(());
+    }
 }
 
 /// The streamer posts nothing but reads chat; the bot is a separate Google account that replies.
@@ -51,7 +92,7 @@ pub enum Account {
 }
 
 impl Account {
-    fn refresh_key(self) -> &'static str {
+    pub fn refresh_key(self) -> &'static str {
         return match self {
             Account::Streamer => ACCOUNT_REFRESH,
             Account::Bot => ACCOUNT_BOT_REFRESH,
@@ -59,20 +100,13 @@ impl Account {
     }
 }
 
-pub fn store_client_secret(secret: &str) -> Result<(), AuthError> {
-    return Ok(entry(ACCOUNT_SECRET)?.set_password(secret)?);
-}
-
-pub fn store_obs_password(password: &str) -> Result<(), AuthError> {
-    return Ok(entry(ACCOUNT_OBS)?.set_password(password)?);
-}
-
-pub fn obs_password() -> Result<Option<String>, AuthError> {
-    return read_secret(ACCOUNT_OBS);
-}
-
-pub fn client_secret() -> Result<Option<String>, AuthError> {
-    return read_secret(ACCOUNT_SECRET);
+impl From<kyoshi_core::AuthAccount> for Account {
+    fn from(a: kyoshi_core::AuthAccount) -> Self {
+        return match a {
+            kyoshi_core::AuthAccount::Streamer => Account::Streamer,
+            kyoshi_core::AuthAccount::Bot => Account::Bot,
+        };
+    }
 }
 
 /// Source of short-lived access tokens for API calls.
@@ -94,9 +128,9 @@ pub struct KeychainTokenSource {
 }
 
 impl KeychainTokenSource {
-    pub fn load(client_id: &str, account: Account) -> Result<Self, AuthError> {
-        let client_secret = read_secret(ACCOUNT_SECRET)?.ok_or(AuthError::NotSignedIn)?;
-        let refresh_token = read_secret(account.refresh_key())?.ok_or(AuthError::NotSignedIn)?;
+    pub fn load(store: &dyn SecretStore, client_id: &str, account: Account) -> Result<Self, AuthError> {
+        let client_secret = store.get(SECRET_CLIENT)?.ok_or(AuthError::NotSignedIn)?;
+        let refresh_token = store.get(account.refresh_key())?.ok_or(AuthError::NotSignedIn)?;
         return Ok(Self { client_id: client_id.into(), client_secret, refresh_token, http: reqwest::Client::new() });
     }
 }
@@ -122,7 +156,7 @@ impl TokenSource for KeychainTokenSource {
 }
 
 /// Browser sign-in via a loopback redirect; stores the refresh token in the Keychain.
-pub async fn login(client_id: &str, client_secret: &str, account: Account) -> Result<(), AuthError> {
+pub async fn login(store: &dyn SecretStore, client_id: &str, client_secret: &str, account: Account) -> Result<(), AuthError> {
     let oauth = |e: &dyn std::fmt::Display| AuthError::OAuth(e.to_string());
     let http = reqwest::ClientBuilder::new().redirect(reqwest::redirect::Policy::none()).build()?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -142,8 +176,11 @@ pub async fn login(client_id: &str, client_secret: &str, account: Account) -> Re
         .add_extra_param("prompt", "consent")
         .set_pkce_challenge(challenge)
         .url();
-    println!("Opening your browser to sign in. If nothing opens, visit:\n{url}");
-    let _ = std::process::Command::new("open").arg(url.as_str()).status();
+    tracing::info!("opening the browser to sign in; if nothing opens, visit {url}");
+    // Development only: log the URL instead of opening it, so tests don't launch a browser.
+    if std::env::var_os("KYOSHI_NO_BROWSER").is_none() {
+        let _ = std::process::Command::new("open").arg(url.as_str()).status();
+    }
 
     let (mut sock, _) = listener.accept().await?;
     let mut buf = vec![0u8; 4096];
@@ -168,8 +205,8 @@ pub async fn login(client_id: &str, client_secret: &str, account: Account) -> Re
         .map_err(|e| oauth(&e))?;
     let refresh = tok.refresh_token().ok_or_else(|| AuthError::OAuth("no refresh token returned".into()))?;
 
-    store_client_secret(client_secret)?;
-    entry(account.refresh_key())?.set_password(refresh.secret())?;
+    store.set(SECRET_CLIENT, client_secret)?;
+    store.set(account.refresh_key(), refresh.secret())?;
     return Ok(());
 }
 

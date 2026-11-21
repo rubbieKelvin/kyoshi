@@ -1,3 +1,4 @@
+use crate::accounts::{AuthState, SecretsState};
 use crate::chat::ChatEntry;
 use crate::commands::CommandInfo;
 use crate::event::Event;
@@ -55,6 +56,8 @@ pub struct StateSnapshot {
     pub info: DaemonInfo,
     pub commands: Vec<CommandInfo>,
     pub settings: Vec<SettingInfo>,
+    pub auth: AuthState,
+    pub secrets: SecretsState,
 }
 
 /// How many chat entries a mirrored snapshot keeps.
@@ -127,6 +130,8 @@ impl StateSnapshot {
             Event::ObsChanged { state } => self.obs = state.clone(),
             Event::YoutubeChanged { state } => self.youtube = state.clone(),
             Event::CommandsChanged { commands } => self.commands = commands.clone(),
+            Event::AuthChanged { auth } => self.auth = auth.clone(),
+            Event::SecretsChanged { secrets } => self.secrets = *secrets,
             Event::SettingsChanged { settings, info } => {
                 self.settings = settings.clone();
                 self.info = info.clone();

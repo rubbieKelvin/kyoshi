@@ -179,6 +179,8 @@ pub struct CommandOverride {
 pub struct YouTubeConfig {
     pub client_id: Option<String>,
     pub live_chat_id: Option<String>,
+    /// Look for a live broadcast this often while none is being read; 0 means only on request.
+    pub auto_connect_secs: u64,
 }
 
 impl Default for Config {

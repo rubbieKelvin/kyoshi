@@ -24,24 +24,31 @@ pub trait ChatIngest: Send + 'static {
     ) -> impl Future<Output = Result<(), IngestError>> + Send;
 }
 
-/// Runs a source and feeds its messages into storage and the event bus.
+/// Runs a source until it ends or `stop` fires, feeding its messages into storage and the event bus.
 /// Messages already stored (reconnect replays, restarts) are dropped.
-pub fn spawn<I: ChatIngest>(rt: &Runtime, mut source: I) {
+pub async fn run<I: ChatIngest>(rt: &Runtime, mut source: I, stop: CancellationToken) {
     let (tx, mut rx) = mpsc::channel::<ChatMessage>(256);
-    let shutdown = rt.shutdown.clone();
-    rt.tasks.spawn(async move {
-        match source.run(tx, shutdown).await {
-            Ok(()) => tracing::info!("chat ingest finished"),
-            Err(e) => tracing::error!("chat ingest stopped: {e}"),
-        }
-    });
+    let consumer = {
+        let rt = rt.clone();
+        tokio::spawn(async move {
+            while let Some(message) = rx.recv().await {
+                accept(&rt, message).await;
+            }
+        })
+    };
+    match source.run(tx, stop).await {
+        Ok(()) => tracing::info!("chat ingest finished"),
+        Err(e) => tracing::error!("chat ingest stopped: {e}"),
+    }
+    // The source dropped its sender, so the consumer drains what is left and ends.
+    let _ = consumer.await;
+}
 
+/// Runs a source in the background for as long as the daemon runs.
+#[cfg(test)]
+pub fn spawn<I: ChatIngest>(rt: &Runtime, source: I) {
     let rt = rt.clone();
-    rt.clone().tasks.spawn(async move {
-        while let Some(message) = rx.recv().await {
-            accept(&rt, message).await;
-        }
-    });
+    rt.clone().tasks.spawn(async move { run(&rt, source, rt.shutdown.clone()).await });
 }
 
 /// Stores a message and publishes it unless it was already stored.

@@ -6,6 +6,7 @@ use reqwest::StatusCode;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
+use tokio_util::sync::CancellationToken;
 
 const DEFAULT_BASE: &str = "https://www.googleapis.com/youtube/v3";
 /// YouTube rejects longer chat messages.
@@ -15,6 +16,7 @@ pub const MAX_MESSAGE_CHARS: usize = 200;
 #[derive(Clone, Default)]
 pub struct BotHandle {
     tx: Arc<Mutex<Option<mpsc::Sender<BotJob>>>>,
+    stop: Arc<Mutex<Option<CancellationToken>>>,
 }
 
 /// What the bot account does on YouTube.
@@ -59,8 +61,22 @@ impl BotHandle {
         return tx.try_send(BotJob::Delete(message_id.to_string())).map_err(|_| "the bot queue is full");
     }
 
-    fn attach(&self, tx: mpsc::Sender<BotJob>) {
+    fn attach(&self, tx: mpsc::Sender<BotJob>, stop: CancellationToken) {
         *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        *self.stop.lock().unwrap_or_else(|e| e.into_inner()) = Some(stop);
+    }
+
+    #[cfg(test)]
+    pub fn is_attached(&self) -> bool {
+        return self.tx.lock().unwrap_or_else(|e| e.into_inner()).is_some();
+    }
+
+    /// Stops the sender, for when the bot account signs out. Replies go back to being only logged.
+    pub fn detach(&self) {
+        *self.tx.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if let Some(stop) = self.stop.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            stop.cancel();
+        }
     }
 }
 
@@ -173,12 +189,13 @@ async fn run_sender<T: TokenSource>(
     base: String,
     mut rx: mpsc::Receiver<BotJob>,
     fixed_interval: Option<Duration>,
+    stop: CancellationToken,
 ) {
     let http = reqwest::Client::new();
     let mut last: Option<Instant> = None;
     loop {
         let job = tokio::select! {
-            _ = rt.shutdown.cancelled() => return,
+            _ = stop.cancelled() => return,
             j = rx.recv() => match j {
                 Some(j) => j,
                 None => return,
@@ -189,7 +206,7 @@ async fn run_sender<T: TokenSource>(
             let interval = fixed_interval.unwrap_or_else(|| Duration::from_secs_f64(rt.cfg().bot.min_interval_secs.max(0.0)));
             let wait = interval.saturating_sub(l.elapsed());
             tokio::select! {
-                _ = rt.shutdown.cancelled() => return,
+                _ = stop.cancelled() => return,
                 _ = tokio::time::sleep(wait) => {}
             }
         }
@@ -201,11 +218,16 @@ async fn run_sender<T: TokenSource>(
 
 /// Starts the sender with the bot account's tokens and attaches it to `rt.bot`.
 pub fn spawn<T: TokenSource>(rt: &Runtime, tokens: T) {
+    spawn_with_base(rt, tokens, DEFAULT_BASE.to_string());
+}
+
+fn spawn_with_base<T: TokenSource>(rt: &Runtime, tokens: T, base: String) {
     let cap = rt.config.bot.queue_cap.max(1);
     let (tx, rx) = mpsc::channel(cap);
-    rt.bot.attach(tx);
+    let stop = rt.shutdown.child_token();
+    rt.bot.attach(tx, stop.clone());
     tracing::info!("bot sender ready");
-    rt.tasks.spawn(run_sender(rt.clone(), tokens, DEFAULT_BASE.to_string(), rx, None));
+    rt.tasks.spawn(run_sender(rt.clone(), tokens, base, rx, None, stop));
 }
 
 #[cfg(test)]
@@ -271,7 +293,7 @@ mod tests {
 
     fn start(rt: &Runtime, base: &str, interval: Duration) -> mpsc::Sender<BotJob> {
         let (tx, rx) = mpsc::channel(10);
-        rt.tasks.spawn(run_sender(rt.clone(), Fixed, base.to_string(), rx, Some(interval)));
+        rt.tasks.spawn(run_sender(rt.clone(), Fixed, base.to_string(), rx, Some(interval), rt.shutdown.clone()));
         return tx;
     }
 
@@ -381,6 +403,20 @@ mod tests {
             events.push(e);
         }
         assert!(events.contains(&Event::MessageHidden { id: "msg-1".into(), hidden: true }));
+    }
+
+    #[tokio::test]
+    async fn detaching_stops_the_sender_and_goes_back_to_logging_only() {
+        let rt = runtime(10_000, 1_000, Some("chat-1")).await;
+        let (base, seen) = mock(200, json!({})).await;
+        let _ = base;
+        let tokens = Fixed;
+        spawn_with_base(&rt, tokens, "http://127.0.0.1:1".into());
+        assert!(rt.bot.is_attached());
+        rt.bot.detach();
+        assert!(!rt.bot.is_attached());
+        assert!(!rt.bot.send("hello"), "no bot, so the reply is only logged");
+        assert!(seen.lock().unwrap().is_empty());
     }
 
     #[test]

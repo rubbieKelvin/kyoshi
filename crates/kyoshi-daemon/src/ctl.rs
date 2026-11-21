@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use kyoshi_core::{
-    SettingKind, SettingValue, CommandAction, CommandPatch, CustomCommandSpec, Client, ClientError, Command, MascotAction, MessageKind, ObsAction, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
+    AuthAccount, Secret, SecretKind, SettingKind, SettingValue, CommandAction, CommandPatch, CustomCommandSpec, Client, ClientError, Command, MascotAction, MessageKind, ObsAction, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
     ServerMessage, StateSnapshot, TaskId,
 };
 
@@ -21,6 +21,13 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   settings                        every setting, its value and whether it needs a restart
   set <key> <value...>            change a setting (keys as shown by `settings`)
   reset <key>                     back to the default
+  secret set <google|obs>         store a secret; reads the value from stdin so it stays out of shell history
+  secret clear <google|obs>
+  signin <streamer|bot>           opens the browser to sign in to Google
+  signout <streamer|bot>
+  auth                            who is signed in
+  connect | disconnect            start or stop reading YouTube chat
+  restart                         restart kyoshid
   cmd list
   cmd set <name> [on|off] [perm=<role>] [user=<secs>] [global=<secs>] [aliases=a,b]
   cmd add <name> <role> <reply text...>   a custom command that replies in chat
@@ -176,6 +183,39 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
             client.call(Command::SetSetting { key: (*key).into(), value })?;
         }
         ["reset", key] => client.call(Command::ResetSetting { key: (*key).into() })?,
+        ["secret", verb @ ("set" | "clear"), which] => {
+            let kind = match *which {
+                "google" => SecretKind::GoogleClientSecret,
+                "obs" => SecretKind::ObsPassword,
+                _ => fail(USAGE),
+            };
+            if *verb == "clear" {
+                client.call(Command::ClearSecret { kind })?;
+            } else {
+                let mut value = String::new();
+                std::io::stdin().read_line(&mut value).unwrap_or_else(|_| fail("could not read stdin"));
+                client.call(Command::SetSecret { kind, value: Secret::new(value.trim()) })?;
+            }
+        }
+        [verb @ ("signin" | "signout"), who] => {
+            let account = match *who {
+                "streamer" => AuthAccount::Streamer,
+                "bot" => AuthAccount::Bot,
+                _ => fail(USAGE),
+            };
+            client.call(if *verb == "signin" { Command::SignIn { account } } else { Command::SignOut { account } })?;
+        }
+        ["auth"] => {
+            let s = snapshot(&mut client)?;
+            println!("streamer: {:?} {}", s.auth.streamer.status, s.auth.streamer.channel.unwrap_or_default());
+            println!("bot:      {:?} {}", s.auth.bot.status, s.auth.bot.channel.unwrap_or_default());
+            println!("google client secret stored: {}", s.secrets.google_client_secret);
+            println!("obs password stored:         {}", s.secrets.obs_password);
+            println!("youtube: {:?} {}", s.youtube.status, s.youtube.detail.unwrap_or_default());
+        }
+        ["connect"] => client.call(Command::ConnectYoutube)?,
+        ["disconnect"] => client.call(Command::DisconnectYoutube)?,
+        ["restart"] => client.call(Command::RestartDaemon)?,
         ["cmd", "list"] => {
             for c in snapshot(&mut client)?.commands {
                 let mark = if c.enabled { "x" } else { " " };
