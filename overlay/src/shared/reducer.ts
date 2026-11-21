@@ -3,7 +3,14 @@ import type { KyoshiEvent, StateSnapshot } from "./types";
 export const MAX_CHAT = 200;
 
 export function emptySnapshot(): StateSnapshot {
-  return { chat: [], pinned: null, word_filter: [], todo: { tasks: [], active: null }, notices: [] };
+  return {
+    chat: [],
+    pinned: null,
+    word_filter: [],
+    todo: { tasks: [], active: null },
+    notices: [],
+    pomodoro: { phase: "focus", status: "idle", round: 1, rounds_before_long: 4, duration_secs: 1500, remaining_secs: 1500, ends_at_ms: null },
+  };
 }
 
 // Events can repeat what a snapshot already contains (see gateway.rs), so every case is idempotent.
@@ -60,9 +67,14 @@ export function applyEvent(s: StateSnapshot, e: KyoshiEvent): void {
     case "notice_removed":
       s.notices = s.notices.filter((n) => n.id !== e.id);
       return;
+    case "pomodoro_changed":
+      s.pomodoro = e.state;
+      return;
     // Transient effects: pages that animate them listen separately.
     case "task_highlighted":
     case "todo_expanded":
+    case "pomodoro_phase_changed":
+    case "pomodoro_highlighted":
       return;
   }
 }

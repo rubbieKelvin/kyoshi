@@ -19,6 +19,7 @@ pub struct Config {
     pub youtube: YouTubeConfig,
     pub commands: HashMap<String, CommandOverride>,
     pub notices: NoticesConfig,
+    pub pomodoro: PomodoroConfig,
     pub data_dir: PathBuf,
     pub socket_path: PathBuf,
 }
@@ -50,6 +51,31 @@ impl Default for NoticesConfig {
     }
 }
 
+/// Lengths are in minutes and may be fractional. Announcing in chat costs quota, so it is off by default.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct PomodoroConfig {
+    pub focus_minutes: f64,
+    pub short_break_minutes: f64,
+    pub long_break_minutes: f64,
+    pub rounds_before_long: u32,
+    pub auto_start_next: bool,
+    pub announce_in_chat: bool,
+}
+
+impl Default for PomodoroConfig {
+    fn default() -> Self {
+        return Self {
+            focus_minutes: 25.0,
+            short_break_minutes: 5.0,
+            long_break_minutes: 15.0,
+            rounds_before_long: 4,
+            auto_start_next: true,
+            announce_in_chat: false,
+        };
+    }
+}
+
 /// `[commands.<name>]` adjusts a built-in command; unset fields keep their defaults.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -72,7 +98,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 

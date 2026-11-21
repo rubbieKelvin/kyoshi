@@ -2,7 +2,8 @@
 
 use crate::config::Config;
 use kyoshi_core::{
-    Client, ClientError, Command, MessageKind, ModerationAction, NoticeId, NoticeMode, Role, ServerMessage, StateSnapshot, TaskId,
+    Client, ClientError, Command, MessageKind, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role, ServerMessage,
+    StateSnapshot, TaskId,
 };
 
 const USAGE: &str = "usage: kyoshid ctl <command>
@@ -16,6 +17,7 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   notice add <scroll|static> <secs|0> <text...>   0 seconds means no expiry
   notice rm <id>
   notice clear
+  pomo <start|pause|skip|reset>
   todo list
   todo add <text...>
   todo done [id]                  completes the active task when no id is given
@@ -106,6 +108,16 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
             client.call(Command::RemoveNotice { id: NoticeId(id) })?;
         }
         ["notice", "clear"] => client.call(Command::ClearNotices)?,
+        ["pomo", action] => {
+            let action = match *action {
+                "start" => PomodoroAction::Start,
+                "pause" => PomodoroAction::Pause,
+                "skip" => PomodoroAction::Skip,
+                "reset" => PomodoroAction::Reset,
+                _ => fail(USAGE),
+            };
+            client.call(Command::Pomodoro { action })?;
+        }
         ["todo", "list"] => {
             let todo = snapshot(&mut client)?.todo;
             for t in &todo.tasks {

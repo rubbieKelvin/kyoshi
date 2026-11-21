@@ -11,8 +11,6 @@ use std::net::Ipv4Addr;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast::error::RecvError;
 
-const SNAPSHOT_CHAT_LIMIT: u32 = 100;
-
 #[derive(RustEmbed)]
 #[folder = "../../overlay/dist"]
 struct Overlays;
@@ -74,7 +72,7 @@ async fn send(socket: &mut WebSocket, msg: &ServerMessage) -> bool {
 }
 
 async fn send_snapshot(socket: &mut WebSocket, rt: &Runtime) -> bool {
-    return match rt.storage.snapshot(SNAPSHOT_CHAT_LIMIT).await {
+    return match rt.snapshot().await {
         Ok(snapshot) => send(socket, &ServerMessage::Snapshot { snapshot }).await,
         Err(e) => {
             tracing::error!("building snapshot: {e}");

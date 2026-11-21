@@ -1,5 +1,6 @@
 use crate::chat::ChatMessage;
 use crate::notice::{Notice, NoticeId};
+use crate::pomodoro::{PomodoroPhase, PomodoroState};
 use crate::todo::{Task, TaskId};
 use serde::{Deserialize, Serialize};
 
@@ -21,4 +22,9 @@ pub enum Event {
     TodoExpanded { seconds: u32 },
     NoticeAdded { notice: Notice },
     NoticeRemoved { id: NoticeId },
+    /// Any timer change; carries the full state.
+    PomodoroChanged { state: PomodoroState },
+    /// Fires only when the phase changes, for reactions such as the mascot.
+    PomodoroPhaseChanged { phase: PomodoroPhase },
+    PomodoroHighlighted,
 }

@@ -57,12 +57,25 @@ export interface Notice {
   expires_at_ms: number | null;
 }
 
+export type PomodoroPhase = "focus" | "short_break" | "long_break";
+
+export interface PomodoroState {
+  phase: PomodoroPhase;
+  status: "idle" | "running" | "paused";
+  round: number;
+  rounds_before_long: number;
+  duration_secs: number;
+  remaining_secs: number;
+  ends_at_ms: number | null;
+}
+
 export interface StateSnapshot {
   chat: ChatEntry[];
   pinned: string | null;
   word_filter: string[];
   todo: TodoList;
   notices: Notice[];
+  pomodoro: PomodoroState;
 }
 
 export type KyoshiEvent =
@@ -79,7 +92,10 @@ export type KyoshiEvent =
   | { type: "task_highlighted"; id: number }
   | { type: "todo_expanded"; seconds: number }
   | { type: "notice_added"; notice: Notice }
-  | { type: "notice_removed"; id: number };
+  | { type: "notice_removed"; id: number }
+  | { type: "pomodoro_changed"; state: PomodoroState }
+  | { type: "pomodoro_phase_changed"; phase: PomodoroPhase }
+  | { type: "pomodoro_highlighted" };
 
 export type ServerMessage =
   | { type: "welcome"; protocol_version: number }

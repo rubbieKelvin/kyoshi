@@ -28,6 +28,7 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         }
         Command::RemoveNotice { id } => return publish(rt, notices::remove(&rt.storage, id).await?),
         Command::ClearNotices => return publish(rt, notices::clear(&rt.storage).await?),
+        Command::Pomodoro { action } => return publish(rt, rt.pomodoro.apply(action, notices::now_ms())),
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
         Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),
@@ -222,6 +223,16 @@ mod tests {
         assert_eq!(sub.try_recv().unwrap(), Event::NoticeRemoved { id: notice.id });
         assert_eq!(execute(&rt, Command::RemoveNotice { id: notice.id }).await, Err(CommandError::NotFound));
         execute(&rt, Command::ClearNotices).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pomodoro_command_updates_the_timer_and_publishes() {
+        let rt = rt_with_message().await;
+        let mut sub = rt.bus.subscribe();
+        execute(&rt, Command::Pomodoro { action: kyoshi_core::PomodoroAction::Start }).await.unwrap();
+        let Event::PomodoroChanged { state } = sub.try_recv().unwrap() else { panic!() };
+        assert_eq!(state.status, kyoshi_core::PomodoroStatus::Running);
+        assert_eq!(rt.snapshot().await.unwrap().pomodoro, state);
     }
 
     #[tokio::test]

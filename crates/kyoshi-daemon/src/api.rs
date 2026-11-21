@@ -11,7 +11,6 @@ use tokio_util::codec::{Framed, LinesCodec};
 
 const MAX_LINE_BYTES: usize = 64 * 1024;
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
-const SNAPSHOT_CHAT_LIMIT: u32 = 100;
 
 type Conn = Framed<UnixStream, LinesCodec>;
 
@@ -60,7 +59,7 @@ async fn send(conn: &mut Conn, msg: &ServerMessage) -> bool {
 }
 
 async fn send_snapshot(conn: &mut Conn, rt: &Runtime) -> bool {
-    return match rt.storage.snapshot(SNAPSHOT_CHAT_LIMIT).await {
+    return match rt.snapshot().await {
         Ok(snapshot) => send(conn, &ServerMessage::Snapshot { snapshot }).await,
         Err(e) => {
             tracing::error!("building snapshot: {e}");

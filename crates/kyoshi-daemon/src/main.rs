@@ -1,5 +1,6 @@
 mod api;
 mod auth;
+mod bot;
 mod bus;
 mod commands;
 mod ctl;
@@ -8,6 +9,7 @@ mod dispatch;
 mod gateway;
 mod ingest;
 mod notices;
+mod pomodoro;
 mod router;
 mod runtime;
 mod storage;
@@ -132,6 +134,7 @@ async fn main() {
         std::process::exit(1);
     }
     notices::spawn_expiry(&rt);
+    pomodoro::spawn(&rt);
     start_youtube(&rt);
 
     termination_signal().await;

@@ -63,4 +63,13 @@ describe("applyEvent", () => {
     applyEvent(s, { type: "notice_removed", id: 1 });
     expect(s.notices.map((x) => x.id)).toEqual([2]);
   });
+
+  it("pomodoro changes replace the timer state", () => {
+    const s = emptySnapshot();
+    const state = { ...s.pomodoro, status: "running" as const, ends_at_ms: 5000 };
+    applyEvent(s, { type: "pomodoro_changed", state });
+    expect(s.pomodoro).toEqual(state);
+    applyEvent(s, { type: "pomodoro_phase_changed", phase: "short_break" });
+    expect(s.pomodoro).toEqual(state);
+  });
 });

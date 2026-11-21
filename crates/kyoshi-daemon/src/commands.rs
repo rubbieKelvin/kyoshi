@@ -1,9 +1,8 @@
-use crate::config::{CommandOverride, Config, NoticesConfig};
+use crate::config::{CommandOverride, Config};
 use crate::router::{CommandDef, Outcome, Router, RouterError, Run};
 use crate::runtime::Runtime;
-use crate::storage::Storage;
 use crate::{notices, todo};
-use kyoshi_core::{Event, Role};
+use kyoshi_core::{Event, PomodoroAction, Role};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
@@ -22,6 +21,9 @@ pub enum Builtin {
     Notice,
     NoticeClear,
     Pomo,
+    PomoStart,
+    PomoPause,
+    PomoSkip,
 }
 
 /// Outputs of running a command. Replies are handed to the bot sender (not built yet).
@@ -61,6 +63,9 @@ fn defaults() -> Vec<CommandDef<Builtin>> {
         staff("todo", Some("done"), Role::Owner, Builtin::TodoDone),
         staff("notice", None, Role::Moderator, Builtin::Notice),
         staff("notice", Some("clear"), Role::Moderator, Builtin::NoticeClear),
+        staff("pomo", Some("start"), Role::Owner, Builtin::PomoStart),
+        staff("pomo", Some("pause"), Role::Owner, Builtin::PomoPause),
+        staff("pomo", Some("skip"), Role::Owner, Builtin::PomoSkip),
     ];
 }
 
@@ -108,7 +113,9 @@ pub fn help_text(router: &Router<Builtin>) -> String {
     return format!("Commands: {}", names.join(", "));
 }
 
-pub async fn effects(storage: &Storage, cfg: &NoticesConfig, help: &str, run: &Run<Builtin>) -> Vec<Effect> {
+pub async fn effects(rt: &Runtime, help: &str, run: &Run<Builtin>) -> Vec<Effect> {
+    let storage = &rt.storage;
+    let cfg = &rt.config.notices;
     match run.action {
         Builtin::Help => return vec![Effect::Reply(help.to_string())],
         Builtin::Task => {
@@ -130,11 +137,15 @@ pub async fn effects(storage: &Storage, cfg: &NoticesConfig, help: &str, run: &R
             return todo_effects(result, "!notice");
         }
         Builtin::NoticeClear => return todo_effects(notices::clear(storage).await, "!notice clear"),
-        Builtin::Pomo => {
-            tracing::debug!("!pomo requested; the timer arrives in milestone 2.2");
-            return vec![];
-        }
+        Builtin::Pomo => return vec![Effect::Event(Event::PomodoroHighlighted)],
+        Builtin::PomoStart => return pomo(rt, PomodoroAction::Start),
+        Builtin::PomoPause => return pomo(rt, PomodoroAction::Pause),
+        Builtin::PomoSkip => return pomo(rt, PomodoroAction::Skip),
     }
+}
+
+fn pomo(rt: &Runtime, action: PomodoroAction) -> Vec<Effect> {
+    return rt.pomodoro.apply(action, notices::now_ms()).into_iter().map(Effect::Event).collect();
 }
 
 fn todo_effects(result: Result<Vec<Event>, kyoshi_core::CommandError>, what: &str) -> Vec<Effect> {
@@ -149,10 +160,10 @@ fn todo_effects(result: Result<Vec<Event>, kyoshi_core::CommandError>, what: &st
 
 async fn run_all(rt: &Runtime, help: &str, runs: Vec<Run<Builtin>>) {
     for run in runs {
-        for effect in effects(&rt.storage, &rt.config.notices, help, &run).await {
+        for effect in effects(rt, help, &run).await {
             match effect {
                 Effect::Event(e) => rt.bus.publish(e),
-                Effect::Reply(text) => tracing::info!(%text, "bot reply (sender not built yet)"),
+                Effect::Reply(text) => crate::bot::send(&text),
             }
         }
     }
@@ -197,6 +208,7 @@ pub fn spawn(rt: &Runtime, config: &Config) -> Result<(), RouterError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::Storage;
     use kyoshi_core::{Author, Badges, ChatMessage, MessageKind, Platform};
 
     fn chat(id: &str, user: &str, text: &str, badges: Badges) -> Event {
@@ -225,6 +237,9 @@ mod tests {
         assert_eq!((add.permission, add.user_cooldown, add.global_cooldown), (Role::Owner, Duration::ZERO, Duration::ZERO));
         assert_eq!(by_name["notice"].permission, Role::Moderator);
         assert_eq!(by_name["notice clear"].permission, Role::Moderator);
+        for sub in ["start", "pause", "skip"] {
+            assert_eq!(by_name[&format!("pomo {sub}")].permission, Role::Owner);
+        }
     }
 
     #[test]
@@ -238,7 +253,7 @@ mod tests {
         o.insert("bogus".to_string(), CommandOverride::default());
         let r = build_router(&o).unwrap();
         let names: Vec<_> = r.defs().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["task", "todo", "pomo", "todo", "todo", "notice", "notice"]);
+        assert_eq!(names, ["task", "todo", "pomo", "todo", "todo", "notice", "notice", "pomo", "pomo", "pomo"]);
         let task = r.defs().next().unwrap();
         assert_eq!((task.permission, task.global_cooldown, task.aliases.clone()), (Role::Member, Duration::from_secs(1), vec!["t".to_string()]));
     }
@@ -252,38 +267,49 @@ mod tests {
 
     #[tokio::test]
     async fn effects_for_each_builtin() {
-        let s = Storage::open_memory().await.unwrap();
+        let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
+        let s = rt.storage.clone();
         let run = |action| Run { name: "x".into(), action, args: String::new(), user: "u".into() };
 
-        assert_eq!(effects(&s, &NoticesConfig::default(), "Commands: !x", &run(Builtin::Help)).await, [Effect::Reply("Commands: !x".into())]);
-        assert!(effects(&s, &NoticesConfig::default(), "", &run(Builtin::Task)).await.is_empty());
+        assert_eq!(effects(&rt, "Commands: !x", &run(Builtin::Help)).await, [Effect::Reply("Commands: !x".into())]);
+        assert!(effects(&rt, "", &run(Builtin::Task)).await.is_empty());
         let t = s.add_task("a").await.unwrap();
         s.set_active_task(Some(t.id)).await.unwrap();
-        assert_eq!(effects(&s, &NoticesConfig::default(), "", &run(Builtin::Task)).await, [Effect::Event(Event::TaskHighlighted { id: t.id })]);
-        assert_eq!(effects(&s, &NoticesConfig::default(), "", &run(Builtin::Todo)).await, [Effect::Event(Event::TodoExpanded { seconds: 10 })]);
-        assert!(effects(&s, &NoticesConfig::default(), "", &run(Builtin::Pomo)).await.is_empty());
+        assert_eq!(effects(&rt, "", &run(Builtin::Task)).await, [Effect::Event(Event::TaskHighlighted { id: t.id })]);
+        assert_eq!(effects(&rt, "", &run(Builtin::Todo)).await, [Effect::Event(Event::TodoExpanded { seconds: 10 })]);
+        assert_eq!(effects(&rt, "", &run(Builtin::Pomo)).await, [Effect::Event(Event::PomodoroHighlighted)]);
+        let start = effects(&rt, "", &run(Builtin::PomoStart)).await;
+        assert!(matches!(start.as_slice(), [Effect::Event(Event::PomodoroChanged { .. })]));
+        assert_eq!(rt.pomodoro.state().status, kyoshi_core::PomodoroStatus::Running);
+        let skip = effects(&rt, "", &run(Builtin::PomoSkip)).await;
+        assert!(matches!(skip.as_slice(), [_, Effect::Event(Event::PomodoroPhaseChanged { .. })]));
+        effects(&rt, "", &run(Builtin::PomoPause)).await;
+        assert_eq!(rt.pomodoro.state().status, kyoshi_core::PomodoroStatus::Paused);
 
         let mut add = run(Builtin::TodoAdd);
         add.args = "  ship it ".into();
-        let ev = effects(&s, &NoticesConfig::default(), "", &add).await;
+        let ev = effects(&rt, "", &add).await;
         assert!(matches!(ev[0], Effect::Event(Event::TaskAdded { .. })));
         assert_eq!(s.todo().await.unwrap().tasks.last().unwrap().title, "ship it");
         add.args = "  ".into();
-        assert!(effects(&s, &NoticesConfig::default(), "", &add).await.is_empty());
-        let ev = effects(&s, &NoticesConfig::default(), "", &run(Builtin::TodoDone)).await;
+        assert!(effects(&rt, "", &add).await.is_empty());
+        let ev = effects(&rt, "", &run(Builtin::TodoDone)).await;
         assert!(matches!(ev[0], Effect::Event(Event::TaskDone { .. })));
 
         let mut notice = run(Builtin::Notice);
         notice.args = "Back in 5".into();
-        let ev = effects(&s, &NoticesConfig::default(), "", &notice).await;
+        let ev = effects(&rt, "", &notice).await;
         let Effect::Event(Event::NoticeAdded { notice: n }) = &ev[0] else { panic!() };
         assert!(n.expires_at_ms.is_some() && n.mode == kyoshi_core::NoticeMode::Scroll);
-        let forever = NoticesConfig { default_secs: 0, ..Default::default() };
-        let Effect::Event(Event::NoticeAdded { notice: n }) = &effects(&s, &forever, "", &notice).await[0] else { panic!() };
+        let forever = Runtime::new(
+            Config { notices: crate::config::NoticesConfig { default_secs: 0, ..Default::default() }, ..Config::default() },
+            s.clone(),
+        );
+        let Effect::Event(Event::NoticeAdded { notice: n }) = &effects(&forever, "", &notice).await[0] else { panic!() };
         assert!(n.expires_at_ms.is_none());
         notice.args = " ".into();
-        assert!(effects(&s, &NoticesConfig::default(), "", &notice).await.is_empty());
-        let ev = effects(&s, &NoticesConfig::default(), "", &run(Builtin::NoticeClear)).await;
+        assert!(effects(&rt, "", &notice).await.is_empty());
+        let ev = effects(&rt, "", &run(Builtin::NoticeClear)).await;
         assert_eq!(ev.len(), 2);
     }
 

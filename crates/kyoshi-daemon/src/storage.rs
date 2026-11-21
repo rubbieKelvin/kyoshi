@@ -72,6 +72,7 @@ impl Storage {
             word_filter: self.word_filter().await?,
             todo: self.todo().await?,
             notices: self.notices().await?,
+            pomodoro: Default::default(),
         });
     }
 

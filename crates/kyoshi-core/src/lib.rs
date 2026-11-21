@@ -6,6 +6,7 @@ pub mod command;
 pub mod event;
 pub mod notice;
 pub mod paths;
+pub mod pomodoro;
 pub mod protocol;
 pub mod state;
 pub mod todo;
@@ -14,6 +15,7 @@ pub use chat::{Author, Badges, ChatEntry, ChatMessage, MessageKind, Platform, Ro
 pub use client::{Client, ClientError};
 pub use command::{Command, ModerationAction};
 pub use event::Event;
+pub use pomodoro::{PomodoroAction, PomodoroPhase, PomodoroState, PomodoroStatus};
 pub use notice::{Notice, NoticeId, NoticeMode};
 pub use protocol::{ClientMessage, CommandError, ServerMessage};
 pub use state::StateSnapshot;
