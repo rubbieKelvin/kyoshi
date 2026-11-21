@@ -30,3 +30,6 @@ keyring = { version = "3", features = ["apple-native"] }
 time = { version = "0.3", features = ["parsing"] }
 axum = { version = "0.8", features = ["ws"] }
 rust-embed = { version = "8", features = ["mime-guess"] }
+# Pinned exactly: gpui-kit pins its own GPUI release, and upgrades should be deliberate.
+gpui-kit = "=0.10.0"
+async-channel = "2"

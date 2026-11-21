@@ -41,7 +41,10 @@ pub fn spawn(rt: &Runtime, listener: UnixListener, path: PathBuf) {
                 accepted = listener.accept() => match accepted {
                     Ok((stream, _)) => {
                         let rt = rt.clone();
-                        rt.clone().tasks.spawn(async move { connection(stream, rt).await });
+                        rt.clone().tasks.spawn(async move {
+                            connection(stream, rt).await;
+                            tracing::debug!("api client left");
+                        });
                     }
                     Err(e) => tracing::warn!("accepting api connection: {e}"),
                 },
@@ -90,6 +93,7 @@ async fn connection(stream: UnixStream, rt: Runtime) {
     if !handshake(&mut conn).await {
         return;
     }
+    tracing::info!("api client connected");
     let mut events = rt.bus.subscribe();
     if !send_snapshot(&mut conn, &rt).await {
         return;

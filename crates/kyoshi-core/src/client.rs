@@ -8,6 +8,8 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 #[derive(Debug, thiserror::Error)]
@@ -26,10 +28,33 @@ pub enum ClientError {
     Command(#[from] CommandError),
 }
 
+/// The write side of a connection. Cheap to clone and usable from any thread, so one thread can block
+/// reading messages while others (such as a UI) send commands.
+#[derive(Clone)]
+pub struct Sender {
+    writer: Arc<Mutex<UnixStream>>,
+    next_id: Arc<AtomicU64>,
+}
+
+impl Sender {
+    fn write(&self, msg: &ClientMessage) -> Result<(), ClientError> {
+        let mut line = serde_json::to_vec(msg)?;
+        line.push(b'\n');
+        let mut w = self.writer.lock().unwrap_or_else(|e| e.into_inner());
+        return Ok(w.write_all(&line)?);
+    }
+
+    /// Sends a command without waiting; its `Response` arrives on the read side. Returns the request id.
+    pub fn send(&self, command: Command) -> Result<u64, ClientError> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        self.write(&ClientMessage::Request { id, command })?;
+        return Ok(id);
+    }
+}
+
 pub struct Client {
     reader: BufReader<UnixStream>,
-    writer: UnixStream,
-    next_id: u64,
+    sender: Sender,
     backlog: VecDeque<ServerMessage>,
 }
 
@@ -37,9 +62,9 @@ impl Client {
     /// Connects and completes the version handshake.
     pub fn connect(path: &Path) -> Result<Self, ClientError> {
         let stream = UnixStream::connect(path)?;
-        let writer = stream.try_clone()?;
-        let mut client = Self { reader: BufReader::new(stream), writer, next_id: 1, backlog: VecDeque::new() };
-        client.write(&ClientMessage::Hello { protocol_version: PROTOCOL_VERSION })?;
+        let sender = Sender { writer: Arc::new(Mutex::new(stream.try_clone()?)), next_id: Arc::new(AtomicU64::new(1)) };
+        let mut client = Self { reader: BufReader::new(stream), sender, backlog: VecDeque::new() };
+        client.sender.write(&ClientMessage::Hello { protocol_version: PROTOCOL_VERSION })?;
         return match client.read_wire()? {
             ServerMessage::Welcome { .. } => Ok(client),
             ServerMessage::VersionMismatch { server, client } => Err(ClientError::VersionMismatch { server, client }),
@@ -47,15 +72,14 @@ impl Client {
         };
     }
 
+    /// A handle for sending commands from other threads.
+    pub fn sender(&self) -> Sender {
+        return self.sender.clone();
+    }
+
     /// A read that takes longer than this fails with an `Io` error (`WouldBlock`/`TimedOut`).
     pub fn set_read_timeout(&self, timeout: Option<Duration>) -> Result<(), ClientError> {
         return Ok(self.reader.get_ref().set_read_timeout(timeout)?);
-    }
-
-    fn write(&mut self, msg: &ClientMessage) -> Result<(), ClientError> {
-        let mut line = serde_json::to_vec(msg)?;
-        line.push(b'\n');
-        return Ok(self.writer.write_all(&line)?);
     }
 
     fn read_wire(&mut self) -> Result<ServerMessage, ClientError> {
@@ -76,10 +100,7 @@ impl Client {
 
     /// Sends a command without waiting; returns its request id.
     pub fn send(&mut self, command: Command) -> Result<u64, ClientError> {
-        let id = self.next_id;
-        self.next_id += 1;
-        self.write(&ClientMessage::Request { id, command })?;
-        return Ok(id);
+        return self.sender.send(command);
     }
 
     /// Sends a command and waits for its response. Messages that arrive meanwhile are kept for `next_message`.

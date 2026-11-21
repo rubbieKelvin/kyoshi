@@ -15,7 +15,7 @@ pub mod state;
 pub mod todo;
 
 pub use chat::{Author, Badges, ChatEntry, ChatMessage, MessageKind, Platform, Role};
-pub use client::{Client, ClientError};
+pub use client::{Client, ClientError, Sender};
 pub use command::{Command, ModerationAction};
 pub use event::Event;
 pub use pomodoro::{PomodoroAction, PomodoroPhase, PomodoroState, PomodoroStatus};
