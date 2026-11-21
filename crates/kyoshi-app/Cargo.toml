@@ -10,6 +10,7 @@ kyoshi-core.workspace = true
 gpui-kit.workspace = true
 async-channel.workspace = true
 global-hotkey = "0.10"
+tray-icon = "0.26.1"
 
 [[bin]]
 name = "kyoshi"

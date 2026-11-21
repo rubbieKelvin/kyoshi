@@ -1,5 +1,6 @@
 use crate::daemon::{Connection, DaemonLink, Update};
 use crate::hotkeys::{HotkeyStatus, Hotkeys};
+use crate::tray::{Tray, TrayAction, command_for};
 use kyoshi_core::{Command, StateSnapshot};
 
 /// The app's view of the daemon. It holds no state of its own: everything here is mirrored from
@@ -13,8 +14,11 @@ pub struct AppState {
     pub last_error: Option<String>,
     link: DaemonLink,
     hotkeys: Option<Hotkeys>,
+    tray: Option<Tray>,
     /// Why global hotkeys are off, if they couldn't be started.
     pub hotkey_error: Option<String>,
+    /// Why the menu-bar icon couldn't be created, if it couldn't.
+    pub tray_error: Option<String>,
 }
 
 impl AppState {
@@ -26,7 +30,9 @@ impl AppState {
             last_error: None,
             link,
             hotkeys: None,
+            tray: None,
             hotkey_error: None,
+            tray_error: None,
         };
     }
 
@@ -35,6 +41,32 @@ impl AppState {
         match Hotkeys::new() {
             Ok(h) => self.hotkeys = Some(h),
             Err(e) => self.hotkey_error = Some(e),
+        }
+    }
+
+    /// Adds the menu-bar icon. Call once, on the main thread.
+    pub fn enable_tray(&mut self) {
+        match Tray::new() {
+            Ok(t) => self.tray = Some(t),
+            Err(e) => self.tray_error = Some(e),
+        }
+        self.sync_tray();
+    }
+
+    pub fn tray_action(&self, id: &tray_icon::menu::MenuId) -> Option<TrayAction> {
+        return self.tray.as_ref().and_then(|t| t.action_for(id));
+    }
+
+    /// Sends what a menu item does, for the items that talk to the daemon.
+    pub fn on_tray(&mut self, action: TrayAction) {
+        if let Some(command) = command_for(action, &self.snapshot) {
+            self.send(command);
+        }
+    }
+
+    fn sync_tray(&mut self) {
+        if let Some(t) = self.tray.as_mut() {
+            t.sync(&self.snapshot);
         }
     }
 
@@ -63,6 +95,7 @@ impl AppState {
             Update::Event(e) => self.snapshot.apply(&e),
             Update::CommandFailed { error, .. } => self.last_error = Some(error),
         }
+        self.sync_tray();
     }
 
     /// Sends a command to the daemon; a failure to send is recorded as the last error.

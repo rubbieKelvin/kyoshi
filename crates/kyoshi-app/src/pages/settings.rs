@@ -65,6 +65,9 @@ fn hotkeys_section(state: &AppState) -> impl IntoElement {
     if let Some(e) = &state.hotkey_error {
         rows = rows.child(note(e));
     }
+    if let Some(e) = &state.tray_error {
+        rows = rows.child(note(e));
+    }
     return v_flex()
         .gap_2()
         .child(heading("Global hotkeys"))
