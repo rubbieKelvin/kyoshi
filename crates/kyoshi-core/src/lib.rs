@@ -1,4 +1,76 @@
 //! Events, commands and state shared by kyoshid and the Kyoshi app.
 
+pub mod chat;
+pub mod command;
+pub mod event;
+pub mod protocol;
+pub mod state;
+pub mod todo;
+
+pub use chat::{Author, Badges, ChatEntry, ChatMessage, MessageKind, Platform, Role};
+pub use command::{Command, ModerationAction};
+pub use event::Event;
+pub use protocol::{ClientMessage, CommandError, ServerMessage};
+pub use state::StateSnapshot;
+pub use todo::{Task, TaskId, TodoList};
+
 /// Bumped on any breaking change to the socket protocol.
 pub const PROTOCOL_VERSION: u32 = 1;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn msg(text: &str, kind: MessageKind) -> ChatMessage {
+        return ChatMessage {
+            id: "m1".into(),
+            platform: Platform::YouTube,
+            author: Author {
+                id: "c1".into(),
+                name: "viewer".into(),
+                avatar_url: None,
+                badges: Badges { member: true, ..Default::default() },
+            },
+            text: text.into(),
+            kind,
+            published_at_ms: 1,
+        };
+    }
+
+    #[test]
+    fn roles_order_and_badges() {
+        assert!(Role::Owner > Role::Moderator && Role::Moderator > Role::Member && Role::Member > Role::Everyone);
+        assert_eq!(Badges { member: true, moderator: true, ..Default::default() }.role(), Role::Moderator);
+        assert_eq!(Badges::default().role(), Role::Everyone);
+    }
+
+    #[test]
+    fn command_detection_ignores_super_chats() {
+        assert!(msg("!help", MessageKind::Text).is_command());
+        let sc = MessageKind::SuperChat { amount_micros: 1, currency: "USD".into(), amount_display: "$1".into(), tier: 1 };
+        assert!(!msg("!help", sc).is_command());
+    }
+
+    #[test]
+    fn event_roundtrip() {
+        let e = Event::ChatMessage { message: msg("hi", MessageKind::NewMember { level: None }) };
+        let json = serde_json::to_string(&e).unwrap();
+        assert!(json.contains("\"type\":\"chat_message\""));
+        assert_eq!(serde_json::from_str::<Event>(&json).unwrap(), e);
+        let t = Event::TaskDone { id: TaskId(3) };
+        assert_eq!(serde_json::to_string(&t).unwrap(), r#"{"type":"task_done","id":3}"#);
+    }
+
+    #[test]
+    fn protocol_roundtrip() {
+        let c = ClientMessage::Request { id: 7, command: Command::AddTask { title: "x".into() } };
+        let json = serde_json::to_string(&c).unwrap();
+        assert_eq!(serde_json::from_str::<ClientMessage>(&json).unwrap(), c);
+        let s = ServerMessage::Response { id: 7, result: Err(CommandError::NotFound) };
+        let json = serde_json::to_string(&s).unwrap();
+        assert_eq!(serde_json::from_str::<ServerMessage>(&json).unwrap(), s);
+        let snap = ServerMessage::Snapshot { snapshot: StateSnapshot::default() };
+        let json = serde_json::to_string(&snap).unwrap();
+        assert_eq!(serde_json::from_str::<ServerMessage>(&json).unwrap(), snap);
+    }
+}

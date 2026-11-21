@@ -1,0 +1,19 @@
+use crate::chat::ChatMessage;
+use crate::todo::{Task, TaskId};
+use serde::{Deserialize, Serialize};
+
+/// Everything that changes state is published as an event on the bus.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    ChatMessage { message: ChatMessage },
+    MessageHidden { id: String, hidden: bool },
+    MessageHighlighted { id: String, highlighted: bool },
+    MessagePinned { id: Option<String> },
+    WordFilterChanged { words: Vec<String> },
+    TaskAdded { task: Task },
+    TaskDone { id: TaskId },
+    TaskRemoved { id: TaskId },
+    TaskActivated { id: Option<TaskId> },
+    TasksReordered { order: Vec<TaskId> },
+}
