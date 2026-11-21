@@ -1,4 +1,6 @@
 use crate::daemon::Connection;
+use crate::pages::settings::settings_page;
+use crate::pages::tools::{Inputs, add_notice, add_task, tools_page};
 use crate::pages::{chat::chat_page, live::live_page};
 use crate::state::AppState;
 use gpui_kit::component::label::Label;
@@ -6,8 +8,11 @@ use gpui_kit::component::sidebar::{Sidebar, SidebarHeader, SidebarMenu, SidebarM
 use gpui_kit::component::status_bar::StatusBar;
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::InputEvent;
 use gpui_kit::component::{ActiveTheme, h_flex, v_flex};
 use gpui_kit::*;
+use kyoshi_core::NoticeMode;
+use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
@@ -24,7 +29,7 @@ impl Page {
 
     /// For development: `KYOSHI_START_PAGE=chat kyoshi` opens on that view.
     fn from_name(name: &str) -> Option<Page> {
-        return Page::ALL.into_iter().find(|p| p.title().to_lowercase().starts_with(&name.to_lowercase()));
+        return Page::ALL.into_iter().find(|p| p.title().to_lowercase().contains(&name.to_lowercase()));
     }
 
     fn title(self) -> &'static str {
@@ -41,15 +46,43 @@ impl Page {
 
 pub struct Shell {
     state: Entity<AppState>,
+    inputs: Inputs,
     page: Page,
-    _observe: Subscription,
+    _subscriptions: Vec<Subscription>,
 }
 
 impl Shell {
-    pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
-        let observe = cx.observe(&state, |_, _, cx| cx.notify());
+    pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let inputs = Inputs::new(window, cx);
+        let mut subscriptions = vec![cx.observe(&state, |_, _, cx| cx.notify())];
+
+        // Enter in a text box submits it.
+        subscriptions.push(cx.subscribe_in(&inputs.task, window, |this, _, ev: &InputEvent, window, cx| {
+            if matches!(ev, InputEvent::PressEnter { .. }) {
+                add_task(&this.state, &this.inputs, window, cx);
+            }
+        }));
+        for input in [inputs.notice.clone(), inputs.minutes.clone()] {
+            subscriptions.push(cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::PressEnter { .. }) {
+                    add_notice(&this.state, &this.inputs, NoticeMode::Scroll, window, cx);
+                }
+            }));
+        }
+
+        // The Pomodoro clock and notice lifetimes count down on screen, so redraw once a second.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_secs(1)).await;
+                if this.update(cx, |_, cx| cx.notify()).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+
         let page = std::env::var("KYOSHI_START_PAGE").ok().and_then(|n| Page::from_name(&n)).unwrap_or(Page::Live);
-        return Self { state, page, _observe: observe };
+        return Self { state, inputs, page, _subscriptions: subscriptions };
     }
 }
 
@@ -71,6 +104,11 @@ pub fn connection_detail(c: &Connection) -> String {
             format!("kyoshid speaks protocol {server} but this app speaks {client}. Update whichever is older.")
         }
     };
+}
+
+fn now_ms() -> i64 {
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    return since.as_millis() as i64;
 }
 
 fn placeholder_page(title: &str) -> impl IntoElement {
@@ -105,6 +143,8 @@ impl Render for Shell {
         let content = match self.page {
             Page::Live => live_page(state).into_any_element(),
             Page::Chat => chat_page(&self.state, cx).into_any_element(),
+            Page::Tools => tools_page(&self.state, &self.inputs, cx, now_ms()).into_any_element(),
+            Page::Settings => settings_page(&self.state, cx).into_any_element(),
             other => placeholder_page(other.title()).into_any_element(),
         };
         let banner = state.last_error.as_ref().map(|e| {

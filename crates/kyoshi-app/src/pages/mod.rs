@@ -1,8 +1,11 @@
 pub mod chat;
 pub mod live;
+pub mod settings;
+pub mod tools;
 
 use crate::state::AppState;
 use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::label::Label;
 use gpui_kit::*;
 use kyoshi_core::Command;
 
@@ -21,4 +24,9 @@ pub fn command_button(
             cx.notify();
         });
     });
+}
+
+/// A section title.
+pub fn heading(text: &str) -> impl IntoElement {
+    return div().font_weight(FontWeight::SEMIBOLD).child(Label::new(text.to_string()));
 }

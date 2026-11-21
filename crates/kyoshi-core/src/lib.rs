@@ -25,7 +25,7 @@ pub use quota::QuotaState;
 pub use obs::{ObsAction, ObsState, ObsStatus};
 pub use notice::{Notice, NoticeId, NoticeMode};
 pub use protocol::{ClientMessage, CommandError, ServerMessage};
-pub use state::StateSnapshot;
+pub use state::{DaemonInfo, StateSnapshot};
 pub use youtube::{YoutubeState, YoutubeStatus};
 pub use todo::{Task, TaskId, TodoList};
 

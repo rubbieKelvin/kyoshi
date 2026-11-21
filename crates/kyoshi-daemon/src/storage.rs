@@ -78,6 +78,7 @@ impl Storage {
             quota: Default::default(),
             obs: Default::default(),
             youtube: Default::default(),
+            info: Default::default(),
         });
     }
 

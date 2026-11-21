@@ -48,8 +48,8 @@ fn main() {
                 ))),
                 ..Default::default()
             };
-            gpui_kit::open_window(options, cx, move |_, cx| {
-                cx.new(|cx| Shell::new(state.clone(), cx))
+            gpui_kit::open_window(options, cx, move |window, cx| {
+                cx.new(|cx| Shell::new(state.clone(), window, cx))
             })
             .expect("failed to open the window");
             cx.activate(true);

@@ -9,6 +9,19 @@ use crate::todo::TodoList;
 use crate::youtube::YoutubeState;
 use serde::{Deserialize, Serialize};
 
+/// Facts about the running daemon that clients can't read from its config file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DaemonInfo {
+    /// The port the overlay pages and `/ws` are served on, on 127.0.0.1.
+    pub overlay_port: u16,
+}
+
+impl Default for DaemonInfo {
+    fn default() -> Self {
+        return Self { overlay_port: 7878 };
+    }
+}
+
 /// Full state sent on connect so a reloaded client catches up at once.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StateSnapshot {
@@ -22,6 +35,7 @@ pub struct StateSnapshot {
     pub quota: QuotaState,
     pub obs: ObsState,
     pub youtube: YoutubeState,
+    pub info: DaemonInfo,
 }
 
 /// How many chat entries a mirrored snapshot keeps.

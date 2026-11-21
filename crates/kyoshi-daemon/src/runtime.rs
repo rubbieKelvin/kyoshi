@@ -6,7 +6,7 @@ use crate::obs::ObsBridge;
 use crate::pomodoro::PomodoroService;
 use crate::quota::Quota;
 use crate::storage::{Result, Storage};
-use kyoshi_core::{Event, MascotState, StateSnapshot, YoutubeState, YoutubeStatus};
+use kyoshi_core::{DaemonInfo, Event, MascotState, StateSnapshot, YoutubeState, YoutubeStatus};
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -110,6 +110,7 @@ impl Runtime {
         snapshot.mascot = MascotState { enabled: self.mascot.enabled() };
         snapshot.obs = self.obs.state();
         snapshot.youtube = self.youtube.get();
+        snapshot.info = DaemonInfo { overlay_port: self.config.overlay.port };
         snapshot.quota = self.quota.state(crate::notices::now_ms()).await?;
         return Ok(snapshot);
     }

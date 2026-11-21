@@ -1,7 +1,7 @@
 //! Turns daemon state into the short strings the views show. Kept free of UI code so it can be tested.
 
 use kyoshi_core::{
-    ChatMessage, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
+    ChatMessage, Notice, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
     YoutubeStatus,
 };
 
@@ -17,6 +17,40 @@ pub fn pomodoro_line(p: &PomodoroState) -> String {
         PomodoroStatus::Paused => "paused",
     };
     return format!("{phase}, {status} (round {}/{})", p.round, p.rounds_before_long);
+}
+
+/// The timer as m:ss, counted down from the end time while running (rounding up, as the overlay does).
+pub fn clock_text(p: &PomodoroState, now_ms: i64) -> String {
+    let secs = match (p.status, p.ends_at_ms) {
+        (PomodoroStatus::Running, Some(ends)) => ((ends - now_ms).max(0) + 999) / 1000,
+        _ => i64::from(p.remaining_secs),
+    };
+    return format!("{}:{:02}", secs / 60, secs % 60);
+}
+
+pub fn expires_text(n: &Notice, now_ms: i64) -> String {
+    return match n.expires_at_ms {
+        None => "until removed".into(),
+        Some(at) if at <= now_ms => "expiring".into(),
+        Some(at) => {
+            let secs = (at - now_ms + 999) / 1000;
+            format!("expires in {}:{:02}", secs / 60, secs % 60)
+        }
+    };
+}
+
+/// Minutes typed for a notice's lifetime: blank or 0 means it stays until removed.
+pub fn parse_minutes(text: &str) -> Result<Option<u64>, String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return Ok(None);
+    }
+    let minutes: f64 = t.parse().map_err(|_| format!("`{t}` is not a number of minutes"))?;
+    if !minutes.is_finite() || minutes < 0.0 {
+        return Err(format!("`{t}` is not a valid number of minutes"));
+    }
+    let secs = (minutes * 60.0).round() as u64;
+    return Ok((secs > 0).then_some(secs));
 }
 
 pub fn obs_line(o: &ObsState) -> String {
@@ -104,6 +138,35 @@ mod tests {
         let g = summarize(&msg(MessageKind::MembershipGift { count: 5 }, ""));
         assert_eq!(g.text, "gifted 5 memberships");
         assert_eq!(summarize(&msg(MessageKind::MembershipGift { count: 1 }, "")).text, "gifted 1 membership");
+    }
+
+    #[test]
+    fn the_pomodoro_clock_counts_down_from_the_end_time() {
+        let running = PomodoroState { status: PomodoroStatus::Running, ends_at_ms: Some(100_000), ..PomodoroState::default() };
+        assert_eq!(clock_text(&running, 40_000), "1:00");
+        assert_eq!(clock_text(&running, 40_001), "1:00", "partial seconds round up");
+        assert_eq!(clock_text(&running, 99_999), "0:01");
+        assert_eq!(clock_text(&running, 200_000), "0:00");
+        let paused = PomodoroState { status: PomodoroStatus::Paused, remaining_secs: 70, ..PomodoroState::default() };
+        assert_eq!(clock_text(&paused, 9_999_999), "1:10");
+        assert_eq!(clock_text(&PomodoroState::default(), 0), "25:00");
+    }
+
+    #[test]
+    fn notice_lifetimes_read_and_parse() {
+        use kyoshi_core::{NoticeId, NoticeMode};
+        let n = |at| Notice { id: NoticeId(1), text: "x".into(), mode: NoticeMode::Scroll, expires_at_ms: at };
+        assert_eq!(expires_text(&n(None), 0), "until removed");
+        assert_eq!(expires_text(&n(Some(272_000)), 0), "expires in 4:32");
+        assert_eq!(expires_text(&n(Some(1_000)), 5_000), "expiring");
+
+        assert_eq!(parse_minutes(""), Ok(None));
+        assert_eq!(parse_minutes(" 0 "), Ok(None));
+        assert_eq!(parse_minutes("5"), Ok(Some(300)));
+        assert_eq!(parse_minutes("0.5"), Ok(Some(30)));
+        assert!(parse_minutes("soon").is_err());
+        assert!(parse_minutes("-3").is_err());
+        assert!(parse_minutes("NaN").is_err());
     }
 
     #[test]
