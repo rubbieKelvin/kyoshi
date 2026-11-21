@@ -203,6 +203,10 @@ fn default_dir(name: &str) -> PathBuf {
     return kyoshi_core::paths::app_support_dir().join(name);
 }
 
+/// Held while the config file is read, changed and written back, so edits from different parts of the
+/// daemon can't overwrite each other.
+pub static FILE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// `KYOSHI_CONFIG` overrides the default location.
 pub fn config_path() -> PathBuf {
     if let Some(p) = std::env::var_os("KYOSHI_CONFIG") {

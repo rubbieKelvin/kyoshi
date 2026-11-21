@@ -4,6 +4,7 @@ use crate::mascot::MascotAction;
 use crate::notice::{NoticeId, NoticeMode};
 use crate::obs::ObsAction;
 use crate::pomodoro::PomodoroAction;
+use crate::settings::SettingValue;
 use crate::todo::TaskId;
 use serde::{Deserialize, Serialize};
 
@@ -54,6 +55,10 @@ pub enum Command {
     UpdateCommand { name: String, patch: CommandPatch },
     AddCustomCommand { spec: CustomCommandSpec },
     DeleteCustomCommand { name: String },
+    /// Sets one configuration key in the config file; it takes effect at once unless the setting needs a restart.
+    SetSetting { key: String, value: SettingValue },
+    /// Removes a key from the config file so its default applies again.
+    ResetSetting { key: String },
     GetSnapshot,
 }
 

@@ -24,7 +24,7 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         }
         Command::SimulateChat { name, role, text, kind } => return simulate_chat(rt, name, role, text, kind).await,
         Command::AddNotice { text, mode, duration_secs } => {
-            let events = notices::add(&rt.storage, &rt.config.notices, &text, mode, duration_secs, notices::now_ms()).await?;
+            let events = notices::add(&rt.storage, &rt.cfg().notices, &text, mode, duration_secs, notices::now_ms()).await?;
             return publish(rt, events);
         }
         Command::RemoveNotice { id } => return publish(rt, notices::remove(&rt.storage, id).await?),
@@ -46,6 +46,8 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         }
         Command::AddCustomCommand { spec } => return publish_commands(rt, rt.commands.edit(Edit::Add(spec))),
         Command::DeleteCustomCommand { name } => return publish_commands(rt, rt.commands.edit(Edit::Delete(name))),
+        Command::SetSetting { key, value } => return rt.settings.set(&key, value),
+        Command::ResetSetting { key } => return rt.settings.reset(&key),
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
         Command::CompleteActiveTask => return publish(rt, todo::complete_active(&rt.storage).await?),

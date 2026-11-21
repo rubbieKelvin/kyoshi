@@ -58,6 +58,12 @@ impl Player {
     pub fn clear(&mut self) {
         self.queue.clear();
     }
+
+    pub fn set_limits(&mut self, gap: Duration, cap: usize) {
+        self.gap = gap;
+        self.cap = cap;
+        self.queue.truncate(cap);
+    }
 }
 
 /// Where a request came from; only chat is blocked by the kill switch.
@@ -81,6 +87,12 @@ impl MascotService {
             player: Arc::new(Mutex::new(Player::new(gap, cfg.queue_cap))),
             enabled: Arc::new(AtomicBool::new(cfg.enabled)),
         };
+    }
+
+    /// Applies a changed gap and queue length straight away.
+    pub fn reconfigure(&self, cfg: &MascotConfig) {
+        let gap = Duration::from_secs_f64(cfg.gap_secs.max(0.0));
+        self.player.lock().unwrap_or_else(|e| e.into_inner()).set_limits(gap, cfg.queue_cap);
     }
 
     pub fn enabled(&self) -> bool {

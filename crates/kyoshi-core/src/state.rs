@@ -6,6 +6,7 @@ use crate::notice::Notice;
 use crate::obs::ObsState;
 use crate::pomodoro::PomodoroState;
 use crate::quota::QuotaState;
+use crate::settings::SettingInfo;
 use crate::todo::TodoList;
 use crate::youtube::YoutubeState;
 use serde::{Deserialize, Serialize};
@@ -53,6 +54,7 @@ pub struct StateSnapshot {
     pub youtube: YoutubeState,
     pub info: DaemonInfo,
     pub commands: Vec<CommandInfo>,
+    pub settings: Vec<SettingInfo>,
 }
 
 /// How many chat entries a mirrored snapshot keeps.
@@ -125,6 +127,10 @@ impl StateSnapshot {
             Event::ObsChanged { state } => self.obs = state.clone(),
             Event::YoutubeChanged { state } => self.youtube = state.clone(),
             Event::CommandsChanged { commands } => self.commands = commands.clone(),
+            Event::SettingsChanged { settings, info } => {
+                self.settings = settings.clone();
+                self.info = info.clone();
+            }
             // Momentary effects with no state to mirror.
             Event::TaskHighlighted { .. }
             | Event::TodoExpanded { .. }

@@ -172,7 +172,7 @@ async fn run_sender<T: TokenSource>(
     tokens: T,
     base: String,
     mut rx: mpsc::Receiver<BotJob>,
-    interval: Duration,
+    fixed_interval: Option<Duration>,
 ) {
     let http = reqwest::Client::new();
     let mut last: Option<Instant> = None;
@@ -185,6 +185,8 @@ async fn run_sender<T: TokenSource>(
             },
         };
         if let Some(l) = last {
+            // Read each time, so a changed setting applies to the next message.
+            let interval = fixed_interval.unwrap_or_else(|| Duration::from_secs_f64(rt.cfg().bot.min_interval_secs.max(0.0)));
             let wait = interval.saturating_sub(l.elapsed());
             tokio::select! {
                 _ = rt.shutdown.cancelled() => return,
@@ -200,11 +202,10 @@ async fn run_sender<T: TokenSource>(
 /// Starts the sender with the bot account's tokens and attaches it to `rt.bot`.
 pub fn spawn<T: TokenSource>(rt: &Runtime, tokens: T) {
     let cap = rt.config.bot.queue_cap.max(1);
-    let interval = Duration::from_secs_f64(rt.config.bot.min_interval_secs.max(0.0));
     let (tx, rx) = mpsc::channel(cap);
     rt.bot.attach(tx);
     tracing::info!("bot sender ready");
-    rt.tasks.spawn(run_sender(rt.clone(), tokens, DEFAULT_BASE.to_string(), rx, interval));
+    rt.tasks.spawn(run_sender(rt.clone(), tokens, DEFAULT_BASE.to_string(), rx, None));
 }
 
 #[cfg(test)]
@@ -270,7 +271,7 @@ mod tests {
 
     fn start(rt: &Runtime, base: &str, interval: Duration) -> mpsc::Sender<BotJob> {
         let (tx, rx) = mpsc::channel(10);
-        rt.tasks.spawn(run_sender(rt.clone(), Fixed, base.to_string(), rx, interval));
+        rt.tasks.spawn(run_sender(rt.clone(), Fixed, base.to_string(), rx, Some(interval)));
         return tx;
     }
 

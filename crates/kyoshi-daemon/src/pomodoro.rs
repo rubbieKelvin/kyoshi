@@ -54,6 +54,18 @@ impl Timer {
         return self.st;
     }
 
+    /// Applies new lengths. An idle timer picks them up at once; one that is running or paused keeps the
+    /// phase it is in and uses them from the next phase on.
+    pub fn set_settings(&mut self, cfg: Settings, now_ms: i64) -> Change {
+        let before = self.st;
+        self.cfg = cfg;
+        self.st.rounds_before_long = cfg.rounds_before_long;
+        if self.st.status == PomodoroStatus::Idle {
+            self.enter(self.st.phase, self.st.round, false, now_ms);
+        }
+        return Change { changed: self.st != before, entered: None };
+    }
+
     fn duration(&self, phase: PomodoroPhase) -> u32 {
         return match phase {
             PomodoroPhase::Focus => self.cfg.focus_secs,
@@ -157,6 +169,12 @@ impl PomodoroService {
         return events(change, t.state());
     }
 
+    pub fn reconfigure(&self, cfg: &PomodoroConfig, now_ms: i64) -> Vec<Event> {
+        let mut t = self.timer.lock().unwrap_or_else(|e| e.into_inner());
+        let change = t.set_settings(Settings::from(cfg), now_ms);
+        return events(change, t.state());
+    }
+
     fn tick(&self, now_ms: i64) -> Vec<Event> {
         let mut t = self.timer.lock().unwrap_or_else(|e| e.into_inner());
         let change = t.tick(now_ms);
@@ -183,7 +201,7 @@ pub fn spawn(rt: &Runtime) {
                 _ = rt.shutdown.cancelled() => return,
                 _ = tick.tick() => {
                     for event in rt.pomodoro.tick(crate::notices::now_ms()) {
-                        if let (Event::PomodoroPhaseChanged { .. }, true) = (&event, rt.config.pomodoro.announce_in_chat) {
+                        if let (Event::PomodoroPhaseChanged { .. }, true) = (&event, rt.cfg().pomodoro.announce_in_chat) {
                             rt.bot.send(&announcement(&rt.pomodoro.state()));
                         }
                         rt.bus.publish(event);
@@ -312,6 +330,24 @@ mod tests {
         t.apply(Start, ms(7));
         let c = t.apply(Reset, ms(8));
         assert_eq!(c, Change { changed: true, entered: None }, "still in focus, so no phase change");
+    }
+
+    #[test]
+    fn new_lengths_apply_at_once_when_idle_and_from_the_next_phase_otherwise() {
+        let mut t = Timer::new(cfg(true));
+        let longer = Settings { focus_secs: 200, short_break_secs: 40, rounds_before_long: 3, ..cfg(true) };
+        assert_eq!(t.set_settings(longer, 0), Change { changed: true, entered: None });
+        let s = t.state();
+        assert_eq!((s.duration_secs, s.remaining_secs, s.rounds_before_long), (200, 200, 3), "idle: the shown time updates");
+
+        let mut t = Timer::new(cfg(true));
+        t.apply(Start, 0);
+        t.set_settings(longer, ms(10));
+        let s = t.state();
+        assert_eq!((s.duration_secs, s.ends_at_ms), (100, Some(ms(100))), "running: this phase is untouched");
+        t.tick(ms(100));
+        assert_eq!(t.state().duration_secs, 40, "the next phase uses the new length");
+        assert_eq!(t.set_settings(longer, ms(110)), Change::default(), "no change, no event");
     }
 
     #[test]

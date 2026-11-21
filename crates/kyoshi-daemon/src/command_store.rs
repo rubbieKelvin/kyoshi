@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 use tokio::sync::watch;
+use crate::toml_util::set_value;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, Value, value};
 
 /// A change to the command definitions in the config file.
@@ -66,19 +67,19 @@ fn actions_array(actions: &[kyoshi_core::CommandAction]) -> Result<Array, Comman
 
 fn set_common(t: &mut Table, patch: &CommandPatch) -> Result<(), CommandError> {
     if let Some(v) = patch.enabled {
-        t["enabled"] = value(v);
+        set_value(t, "enabled", Value::from(v));
     }
     if let Some(a) = &patch.aliases {
-        t["aliases"] = value(string_array(a));
+        set_value(t, "aliases", Value::Array(string_array(a)));
     }
     if let Some(p) = &patch.permission {
-        t["permission"] = Item::Value(to_value(p)?);
+        set_value(t, "permission", to_value(p)?);
     }
     if let Some(v) = patch.user_cooldown_secs {
-        t["user_cooldown_secs"] = value(v as i64);
+        set_value(t, "user_cooldown_secs", Value::from(v as i64));
     }
     if let Some(v) = patch.global_cooldown_secs {
-        t["global_cooldown_secs"] = value(v as i64);
+        set_value(t, "global_cooldown_secs", Value::from(v as i64));
     }
     return Ok(());
 }
@@ -102,7 +103,7 @@ fn apply(doc: &mut DocumentMut, edit: &Edit, customs: &[CustomCommand], builtin_
                 };
                 set_common(t, patch)?;
                 if let Some(actions) = &patch.actions {
-                    t["actions"] = value(actions_array(actions)?);
+                    set_value(t, "actions", Value::Array(actions_array(actions)?));
                 }
                 return Ok(());
             }
@@ -231,6 +232,7 @@ impl CommandStore {
         let Some(path) = path else {
             return Err(invalid("no config file is attached"));
         };
+        let _file = crate::config::FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let text = match std::fs::read_to_string(&path) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
@@ -340,6 +342,15 @@ mod tests {
         assert!(text.contains("[commands.help]") && text.contains("global_cooldown_secs = 60") && text.contains("permission = \"moderator\""), "{text}");
         let parsed = Config::parse(&text, &path).unwrap();
         assert_eq!(parsed.commands["help"].global_cooldown_secs, Some(60));
+    }
+
+    #[test]
+    fn a_comment_on_an_edited_command_line_survives() {
+        let (store, path, _dir) = store_with("[commands.help]\nglobal_cooldown_secs = 300   # rarely\n");
+        let edit = Edit::Update { name: "help".into(), patch: CommandPatch { global_cooldown_secs: Some(60), ..patch() } };
+        store.edit(edit).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("global_cooldown_secs = 60   # rarely"), "{text}");
     }
 
     #[test]

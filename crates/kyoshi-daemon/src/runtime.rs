@@ -6,8 +6,9 @@ use crate::mascot::MascotService;
 use crate::obs::ObsBridge;
 use crate::pomodoro::PomodoroService;
 use crate::quota::Quota;
+use crate::settings::SettingsStore;
 use crate::storage::{Result, Storage};
-use kyoshi_core::{DaemonInfo, Event, MascotState, StateSnapshot, YoutubeState, YoutubeStatus};
+use kyoshi_core::{Event, MascotState, StateSnapshot, YoutubeState, YoutubeStatus};
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -78,11 +79,18 @@ pub struct Runtime {
     pub live_chat: LiveChat,
     pub youtube: YoutubeHandle,
     pub commands: CommandStore,
+    pub settings: SettingsStore,
     pub shutdown: CancellationToken,
     pub tasks: TaskTracker,
 }
 
 impl Runtime {
+    /// The settings as they are now. `config` is what the daemon started with, and is only right for
+    /// things that can't change while it runs.
+    pub fn cfg(&self) -> Arc<Config> {
+        return self.settings.config();
+    }
+
     pub fn new(config: Config, storage: Storage) -> Self {
         let bus = EventBus::new();
         return Self {
@@ -90,6 +98,7 @@ impl Runtime {
             obs: ObsBridge::new(config.obs.enabled),
             bot: BotHandle::default(),
             commands: CommandStore::new(&config),
+            settings: SettingsStore::new(&config),
             live_chat: LiveChat::default(),
             youtube: YoutubeHandle::new(config.youtube.client_id.is_some(), bus.clone()),
             pomodoro: PomodoroService::new(&config.pomodoro),
@@ -114,7 +123,8 @@ impl Runtime {
         snapshot.obs = self.obs.state();
         snapshot.youtube = self.youtube.get();
         snapshot.commands = self.commands.infos();
-        snapshot.info = DaemonInfo { overlay_port: self.config.overlay.port, hotkeys: self.config.hotkeys.clone() };
+        snapshot.info = self.settings.info();
+        snapshot.settings = self.settings.infos();
         snapshot.quota = self.quota.state(crate::notices::now_ms()).await?;
         return Ok(snapshot);
     }

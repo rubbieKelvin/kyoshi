@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use kyoshi_core::{
-    CommandAction, CommandPatch, CustomCommandSpec, Client, ClientError, Command, MascotAction, MessageKind, ObsAction, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
+    SettingKind, SettingValue, CommandAction, CommandPatch, CustomCommandSpec, Client, ClientError, Command, MascotAction, MessageKind, ObsAction, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
     ServerMessage, StateSnapshot, TaskId,
 };
 
@@ -18,6 +18,9 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   notice rm <id>
   notice clear
   pomo <start|pause|skip|reset>
+  settings                        every setting, its value and whether it needs a restart
+  set <key> <value...>            change a setting (keys as shown by `settings`)
+  reset <key>                     back to the default
   cmd list
   cmd set <name> [on|off] [perm=<role>] [user=<secs>] [global=<secs>] [aliases=a,b]
   cmd add <name> <role> <reply text...>   a custom command that replies in chat
@@ -149,6 +152,30 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
             let enabled = on_off(rest.first().copied());
             client.call(Command::Obs { action: ObsAction::SetFilterEnabled { source: (*source).into(), filter: (*filter).into(), enabled } })?;
         }
+        ["settings"] => {
+            for i in snapshot(&mut client)?.settings {
+                let restart = if i.apply == kyoshi_core::SettingApply::Restart { "  [needs restart]" } else { "" };
+                let changed = if i.customised { "*" } else { " " };
+                let editable = if i.editable { "" } else { "  [read-only]" };
+                println!("{changed} {:<32} {}{restart}{editable}", i.key, i.value.display());
+            }
+        }
+        ["set", key, rest @ ..] if !rest.is_empty() => {
+            let text = rest.join(" ");
+            let info = snapshot(&mut client)?.settings.into_iter().find(|i| i.key == *key).unwrap_or_else(|| fail("no such setting; see `settings`"));
+            let value = match &info.kind {
+                SettingKind::Bool => SettingValue::Bool(match text.as_str() {
+                    "true" | "on" | "yes" => true,
+                    "false" | "off" | "no" => false,
+                    _ => fail("use true or false"),
+                }),
+                SettingKind::Int { .. } => SettingValue::Int(text.parse().unwrap_or_else(|_| fail("expected a whole number"))),
+                SettingKind::Float { .. } => SettingValue::Float(text.parse().unwrap_or_else(|_| fail("expected a number"))),
+                SettingKind::Text | SettingKind::Choice { .. } => SettingValue::Text(text),
+            };
+            client.call(Command::SetSetting { key: (*key).into(), value })?;
+        }
+        ["reset", key] => client.call(Command::ResetSetting { key: (*key).into() })?,
         ["cmd", "list"] => {
             for c in snapshot(&mut client)?.commands {
                 let mark = if c.enabled { "x" } else { " " };

@@ -200,7 +200,8 @@ pub fn help_text(router: &Router<Builtin>) -> String {
 
 pub async fn effects(rt: &Runtime, help: &str, run: &Run<Builtin>) -> Vec<Effect> {
     let storage = &rt.storage;
-    let cfg = &rt.config.notices;
+    let notices = rt.cfg().notices.clone();
+    let cfg = &notices;
     match run.action {
         Builtin::Help => return vec![Effect::Reply(help.to_string())],
         Builtin::Task => {

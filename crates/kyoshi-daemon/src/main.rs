@@ -16,8 +16,10 @@ mod pomodoro;
 mod quota;
 mod router;
 mod runtime;
+mod settings;
 mod storage;
 mod todo;
+mod toml_util;
 
 use auth::TokenSource;
 use config::Config;
@@ -213,6 +215,8 @@ async fn main() {
         }
     }
     rt.commands.attach_file(config::config_path());
+    rt.settings.attach_file(config::config_path());
+    settings::spawn(&rt);
     if let Err(e) = commands::spawn(&rt) {
         tracing::error!("command config: {e}");
         std::process::exit(1);

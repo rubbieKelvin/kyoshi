@@ -2,6 +2,7 @@ use crate::bus::EventBus;
 use crate::config::QuotaConfig;
 use crate::storage::{Result, Storage};
 use kyoshi_core::{Event, QuotaState};
+use std::sync::{Arc, Mutex};
 
 /// YouTube API costs, in quota units.
 pub const COST_INSERT: u32 = 20;
@@ -84,20 +85,35 @@ pub fn next_reset_ms(utc_ms: i64) -> i64 {
 pub struct Quota {
     storage: Storage,
     bus: EventBus,
-    cfg: QuotaConfig,
+    cfg: Arc<Mutex<QuotaConfig>>,
 }
 
 impl Quota {
     pub fn new(storage: Storage, bus: EventBus, cfg: QuotaConfig) -> Self {
-        return Self { storage, bus, cfg };
+        return Self { storage, bus, cfg: Arc::new(Mutex::new(cfg)) };
+    }
+
+    fn config(&self) -> QuotaConfig {
+        return self.cfg.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    }
+
+    /// Takes effect at once; the usage already counted stays.
+    pub fn set_config(&self, cfg: QuotaConfig) {
+        *self.cfg.lock().unwrap_or_else(|e| e.into_inner()) = cfg;
+    }
+
+    /// Tells listeners the state again, after the budget or reserve changed.
+    pub async fn republish(&self, now_ms: i64) {
+        self.publish(now_ms).await;
     }
 
     pub async fn state(&self, now_ms: i64) -> Result<QuotaState> {
         let used = self.storage.quota_used(&pacific_day(now_ms)).await?;
+        let cfg = self.config();
         return Ok(QuotaState {
             used,
-            budget: self.cfg.daily_budget,
-            reserve: self.cfg.reserve,
+            budget: cfg.daily_budget,
+            reserve: cfg.reserve,
             resets_at_ms: next_reset_ms(now_ms),
         });
     }
@@ -112,7 +128,7 @@ impl Quota {
 
     /// The API said the quota is gone, whatever our own count says.
     pub async fn mark_exhausted(&self, now_ms: i64) {
-        match self.storage.raise_quota_usage(&pacific_day(now_ms), self.cfg.daily_budget).await {
+        match self.storage.raise_quota_usage(&pacific_day(now_ms), self.config().daily_budget).await {
             Ok(_) => self.publish(now_ms).await,
             Err(e) => tracing::error!("recording quota exhaustion: {e}"),
         }

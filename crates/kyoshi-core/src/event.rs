@@ -5,6 +5,8 @@ use crate::notice::{Notice, NoticeId};
 use crate::obs::ObsState;
 use crate::pomodoro::{PomodoroPhase, PomodoroState};
 use crate::quota::QuotaState;
+use crate::settings::SettingInfo;
+use crate::state::DaemonInfo;
 use crate::youtube::YoutubeState;
 use crate::todo::{Task, TaskId};
 use serde::{Deserialize, Serialize};
@@ -40,4 +42,6 @@ pub enum Event {
     YoutubeChanged { state: YoutubeState },
     /// The effective chat commands changed (edited in the app or in the config file).
     CommandsChanged { commands: Vec<CommandInfo> },
+    /// A setting changed (in the app or in the config file). `info` carries what clients derive from them.
+    SettingsChanged { settings: Vec<SettingInfo>, info: DaemonInfo },
 }
