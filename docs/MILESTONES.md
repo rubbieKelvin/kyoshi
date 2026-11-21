@@ -97,6 +97,6 @@ Goal: the AI feature, then harden and package for the 4-hour run.
 
 ## Open items from the PRD
 
-- Mascot artist, style and action count (blocks 2.3 and 2.4).
+- ~~Mascot artist, style and action count~~: decided in 2.4, see `docs/MASCOT_ART.md`.
 - Final `!ask` prompt-injection design is post-v1.
 - Twitch and X stay post-v1, but ingest stays platform-neutral from 1.4.

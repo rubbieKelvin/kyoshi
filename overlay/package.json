@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc --noEmit && vite build",
-    "test": "vitest run"
+    "test": "vitest run",
+    "mascot": "node scripts/mascot-sheet.mjs"
   },
   "dependencies": {
     "vue": "^3.5.46"

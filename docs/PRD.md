@@ -341,7 +341,7 @@ The two biggest risks are running out of YouTube quota mid-stream and Apple's tr
 - [x] Which English locales does SpeechTranscriber offer on your Mac, and which one handles your voice best? we only need english
 - [x] Should kyoshid start at login (a launchd agent) or only when the app opens? only when the app opens.
 - [x] Which commands should reply in chat, not just on screen? This sets the quota budget.
-- [ ] Who draws the mascot, in what style, and how many actions does v1 need?
+- [x] Who draws the mascot, in what style, and how many actions does v1 need? (Generated in code, chibi cartoon style, five actions; see `docs/MASCOT_ART.md`.)
 - [x] Should viewers later ask free-text questions (`!ask ...`)? That needs a prompt-injection design before it ships. yes.
 - [x] Will X or Twitch chat be added later? If yes, keep the chat-ingest interface platform-neutral from day one. yes.
 

@@ -1,0 +1,42 @@
+{
+  "frameWidth": 128,
+  "frameHeight": 128,
+  "anims": {
+    "idle": {
+      "row": 0,
+      "frames": 12,
+      "fps": 6,
+      "loop": true
+    },
+    "jump": {
+      "row": 1,
+      "frames": 10,
+      "fps": 12,
+      "loop": false
+    },
+    "wave": {
+      "row": 2,
+      "frames": 12,
+      "fps": 10,
+      "loop": false
+    },
+    "dance": {
+      "row": 3,
+      "frames": 16,
+      "fps": 10,
+      "loop": false
+    },
+    "spin": {
+      "row": 4,
+      "frames": 10,
+      "fps": 12,
+      "loop": false
+    },
+    "sleep": {
+      "row": 5,
+      "frames": 6,
+      "fps": 3,
+      "loop": true
+    }
+  }
+}
