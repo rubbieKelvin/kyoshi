@@ -140,7 +140,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::storage::Storage;
-    use kyoshi_core::{Client, ClientError, CommandError, Event, ModerationAction, Role, StateSnapshot, TaskId};
+    use kyoshi_core::{Client, ClientError, CommandError, Event, MessageKind, ModerationAction, Role, StateSnapshot, TaskId};
 
     async fn start(dir: &Path) -> (Runtime, PathBuf) {
         let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
@@ -200,7 +200,7 @@ mod tests {
         blocking(move || {
             let mut c = Client::connect(&path).unwrap();
             c.next_message().unwrap();
-            c.call(Command::SimulateChat { name: "Ada".into(), role: Role::Member, text: "hello".into() }).unwrap();
+            c.call(Command::SimulateChat { name: "Ada".into(), role: Role::Member, text: "hello".into(), kind: MessageKind::Text }).unwrap();
             let ServerMessage::Event { event: Event::ChatMessage { message } } = c.next_message().unwrap() else { panic!() };
             assert_eq!(message.author.name, "Ada");
             c.call(Command::Moderate { message_id: message.id.clone(), action: ModerationAction::Hide }).unwrap();

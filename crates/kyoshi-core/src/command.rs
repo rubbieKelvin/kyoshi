@@ -1,4 +1,4 @@
-use crate::chat::Role;
+use crate::chat::{MessageKind, Role};
 use crate::todo::TaskId;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +25,16 @@ pub enum Command {
     Moderate { message_id: String, action: ModerationAction },
     SetWordFilter { words: Vec<String> },
     /// Injects a fake chat message through the normal ingest path; for testing without a stream.
-    SimulateChat { name: String, role: Role, text: String },
+    SimulateChat {
+        name: String,
+        role: Role,
+        text: String,
+        #[serde(default = "text_kind")]
+        kind: MessageKind,
+    },
     GetSnapshot,
+}
+
+fn text_kind() -> MessageKind {
+    return MessageKind::Text;
 }

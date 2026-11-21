@@ -21,7 +21,7 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             rt.bus.publish(Event::WordFilterChanged { words });
             return Ok(());
         }
-        Command::SimulateChat { name, role, text } => return simulate_chat(rt, name, role, text).await,
+        Command::SimulateChat { name, role, text, kind } => return simulate_chat(rt, name, role, text, kind).await,
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
         Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),
@@ -34,9 +34,9 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
 static SIM_COUNTER: AtomicU64 = AtomicU64::new(0);
 const MAX_SIM_TEXT_CHARS: usize = 500;
 
-async fn simulate_chat(rt: &Runtime, name: String, role: Role, text: String) -> Result<(), CommandError> {
+async fn simulate_chat(rt: &Runtime, name: String, role: Role, text: String, kind: MessageKind) -> Result<(), CommandError> {
     let (name, text) = (name.trim(), text.trim());
-    if name.is_empty() || text.is_empty() {
+    if name.is_empty() || (text.is_empty() && kind == MessageKind::Text) {
         return Err(CommandError::Invalid { reason: "name and text must not be empty".into() });
     }
     let now_ms = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)) as i64;
@@ -51,7 +51,7 @@ async fn simulate_chat(rt: &Runtime, name: String, role: Role, text: String) -> 
         platform: Platform::YouTube,
         author: Author { id: format!("sim:{}", name.to_lowercase()), name: name.into(), avatar_url: None, badges },
         text: text.chars().take(MAX_SIM_TEXT_CHARS).collect(),
-        kind: MessageKind::Text,
+        kind,
         published_at_ms: now_ms,
     };
     crate::ingest::accept(rt, message).await;
@@ -188,7 +188,7 @@ mod tests {
     async fn simulated_chat_is_stored_and_published_with_role_badges() {
         let rt = rt_with_message().await;
         let mut sub = rt.bus.subscribe();
-        execute(&rt, Command::SimulateChat { name: "Boss".into(), role: Role::Owner, text: " !todo add x ".into() })
+        execute(&rt, Command::SimulateChat { name: "Boss".into(), role: Role::Owner, text: " !todo add x ".into(), kind: MessageKind::Text })
             .await
             .unwrap();
         let Event::ChatMessage { message } = sub.try_recv().unwrap() else { panic!() };
@@ -196,7 +196,11 @@ mod tests {
         assert_eq!(message.author.badges.role(), Role::Owner);
         assert!(message.is_command());
         assert!(rt.storage.message_exists(&message.id).await.unwrap());
-        let bad = Command::SimulateChat { name: " ".into(), role: Role::Everyone, text: "hi".into() };
+        let sc = MessageKind::SuperChat { amount_micros: 5_000_000, currency: "USD".into(), amount_display: "$5.00".into(), tier: 3 };
+        execute(&rt, Command::SimulateChat { name: "Rich".into(), role: Role::Everyone, text: String::new(), kind: sc.clone() }).await.unwrap();
+        let Event::ChatMessage { message } = sub.try_recv().unwrap() else { panic!() };
+        assert_eq!(message.kind, sc);
+        let bad = Command::SimulateChat { name: " ".into(), role: Role::Everyone, text: "hi".into(), kind: MessageKind::Text };
         assert!(matches!(execute(&rt, bad).await, Err(CommandError::Invalid { .. })));
     }
 

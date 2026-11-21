@@ -1,12 +1,16 @@
 //! `kyoshid ctl ...`: drives a running daemon over its socket. Mainly a dev and debugging tool.
 
 use crate::config::Config;
-use kyoshi_core::{Client, ClientError, Command, ModerationAction, Role, ServerMessage, StateSnapshot, TaskId};
+use kyoshi_core::{Client, ClientError, Command, MessageKind, ModerationAction, Role, ServerMessage, StateSnapshot, TaskId};
 
 const USAGE: &str = "usage: kyoshid ctl <command>
   status                          print the current state as JSON
   watch                           stream events as JSON lines
   say <name> <role> <text...>     inject a chat message (role: everyone|member|moderator|owner)
+  superchat <name> <usd> <tier 1-7> [text...]
+  member <name> [level]           new member announcement
+  milestone <name> <months> [text...]
+  gift <name> <count>             membership gift announcement
   todo list
   todo add <text...>
   todo done [id]                  completes the active task when no id is given
@@ -55,7 +59,33 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
             println!("{}", serde_json::to_string(&msg)?);
         },
         ["say", name, role, text @ ..] if !text.is_empty() => {
-            client.call(Command::SimulateChat { name: (*name).into(), role: parse_role(role), text: text.join(" ") })?;
+            let (name, role, text) = ((*name).into(), parse_role(role), text.join(" "));
+            client.call(Command::SimulateChat { name, role, text, kind: MessageKind::Text })?;
+        }
+        ["superchat", name, usd, tier, text @ ..] => {
+            let amount: f64 = usd.parse().unwrap_or_else(|_| fail("usd must be a number"));
+            let kind = MessageKind::SuperChat {
+                amount_micros: (amount * 1_000_000.0) as u64,
+                currency: "USD".into(),
+                amount_display: format!("${amount:.2}"),
+                tier: tier.parse().unwrap_or_else(|_| fail("tier must be 1-7")),
+            };
+            client.call(Command::SimulateChat { name: (*name).into(), role: Role::Everyone, text: text.join(" "), kind })?;
+        }
+        ["member", name, level @ ..] => {
+            let kind = MessageKind::NewMember { level: level.first().map(|l| l.to_string()) };
+            client.call(Command::SimulateChat { name: (*name).into(), role: Role::Member, text: String::new(), kind })?;
+        }
+        ["milestone", name, months, text @ ..] => {
+            let kind = MessageKind::MemberMilestone {
+                level: None,
+                months: months.parse().unwrap_or_else(|_| fail("months must be a number")),
+            };
+            client.call(Command::SimulateChat { name: (*name).into(), role: Role::Member, text: text.join(" "), kind })?;
+        }
+        ["gift", name, count] => {
+            let kind = MessageKind::MembershipGift { count: count.parse().unwrap_or_else(|_| fail("count must be a number")) };
+            client.call(Command::SimulateChat { name: (*name).into(), role: Role::Everyone, text: String::new(), kind })?;
         }
         ["todo", "list"] => {
             let todo = snapshot(&mut client)?.todo;
