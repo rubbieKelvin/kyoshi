@@ -14,6 +14,7 @@ pub enum ConfigError {
 pub struct Config {
     pub logging: LoggingConfig,
     pub overlay: OverlayConfig,
+    pub youtube: YouTubeConfig,
     pub data_dir: PathBuf,
 }
 
@@ -29,9 +30,17 @@ pub struct OverlayConfig {
     pub port: u16,
 }
 
+/// Ingest starts only when `client_id` is set. A blank `live_chat_id` means the active broadcast.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct YouTubeConfig {
+    pub client_id: Option<String>,
+    pub live_chat_id: Option<String>,
+}
+
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), data_dir: default_dir("data") };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), data_dir: default_dir("data") };
     }
 }
 

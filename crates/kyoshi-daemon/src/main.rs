@@ -1,27 +1,17 @@
+mod auth;
 mod bus;
 mod config;
+mod ingest;
+mod runtime;
 mod storage;
 
-use bus::EventBus;
 use config::Config;
+use runtime::Runtime;
 use std::time::Duration;
 use storage::Storage;
-use tokio_util::sync::CancellationToken;
-use tokio_util::task::TaskTracker;
 use tracing_subscriber::EnvFilter;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
-
-/// Shared handles every component gets: bus, shutdown token and task tracker.
-#[derive(Clone)]
-#[allow(dead_code)]
-pub struct Runtime {
-    pub config: std::sync::Arc<Config>,
-    pub bus: EventBus,
-    pub storage: Storage,
-    pub shutdown: CancellationToken,
-    pub tasks: TaskTracker,
-}
 
 async fn termination_signal() {
     use tokio::signal::unix::{SignalKind, signal};
@@ -40,6 +30,49 @@ fn init_logging(level: &str) {
         .init();
 }
 
+/// `kyoshid auth youtube`: signs in and stores tokens in the Keychain.
+async fn run_auth(config: &Config) {
+    if std::env::args().nth(2).as_deref() != Some("youtube") {
+        eprintln!("usage: kyoshid auth youtube");
+        std::process::exit(2);
+    }
+    let Some(client_id) = config.youtube.client_id.as_deref() else {
+        eprintln!("set [youtube] client_id in {}", config::config_path().display());
+        std::process::exit(1);
+    };
+    let secret = match std::env::var("KYOSHI_CLIENT_SECRET") {
+        Ok(s) => s,
+        Err(_) => match auth::client_secret() {
+            Ok(Some(s)) => s,
+            _ => {
+                eprintln!("set KYOSHI_CLIENT_SECRET (it is stored in the Keychain after sign-in)");
+                std::process::exit(1);
+            }
+        },
+    };
+    match auth::login_youtube(client_id, &secret).await {
+        Ok(()) => println!("Signed in. Tokens are in the macOS Keychain."),
+        Err(e) => {
+            eprintln!("sign-in failed: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
+fn start_youtube(rt: &Runtime) {
+    let Some(client_id) = rt.config.youtube.client_id.as_deref() else {
+        tracing::info!("youtube not configured; chat ingest off");
+        return;
+    };
+    match auth::KeychainTokenSource::load(client_id) {
+        Ok(tokens) => {
+            let live_chat_id = rt.config.youtube.live_chat_id.clone().filter(|s| !s.is_empty());
+            ingest::spawn(rt, ingest::youtube::YouTubeIngest::new(tokens, live_chat_id));
+        }
+        Err(e) => tracing::error!("youtube chat ingest off: {e}"),
+    }
+}
+
 #[tokio::main]
 async fn main() {
     let path = config::config_path();
@@ -50,6 +83,10 @@ async fn main() {
             std::process::exit(1);
         }
     };
+    if std::env::args().nth(1).as_deref() == Some("auth") {
+        run_auth(&config).await;
+        return;
+    }
     init_logging(&config.logging.level);
     tracing::info!(config = %path.display(), version = kyoshi_core::PROTOCOL_VERSION, "kyoshid starting");
 
@@ -62,13 +99,8 @@ async fn main() {
     };
     tracing::info!(dir = %config.data_dir.display(), "storage ready");
 
-    let rt = Runtime {
-        config: std::sync::Arc::new(config),
-        bus: EventBus::new(),
-        storage,
-        shutdown: CancellationToken::new(),
-        tasks: TaskTracker::new(),
-    };
+    let rt = Runtime::new(config, storage);
+    start_youtube(&rt);
 
     termination_signal().await;
     tracing::info!("shutting down");
