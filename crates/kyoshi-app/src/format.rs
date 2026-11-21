@@ -1,7 +1,7 @@
 //! Turns daemon state into the short strings the views show. Kept free of UI code so it can be tested.
 
 use kyoshi_core::{
-    ChatMessage, CommandAction, CommandInfo, CommandPatch, Notice, Role, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
+    AuthEntry, ChatMessage, CommandAction, CommandInfo, CommandPatch, Notice, Role, SettingInfo, SettingKind, SettingValue, SignInStatus, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
     YoutubeStatus,
 };
 
@@ -118,6 +118,53 @@ pub fn diff_patch(info: &CommandInfo, e: &Edited) -> CommandPatch {
         }
     }
     return p;
+}
+
+/// Turns what was typed into the value a setting stores, or says what is wrong. The daemon checks the
+/// range too; this only has to get the type right.
+pub fn parse_setting(kind: &SettingKind, text: &str) -> Result<SettingValue, String> {
+    let t = text.trim();
+    return match kind {
+        SettingKind::Int { .. } => t.parse::<i64>().map(SettingValue::Int).map_err(|_| format!("`{t}` is not a whole number")),
+        SettingKind::Float { .. } => match t.parse::<f64>() {
+            Ok(f) if f.is_finite() => Ok(SettingValue::Float(f)),
+            _ => Err(format!("`{t}` is not a number")),
+        },
+        SettingKind::Text | SettingKind::Choice { .. } => Ok(SettingValue::Text(t.to_string())),
+        SettingKind::Bool => Err("a switch is toggled, not typed".into()),
+    };
+}
+
+/// A setting's allowed range, for a hint under its box.
+pub fn range_hint(kind: &SettingKind) -> Option<String> {
+    return match kind {
+        SettingKind::Int { min, max } => Some(format!("{min} to {max}")),
+        SettingKind::Float { min, max } => Some(format!("{min} to {max}")),
+        _ => None,
+    };
+}
+
+/// The settings split into their groups, keeping the order the daemon gave them.
+pub fn groups(settings: &[SettingInfo]) -> Vec<(String, Vec<&SettingInfo>)> {
+    let mut out: Vec<(String, Vec<&SettingInfo>)> = Vec::new();
+    for s in settings {
+        match out.iter_mut().find(|(g, _)| *g == s.group) {
+            Some((_, list)) => list.push(s),
+            None => out.push((s.group.clone(), vec![s])),
+        }
+    }
+    return out;
+}
+
+pub fn sign_in_line(e: &AuthEntry) -> String {
+    return match (e.status, &e.channel, &e.detail) {
+        (SignInStatus::SignedOut, _, _) => "Not signed in".into(),
+        (SignInStatus::SigningIn, _, _) => "Waiting for you to finish in the browser".into(),
+        (SignInStatus::SignedIn, Some(channel), _) => format!("Signed in as {channel}"),
+        (SignInStatus::SignedIn, None, _) => "Signed in".into(),
+        (SignInStatus::Failed, _, Some(why)) => format!("Sign-in failed: {why}"),
+        (SignInStatus::Failed, _, None) => "Sign-in failed".into(),
+    };
 }
 
 pub fn obs_line(o: &ObsState) -> String {
@@ -282,6 +329,59 @@ mod tests {
         assert!(parse_secs("-5", "x").is_err());
         assert_eq!(parse_aliases("!Away, afk  brb,,away"), ["away", "afk", "brb"]);
         assert!(parse_aliases("  ").is_empty());
+    }
+
+    fn setting(key: &str, group: &str, kind: SettingKind) -> SettingInfo {
+        return SettingInfo {
+            key: key.into(),
+            group: group.into(),
+            label: key.into(),
+            description: String::new(),
+            kind,
+            value: SettingValue::Int(0),
+            default: SettingValue::Int(0),
+            apply: kyoshi_core::SettingApply::Live,
+            editable: true,
+            customised: false,
+        };
+    }
+
+    #[test]
+    fn typed_settings_parse_by_kind() {
+        let int = SettingKind::Int { min: 0, max: 10 };
+        assert_eq!(parse_setting(&int, " 7 "), Ok(SettingValue::Int(7)));
+        assert!(parse_setting(&int, "7.5").is_err());
+        assert!(parse_setting(&int, "").is_err());
+        let float = SettingKind::Float { min: 0.0, max: 10.0 };
+        assert_eq!(parse_setting(&float, "2.5"), Ok(SettingValue::Float(2.5)));
+        assert_eq!(parse_setting(&float, "3"), Ok(SettingValue::Float(3.0)));
+        assert!(parse_setting(&float, "NaN").is_err() && parse_setting(&float, "x").is_err());
+        assert_eq!(parse_setting(&SettingKind::Text, "  ctrl+alt+d "), Ok(SettingValue::Text("ctrl+alt+d".into())));
+        assert_eq!(parse_setting(&SettingKind::Text, ""), Ok(SettingValue::Text(String::new())), "blank is allowed, to clear a text setting");
+        assert_eq!(range_hint(&int).as_deref(), Some("0 to 10"));
+        assert_eq!(range_hint(&SettingKind::Text), None);
+    }
+
+    #[test]
+    fn settings_group_in_the_order_given() {
+        let all = vec![
+            setting("a", "General", SettingKind::Text),
+            setting("b", "Bot", SettingKind::Text),
+            setting("c", "General", SettingKind::Text),
+        ];
+        let g = groups(&all);
+        assert_eq!(g.iter().map(|(n, l)| (n.as_str(), l.len())).collect::<Vec<_>>(), [("General", 2), ("Bot", 1)]);
+        assert_eq!(g[0].1.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+    }
+
+    #[test]
+    fn sign_in_states_read_naturally() {
+        let e = |status, channel: Option<&str>, detail: Option<&str>| AuthEntry { status, channel: channel.map(str::to_string), detail: detail.map(str::to_string) };
+        assert_eq!(sign_in_line(&AuthEntry::default()), "Not signed in");
+        assert_eq!(sign_in_line(&e(SignInStatus::SignedIn, Some("My Channel"), None)), "Signed in as My Channel");
+        assert_eq!(sign_in_line(&e(SignInStatus::SignedIn, None, None)), "Signed in");
+        assert_eq!(sign_in_line(&e(SignInStatus::Failed, None, Some("access_denied"))), "Sign-in failed: access_denied");
+        assert!(sign_in_line(&e(SignInStatus::SigningIn, None, None)).contains("browser"));
     }
 
     #[test]

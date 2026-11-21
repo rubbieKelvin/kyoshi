@@ -92,7 +92,13 @@ impl AppState {
                 self.snapshot = s;
                 self.has_snapshot = true;
             }
-            Update::Event(e) => self.snapshot.apply(&e),
+            Update::Event(e) => {
+                self.snapshot.apply(&e);
+                // The hotkey bindings are a setting, so they can change while the app runs.
+                if let (kyoshi_core::Event::SettingsChanged { .. }, Some(h)) = (&e, self.hotkeys.as_mut()) {
+                    h.apply(&self.snapshot.info.hotkeys);
+                }
+            }
             Update::CommandFailed { error, .. } => self.last_error = Some(error),
         }
         self.sync_tray();

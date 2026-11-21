@@ -1,6 +1,6 @@
 use crate::daemon::Connection;
 use crate::pages::commands::{CommandsForm, commands_page};
-use crate::pages::settings::settings_page;
+use crate::pages::settings::{SettingsForm, settings_page};
 use crate::pages::tools::{Inputs, add_notice, add_task, tools_page};
 use crate::pages::{chat::chat_page, live::live_page};
 use crate::state::AppState;
@@ -49,6 +49,7 @@ pub struct Shell {
     state: Entity<AppState>,
     inputs: Inputs,
     commands_form: Entity<CommandsForm>,
+    settings_form: Entity<SettingsForm>,
     page: Page,
     _subscriptions: Vec<Subscription>,
 }
@@ -57,7 +58,12 @@ impl Shell {
     pub fn new(state: Entity<AppState>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let inputs = Inputs::new(window, cx);
         let commands_form = cx.new(|cx| CommandsForm::new(window, cx));
-        let mut subscriptions = vec![cx.observe(&state, |_, _, cx| cx.notify()), cx.observe(&commands_form, |_, _, cx| cx.notify())];
+        let settings_form = cx.new(|cx| SettingsForm::new(window, cx));
+        let mut subscriptions = vec![
+            cx.observe(&state, |_, _, cx| cx.notify()),
+            cx.observe(&commands_form, |_, _, cx| cx.notify()),
+            cx.observe(&settings_form, |_, _, cx| cx.notify()),
+        ];
 
         // Enter in a text box submits it.
         subscriptions.push(cx.subscribe_in(&inputs.task, window, |this, _, ev: &InputEvent, window, cx| {
@@ -85,7 +91,7 @@ impl Shell {
         .detach();
 
         let page = std::env::var("KYOSHI_START_PAGE").ok().and_then(|n| Page::from_name(&n)).unwrap_or(Page::Live);
-        return Self { state, inputs, commands_form, page, _subscriptions: subscriptions };
+        return Self { state, inputs, commands_form, settings_form, page, _subscriptions: subscriptions };
     }
 }
 
@@ -124,7 +130,12 @@ fn placeholder_page(title: &str) -> impl IntoElement {
 }
 
 impl Render for Shell {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.page == Page::Settings {
+            // Fill the boxes with the daemon's current values; it only touches ones that changed.
+            let settings = self.state.read(cx).snapshot.settings.clone();
+            self.settings_form.update(cx, |f, cx| f.sync(&settings, window, cx));
+        }
         let state = self.state.read(cx);
         let status_bar = StatusBar::new()
             .left(connection_tag(&state.connection))
@@ -147,7 +158,7 @@ impl Render for Shell {
             Page::Live => live_page(state).into_any_element(),
             Page::Chat => chat_page(&self.state, cx).into_any_element(),
             Page::Tools => tools_page(&self.state, &self.inputs, cx, now_ms()).into_any_element(),
-            Page::Settings => settings_page(&self.state, cx).into_any_element(),
+            Page::Settings => settings_page(&self.state, &self.settings_form, cx).into_any_element(),
             Page::Commands => commands_page(&self.state, &self.commands_form, cx).into_any_element(),
             other => placeholder_page(other.title()).into_any_element(),
         };
