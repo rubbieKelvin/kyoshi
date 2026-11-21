@@ -1,5 +1,6 @@
 use crate::runtime::Runtime;
 use crate::storage::StorageError;
+use crate::todo;
 use kyoshi_core::{Command, CommandError, Event, ModerationAction};
 
 impl From<StorageError> for CommandError {
@@ -20,8 +21,19 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             return Ok(());
         }
         Command::GetSnapshot => return Ok(()),
-        _ => return Err(CommandError::Invalid { reason: "not supported yet".into() }),
+        Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
+        Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),
+        Command::RemoveTask { id } => return publish(rt, todo::remove(&rt.storage, id).await?),
+        Command::SetActiveTask { id } => return publish(rt, todo::set_active(&rt.storage, id).await?),
+        Command::ReorderTasks { order } => return publish(rt, todo::reorder(&rt.storage, &order).await?),
     }
+}
+
+fn publish(rt: &Runtime, events: Vec<Event>) -> Result<(), CommandError> {
+    for e in events {
+        rt.bus.publish(e);
+    }
+    return Ok(());
 }
 
 async fn moderate(rt: &Runtime, id: String, action: ModerationAction) -> Result<(), CommandError> {
@@ -144,8 +156,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unimplemented_commands_error() {
+    async fn task_commands_go_through_the_todo_service() {
         let rt = rt_with_message().await;
-        assert!(execute(&rt, Command::CompleteTask { id: TaskId(1) }).await.is_err());
+        let mut sub = rt.bus.subscribe();
+        execute(&rt, Command::AddTask { title: "write docs".into() }).await.unwrap();
+        assert!(matches!(sub.try_recv().unwrap(), Event::TaskAdded { .. }));
+        assert!(matches!(sub.try_recv().unwrap(), Event::TaskActivated { id: Some(_) }));
+        assert_eq!(execute(&rt, Command::CompleteTask { id: TaskId(999) }).await, Err(CommandError::NotFound));
     }
 }

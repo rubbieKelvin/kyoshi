@@ -2,6 +2,7 @@ use crate::config::{CommandOverride, Config};
 use crate::router::{CommandDef, Outcome, Router, RouterError, Run};
 use crate::runtime::Runtime;
 use crate::storage::Storage;
+use crate::todo;
 use kyoshi_core::{Event, Role};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -16,6 +17,8 @@ pub enum Builtin {
     Help,
     Task,
     Todo,
+    TodoAdd,
+    TodoDone,
     Pomo,
 }
 
@@ -29,6 +32,7 @@ pub enum Effect {
 fn def(name: &str, aliases: &[&str], user: u64, global: u64, action: Builtin) -> CommandDef<Builtin> {
     return CommandDef {
         name: name.into(),
+        sub: None,
         aliases: aliases.iter().map(|a| a.to_string()).collect(),
         permission: Role::Everyone,
         user_cooldown: Duration::from_secs(user),
@@ -38,12 +42,21 @@ fn def(name: &str, aliases: &[&str], user: u64, global: u64, action: Builtin) ->
     };
 }
 
+fn owner_sub(name: &str, sub: &str, action: Builtin) -> CommandDef<Builtin> {
+    let mut d = def(name, &[], 0, 0, action);
+    d.sub = Some(sub.into());
+    d.permission = Role::Owner;
+    return d;
+}
+
 fn defaults() -> Vec<CommandDef<Builtin>> {
     return vec![
         def("help", &["commands"], 300, 300, Builtin::Help),
         def("task", &[], 30, 10, Builtin::Task),
         def("todo", &[], 30, 15, Builtin::Todo),
         def("pomo", &[], 30, 10, Builtin::Pomo),
+        owner_sub("todo", "add", Builtin::TodoAdd),
+        owner_sub("todo", "done", Builtin::TodoDone),
     ];
 }
 
@@ -67,14 +80,14 @@ fn apply(mut def: CommandDef<Builtin>, o: &CommandOverride) -> CommandDef<Builti
 }
 
 pub fn build_router(overrides: &HashMap<String, CommandOverride>) -> Result<Router<Builtin>, RouterError> {
-    let known: Vec<String> = defaults().into_iter().map(|d| d.name).collect();
+    let known: Vec<String> = defaults().iter().map(|d| d.full_name()).collect();
     for name in overrides.keys().filter(|n| !known.contains(&n.to_lowercase())) {
         tracing::warn!(command = %name, "config overrides an unknown command; ignored");
     }
     let defs = defaults()
         .into_iter()
         .filter_map(|d| {
-            let o = overrides.get(&d.name).cloned().unwrap_or_default();
+            let o = overrides.get(&d.full_name()).cloned().unwrap_or_default();
             if o.enabled == Some(false) {
                 return None;
             }
@@ -87,7 +100,7 @@ pub fn build_router(overrides: &HashMap<String, CommandOverride>) -> Result<Rout
 /// Lists what everyone can use, e.g. "Commands: !task, !todo, !pomo".
 pub fn help_text(router: &Router<Builtin>) -> String {
     let names: Vec<String> =
-        router.defs().filter(|d| d.permission == Role::Everyone).map(|d| format!("!{}", d.name)).collect();
+        router.defs().filter(|d| d.permission == Role::Everyone && d.sub.is_none()).map(|d| format!("!{}", d.name)).collect();
     return format!("Commands: {}", names.join(", "));
 }
 
@@ -105,11 +118,23 @@ pub async fn effects(storage: &Storage, help: &str, run: &Run<Builtin>) -> Vec<E
             };
         }
         Builtin::Todo => return vec![Effect::Event(Event::TodoExpanded { seconds: TODO_EXPAND_SECONDS })],
+        Builtin::TodoAdd => return todo_effects(todo::add(storage, &run.args).await, "!todo add"),
+        Builtin::TodoDone => return todo_effects(todo::complete_active(storage).await, "!todo done"),
         Builtin::Pomo => {
             tracing::debug!("!pomo requested; the timer arrives in milestone 2.2");
             return vec![];
         }
     }
+}
+
+fn todo_effects(result: Result<Vec<Event>, kyoshi_core::CommandError>, what: &str) -> Vec<Effect> {
+    return match result {
+        Ok(events) => events.into_iter().map(Effect::Event).collect(),
+        Err(e) => {
+            tracing::debug!("{what}: {e}");
+            vec![]
+        }
+    };
 }
 
 async fn run_all(rt: &Runtime, help: &str, runs: Vec<Run<Builtin>>) {
@@ -180,12 +205,14 @@ mod tests {
     #[test]
     fn defaults_match_the_prd() {
         let r = build_router(&HashMap::new()).unwrap();
-        let by_name: HashMap<_, _> = r.defs().map(|d| (d.name.as_str(), d)).collect();
+        let by_name: HashMap<_, _> = r.defs().map(|d| (d.full_name(), d)).collect();
         assert_eq!(by_name["help"].aliases, ["commands"]);
         assert_eq!(by_name["help"].global_cooldown, Duration::from_secs(300));
         assert_eq!(by_name["task"].user_cooldown, Duration::from_secs(30));
         assert_eq!(by_name["todo"].global_cooldown, Duration::from_secs(15));
         assert_eq!(help_text(&r), "Commands: !help, !task, !todo, !pomo");
+        let add = r.defs().find(|d| d.full_name() == "todo add").unwrap();
+        assert_eq!((add.permission, add.user_cooldown, add.global_cooldown), (Role::Owner, Duration::ZERO, Duration::ZERO));
     }
 
     #[test]
@@ -199,7 +226,7 @@ mod tests {
         o.insert("bogus".to_string(), CommandOverride::default());
         let r = build_router(&o).unwrap();
         let names: Vec<_> = r.defs().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["task", "todo", "pomo"]);
+        assert_eq!(names, ["task", "todo", "pomo", "todo", "todo"]);
         let task = r.defs().next().unwrap();
         assert_eq!((task.permission, task.global_cooldown, task.aliases.clone()), (Role::Member, Duration::from_secs(1), vec!["t".to_string()]));
     }
@@ -223,6 +250,16 @@ mod tests {
         assert_eq!(effects(&s, "", &run(Builtin::Task)).await, [Effect::Event(Event::TaskHighlighted { id: t.id })]);
         assert_eq!(effects(&s, "", &run(Builtin::Todo)).await, [Effect::Event(Event::TodoExpanded { seconds: 10 })]);
         assert!(effects(&s, "", &run(Builtin::Pomo)).await.is_empty());
+
+        let mut add = run(Builtin::TodoAdd);
+        add.args = "  ship it ".into();
+        let ev = effects(&s, "", &add).await;
+        assert!(matches!(ev[0], Effect::Event(Event::TaskAdded { .. })));
+        assert_eq!(s.todo().await.unwrap().tasks.last().unwrap().title, "ship it");
+        add.args = "  ".into();
+        assert!(effects(&s, "", &add).await.is_empty());
+        let ev = effects(&s, "", &run(Builtin::TodoDone)).await;
+        assert!(matches!(ev[0], Effect::Event(Event::TaskDone { .. })));
     }
 
     #[tokio::test]

@@ -1,32 +1,83 @@
 <script setup lang="ts">
+import { computed, reactive, watch } from "vue";
 import { useKyoshi } from "../shared/socket";
+import { newlyDone, selectItems } from "./view";
 
-const { state } = useKyoshi();
+const EXPAND_FALLBACK_S = 10;
+const HIGHLIGHT_MS = 3000;
+const LINGER_MS = 1600;
+
+const full = new URLSearchParams(location.search).get("mode") === "full";
+const ui = reactive({ expanded: false, highlighted: null as number | null });
+const lingering = reactive(new Set<number>());
+let expandTimer: ReturnType<typeof setTimeout> | undefined;
+let highlightTimer: ReturnType<typeof setTimeout> | undefined;
+
+const { state } = useKyoshi({
+  onEvent(e) {
+    if (e.type === "todo_expanded") {
+      ui.expanded = true;
+      clearTimeout(expandTimer);
+      expandTimer = setTimeout(() => (ui.expanded = false), (e.seconds || EXPAND_FALLBACK_S) * 1000);
+    } else if (e.type === "task_highlighted") {
+      ui.highlighted = e.id;
+      clearTimeout(highlightTimer);
+      highlightTimer = setTimeout(() => (ui.highlighted = null), HIGHLIGHT_MS);
+    }
+  },
+});
+
+// Keep tasks that were just ticked off on screen long enough to play the tick animation.
+const seen = new Map<number, boolean>();
+watch(
+  () => state.todo.tasks.map((t) => `${t.id}:${t.done}`).join(","),
+  () => {
+    for (const id of newlyDone(seen, state.todo.tasks)) {
+      lingering.add(id);
+      setTimeout(() => lingering.delete(id), LINGER_MS);
+    }
+    seen.clear();
+    for (const t of state.todo.tasks) seen.set(t.id, t.done);
+  },
+  { immediate: true },
+);
+
+const view = computed(() => selectItems(state.todo, { expanded: ui.expanded, full, lingering }));
 </script>
 
 <template>
-  <ul class="todo">
-    <li
-      v-for="t in state.todo.tasks"
-      :key="t.id"
-      :class="{ done: t.done, active: t.id === state.todo.active }"
-    >
-      <span class="box">{{ t.done ? "✓" : "" }}</span>
-      {{ t.title }}
-    </li>
-  </ul>
+  <div class="todo">
+    <TransitionGroup tag="ul" name="row" class="list">
+      <li
+        v-for="t in view.items"
+        :key="t.id"
+        :class="{
+          done: t.done,
+          active: t.id === state.todo.active && !t.done,
+          pulse: t.id === ui.highlighted,
+        }"
+      >
+        <span class="box"><span v-if="t.done" class="tick">✓</span></span>
+        <span class="title">{{ t.title }}</span>
+      </li>
+    </TransitionGroup>
+    <div v-if="view.more > 0" class="more">+{{ view.more }} more</div>
+  </div>
 </template>
 
 <style scoped>
 .todo {
+  padding: 12px;
+  font-size: 20px;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.8);
+}
+.list {
   list-style: none;
   margin: 0;
-  padding: 12px;
+  padding: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  font-size: 20px;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.8);
 }
 li {
   display: flex;
@@ -34,20 +85,75 @@ li {
   gap: 10px;
 }
 .box {
-  width: 20px;
-  height: 20px;
+  flex: none;
+  width: 22px;
+  height: 22px;
   border: 2px solid #fff;
-  border-radius: 5px;
-  font-size: 14px;
-  text-align: center;
-  line-height: 16px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+}
+.tick {
+  font-size: 15px;
+  line-height: 1;
+  animation: pop 0.35s ease-out;
 }
 .done {
-  opacity: 0.55;
+  opacity: 0.6;
+}
+.done .title {
   text-decoration: line-through;
+}
+.done .box {
+  background: #0f9d58;
+  border-color: #0f9d58;
 }
 .active {
   font-weight: 700;
   color: #ffd54a;
+}
+.active .box {
+  border-color: #ffd54a;
+}
+.pulse {
+  animation: pulse 0.9s ease-in-out 3;
+}
+.more {
+  margin: 8px 0 0 32px;
+  font-size: 15px;
+  opacity: 0.7;
+}
+.row-enter-active,
+.row-leave-active,
+.row-move {
+  transition: all 0.45s ease;
+}
+.row-enter-from {
+  opacity: 0;
+  transform: translateX(-24px);
+}
+.row-leave-to {
+  opacity: 0;
+  transform: translateX(40px);
+}
+.row-leave-active {
+  position: absolute;
+}
+@keyframes pop {
+  0% {
+    transform: scale(0.2);
+  }
+  70% {
+    transform: scale(1.35);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes pulse {
+  50% {
+    transform: scale(1.06);
+    filter: drop-shadow(0 0 10px #ffd54a);
+  }
 }
 </style>

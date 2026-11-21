@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandDef<A> {
     pub name: String,
+    /// First argument that selects this entry, e.g. `add` in `!todo add`.
+    pub sub: Option<String>,
     pub aliases: Vec<String>,
     pub permission: Role,
     pub user_cooldown: Duration,
@@ -12,6 +14,15 @@ pub struct CommandDef<A> {
     /// How many invocations may wait out the global cooldown; 0 rejects them instead.
     pub queue_cap: usize,
     pub action: A,
+}
+
+impl<A> CommandDef<A> {
+    pub fn full_name(&self) -> String {
+        return match &self.sub {
+            Some(sub) => format!("{} {sub}", self.name),
+            None => self.name.clone(),
+        };
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +69,7 @@ impl<A> Slot<A> {
 /// Parses `!command args`, then checks permission and cooldowns. Pure: time is passed in.
 pub struct Router<A> {
     slots: Vec<Slot<A>>,
-    names: HashMap<String, usize>,
+    names: HashMap<(String, Option<String>), usize>,
 }
 
 /// Splits `!Name rest of line` into a lowercase name and trimmed args.
@@ -77,10 +88,12 @@ impl<A: Clone> Router<A> {
         let mut slots = Vec::with_capacity(defs.len());
         for (i, mut def) in defs.into_iter().enumerate() {
             def.name = def.name.to_lowercase();
+            def.sub = def.sub.map(|s| s.to_lowercase());
             def.aliases = def.aliases.iter().map(|a| a.to_lowercase()).collect();
             for n in std::iter::once(&def.name).chain(def.aliases.iter()) {
-                if names.insert(n.clone(), i).is_some() {
-                    return Err(RouterError::Duplicate(n.clone()));
+                if names.insert((n.clone(), def.sub.clone()), i).is_some() {
+                    let shown = if def.sub.is_some() { format!("{n} {}", def.sub.clone().unwrap_or_default()) } else { n.clone() };
+                    return Err(RouterError::Duplicate(shown));
                 }
             }
             slots.push(Slot { def, last_global: None, last_user: HashMap::new(), queue: VecDeque::new() });
@@ -96,8 +109,13 @@ impl<A: Clone> Router<A> {
         let Some((name, args)) = parse(text) else {
             return Outcome::Unknown;
         };
-        let Some(&i) = self.names.get(&name) else {
-            return Outcome::Unknown;
+        let (first, rest) = args.split_once(char::is_whitespace).unwrap_or((args, ""));
+        let (i, args) = match self.names.get(&(name.clone(), Some(first.to_lowercase()))) {
+            Some(&i) if !first.is_empty() => (i, rest.trim()),
+            _ => match self.names.get(&(name, None)) {
+                Some(&i) => (i, args),
+                None => return Outcome::Unknown,
+            },
         };
         let slot = &mut self.slots[i];
         if role < slot.def.permission {
@@ -110,7 +128,7 @@ impl<A: Clone> Router<A> {
             }
         }
 
-        let run = Run { name: slot.def.name.clone(), action: slot.def.action.clone(), args: args.to_string(), user: user.to_string() };
+        let run = Run { name: slot.def.full_name(), action: slot.def.action.clone(), args: args.to_string(), user: user.to_string() };
         let wait = slot.global_wait(now);
         if wait.is_zero() && slot.queue.is_empty() {
             slot.last_global = Some(now);
@@ -152,6 +170,7 @@ mod tests {
     fn def(name: &str, perm: Role, user: u64, global: u64, cap: usize) -> CommandDef<&'static str> {
         return CommandDef {
             name: name.into(),
+            sub: None,
             aliases: vec![],
             permission: perm,
             user_cooldown: S * user as u32,
@@ -264,6 +283,24 @@ mod tests {
         r.submit("!jump", "a", Role::Everyone, t);
         assert_eq!(r.submit("!jump", "b", Role::Everyone, t), Outcome::Queued { position: 1 });
         assert_eq!(r.submit("!jump", "b", Role::Everyone, t + S), Outcome::UserCooldown(29 * S));
+    }
+
+    #[test]
+    fn subcommands_have_their_own_permission_and_fall_back_to_the_base_command() {
+        let mut add = def("todo", Role::Owner, 0, 0, 0);
+        add.sub = Some("add".into());
+        let mut r = router(vec![def("todo", Role::Everyone, 30, 0, 0), add]);
+        let t = Instant::now();
+
+        let Outcome::Run(run) = r.submit("!todo Add buy milk", "boss", Role::Owner, t) else { panic!() };
+        assert_eq!((run.name.as_str(), run.args.as_str()), ("todo add", "buy milk"));
+        // Not the owner: denied, and must not fall back to the open `!todo`.
+        assert_eq!(r.submit("!todo add x", "viewer", Role::Everyone, t), Outcome::Denied);
+        let Outcome::Run(run) = r.submit("!todo", "viewer", Role::Everyone, t) else { panic!() };
+        assert_eq!(run.name, "todo");
+        // Unknown first word falls back to the base command with args intact.
+        let Outcome::Run(run) = r.submit("!todo whatever", "other", Role::Everyone, t) else { panic!() };
+        assert_eq!((run.name.as_str(), run.args.as_str()), ("todo", "whatever"));
     }
 
     #[test]

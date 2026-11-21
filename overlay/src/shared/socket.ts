@@ -1,6 +1,6 @@
 import { reactive, ref, type Ref } from "vue";
 import { applyEvent, emptySnapshot } from "./reducer";
-import { PROTOCOL_VERSION, type ServerMessage, type StateSnapshot } from "./types";
+import { PROTOCOL_VERSION, type KyoshiEvent, type ServerMessage, type StateSnapshot } from "./types";
 
 const MAX_BACKOFF_MS = 10_000;
 
@@ -10,7 +10,16 @@ export interface Kyoshi {
 }
 
 // Keeps the last known state while disconnected so a stream never flashes empty.
-export function useKyoshi(url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`): Kyoshi {
+export interface Options {
+  url?: string;
+  /** Called after each event is applied; for transient effects such as highlights. */
+  onEvent?: (event: KyoshiEvent) => void;
+}
+
+export function useKyoshi({
+  url = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`,
+  onEvent,
+}: Options = {}): Kyoshi {
   const state = reactive<StateSnapshot>(emptySnapshot());
   const connected = ref(false);
   let backoff = 500;
@@ -34,6 +43,7 @@ export function useKyoshi(url = `${location.protocol === "https:" ? "wss" : "ws"
           return;
         case "event":
           applyEvent(state, msg.event);
+          onEvent?.(msg.event);
           return;
       }
     };
