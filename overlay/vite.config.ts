@@ -1,0 +1,19 @@
+import vue from "@vitejs/plugin-vue";
+import { resolve } from "node:path";
+import { defineConfig } from "vite";
+
+// Served by kyoshid under /overlay/, so each widget is /overlay/<name>.
+export default defineConfig({
+  base: "/overlay/",
+  plugins: [vue()],
+  server: { proxy: { "/ws": { target: "ws://127.0.0.1:7878", ws: true } } },
+  build: {
+    rollupOptions: {
+      input: {
+        index: resolve(import.meta.dirname, "index.html"),
+        chat: resolve(import.meta.dirname, "chat/index.html"),
+        todo: resolve(import.meta.dirname, "todo/index.html"),
+      },
+    },
+  },
+});

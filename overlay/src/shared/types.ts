@@ -1,0 +1,76 @@
+// Mirrors kyoshi-core's serde output. Keep in sync with crates/kyoshi-core and bump PROTOCOL_VERSION there.
+export const PROTOCOL_VERSION = 1;
+
+export type Role = "everyone" | "member" | "moderator" | "owner";
+
+export interface Badges {
+  owner: boolean;
+  moderator: boolean;
+  member: boolean;
+  verified: boolean;
+}
+
+export interface Author {
+  id: string;
+  name: string;
+  avatar_url: string | null;
+  badges: Badges;
+}
+
+export type MessageKind =
+  | { kind: "text" }
+  | { kind: "super_chat"; amount_micros: number; currency: string; amount_display: string; tier: number }
+  | { kind: "new_member"; level: string | null }
+  | { kind: "member_milestone"; level: string | null; months: number }
+  | { kind: "membership_gift"; count: number };
+
+export interface ChatMessage {
+  id: string;
+  platform: string;
+  author: Author;
+  text: string;
+  kind: MessageKind;
+  published_at_ms: number;
+}
+
+export interface ChatEntry {
+  message: ChatMessage;
+  hidden: boolean;
+  highlighted: boolean;
+}
+
+export interface Task {
+  id: number;
+  title: string;
+  done: boolean;
+}
+
+export interface TodoList {
+  tasks: Task[];
+  active: number | null;
+}
+
+export interface StateSnapshot {
+  chat: ChatEntry[];
+  pinned: string | null;
+  word_filter: string[];
+  todo: TodoList;
+}
+
+export type KyoshiEvent =
+  | { type: "chat_message"; message: ChatMessage }
+  | { type: "message_hidden"; id: string; hidden: boolean }
+  | { type: "message_highlighted"; id: string; highlighted: boolean }
+  | { type: "message_pinned"; id: string | null }
+  | { type: "word_filter_changed"; words: string[] }
+  | { type: "task_added"; task: Task }
+  | { type: "task_done"; id: number }
+  | { type: "task_removed"; id: number }
+  | { type: "task_activated"; id: number | null }
+  | { type: "tasks_reordered"; order: number[] };
+
+export type ServerMessage =
+  | { type: "welcome"; protocol_version: number }
+  | { type: "version_mismatch"; server: number; client: number }
+  | { type: "snapshot"; snapshot: StateSnapshot }
+  | { type: "event"; event: KyoshiEvent };

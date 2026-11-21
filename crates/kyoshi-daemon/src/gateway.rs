@@ -41,12 +41,11 @@ pub fn spawn(rt: &Runtime, listener: TcpListener) {
     });
 }
 
+/// `/overlay/<name>` maps to `<name>/index.html` in the Vite build output; `/` and `/overlay/` to its index.
 async fn static_handler(uri: Uri) -> Response {
-    let path = uri.path().trim_start_matches('/');
-    let candidates = [
-        path.to_string(),
-        format!("{}/index.html", path.trim_end_matches('/')).trim_start_matches('/').to_string(),
-    ];
+    let path = uri.path().trim_matches('/');
+    let path = path.strip_prefix("overlay").unwrap_or(path).trim_matches('/');
+    let candidates = [path.to_string(), format!("{path}/index.html").trim_start_matches('/').to_string()];
     for candidate in candidates {
         let candidate = if candidate.is_empty() { "index.html".to_string() } else { candidate };
         if let Some(file) = Overlays::get(&candidate) {
@@ -167,9 +166,11 @@ mod tests {
     async fn serves_embedded_pages_and_404s() {
         let (rt, port) = start().await;
         let http = reqwest::Client::new();
-        let res = http.get(format!("http://127.0.0.1:{port}/")).send().await.unwrap();
-        assert_eq!(res.status(), 200);
-        assert!(res.headers()["content-type"].to_str().unwrap().starts_with("text/html"));
+        for path in ["/", "/overlay", "/overlay/"] {
+            let res = http.get(format!("http://127.0.0.1:{port}{path}")).send().await.unwrap();
+            assert_eq!(res.status(), 200, "{path}");
+            assert!(res.headers()["content-type"].to_str().unwrap().starts_with("text/html"));
+        }
         let res = http.get(format!("http://127.0.0.1:{port}/nope")).send().await.unwrap();
         assert_eq!(res.status(), 404);
         rt.shutdown.cancel();

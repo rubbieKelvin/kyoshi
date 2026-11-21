@@ -1,0 +1,58 @@
+import type { KyoshiEvent, StateSnapshot } from "./types";
+
+export const MAX_CHAT = 200;
+
+export function emptySnapshot(): StateSnapshot {
+  return { chat: [], pinned: null, word_filter: [], todo: { tasks: [], active: null } };
+}
+
+// Events can repeat what a snapshot already contains (see gateway.rs), so every case is idempotent.
+export function applyEvent(s: StateSnapshot, e: KyoshiEvent): void {
+  switch (e.type) {
+    case "chat_message":
+      if (s.chat.some((c) => c.message.id === e.message.id)) return;
+      s.chat.push({ message: e.message, hidden: false, highlighted: false });
+      if (s.chat.length > MAX_CHAT) s.chat.splice(0, s.chat.length - MAX_CHAT);
+      return;
+    case "message_hidden": {
+      const c = s.chat.find((c) => c.message.id === e.id);
+      if (c) c.hidden = e.hidden;
+      return;
+    }
+    case "message_highlighted": {
+      const c = s.chat.find((c) => c.message.id === e.id);
+      if (c) c.highlighted = e.highlighted;
+      return;
+    }
+    case "message_pinned":
+      s.pinned = e.id;
+      return;
+    case "word_filter_changed":
+      s.word_filter = e.words;
+      return;
+    case "task_added":
+      if (!s.todo.tasks.some((t) => t.id === e.task.id)) s.todo.tasks.push(e.task);
+      return;
+    case "task_done": {
+      const t = s.todo.tasks.find((t) => t.id === e.id);
+      if (t) t.done = true;
+      return;
+    }
+    case "task_removed":
+      s.todo.tasks = s.todo.tasks.filter((t) => t.id !== e.id);
+      if (s.todo.active === e.id) s.todo.active = null;
+      return;
+    case "task_activated":
+      s.todo.active = e.id;
+      return;
+    case "tasks_reordered": {
+      const rank = new Map(e.order.map((id, i) => [id, i]));
+      const after = e.order.length;
+      s.todo.tasks = s.todo.tasks
+        .map((t, i) => ({ t, k: rank.get(t.id) ?? after + i }))
+        .sort((a, b) => a.k - b.k)
+        .map((x) => x.t);
+      return;
+    }
+  }
+}
