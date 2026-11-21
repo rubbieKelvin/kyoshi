@@ -3,3 +3,5 @@
 C*DE.md
 /.spike
 *.env
+/helpers/kyoshi-stt/.build
+*.wav
