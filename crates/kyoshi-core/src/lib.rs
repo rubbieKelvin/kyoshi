@@ -3,6 +3,7 @@
 pub mod chat;
 pub mod client;
 pub mod command;
+pub mod commands;
 pub mod event;
 pub mod mascot;
 pub mod notice;
@@ -17,6 +18,7 @@ pub mod youtube;
 
 pub use chat::{Author, Badges, ChatEntry, ChatMessage, MessageKind, Platform, Role};
 pub use client::{Client, ClientError, Sender};
+pub use commands::{CommandAction, CommandInfo, CommandPatch, CustomCommandSpec};
 pub use command::{Command, ModerationAction};
 pub use event::Event;
 pub use pomodoro::{PomodoroAction, PomodoroPhase, PomodoroState, PomodoroStatus};

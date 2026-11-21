@@ -1,5 +1,6 @@
 use crate::runtime::Runtime;
 use crate::storage::StorageError;
+use crate::command_store::Edit;
 use crate::{notices, todo};
 use kyoshi_core::{Author, Badges, ChatMessage, Command, CommandError, Event, MessageKind, ModerationAction, Platform, Role};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -40,6 +41,11 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             }
             return rt.bot.delete(&message_id).map_err(|reason| CommandError::Invalid { reason: reason.into() });
         }
+        Command::UpdateCommand { name, patch } => {
+            return publish_commands(rt, rt.commands.edit(Edit::Update { name, patch }));
+        }
+        Command::AddCustomCommand { spec } => return publish_commands(rt, rt.commands.edit(Edit::Add(spec))),
+        Command::DeleteCustomCommand { name } => return publish_commands(rt, rt.commands.edit(Edit::Delete(name))),
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
         Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),
@@ -73,6 +79,11 @@ async fn simulate_chat(rt: &Runtime, name: String, role: Role, text: String, kin
         published_at_ms: now_ms,
     };
     crate::ingest::accept(rt, message).await;
+    return Ok(());
+}
+
+fn publish_commands(rt: &Runtime, result: Result<Vec<kyoshi_core::CommandInfo>, CommandError>) -> Result<(), CommandError> {
+    rt.bus.publish(Event::CommandsChanged { commands: result? });
     return Ok(());
 }
 
@@ -247,6 +258,32 @@ mod tests {
             execute(&rt, known).await,
             Err(CommandError::Invalid { reason: "the bot account is not signed in".into() })
         );
+    }
+
+    #[tokio::test]
+    async fn command_edits_need_a_config_file_and_publish_the_new_list() {
+        use kyoshi_core::{CommandPatch, CustomCommandSpec};
+        let rt = rt_with_message().await;
+        let add = CustomCommandSpec {
+            name: "brb".into(),
+            aliases: vec![],
+            permission: Role::Everyone,
+            user_cooldown_secs: 0,
+            global_cooldown_secs: 0,
+            actions: vec![],
+        };
+        assert!(matches!(execute(&rt, Command::AddCustomCommand { spec: add.clone() }).await, Err(CommandError::Invalid { .. })));
+
+        let dir = tempfile::tempdir().unwrap();
+        rt.commands.attach_file(dir.path().join("config.toml"));
+        let mut sub = rt.bus.subscribe();
+        execute(&rt, Command::AddCustomCommand { spec: add }).await.unwrap();
+        let Event::CommandsChanged { commands } = sub.try_recv().unwrap() else { panic!() };
+        assert!(commands.iter().any(|c| c.name == "brb" && !c.builtin));
+        let off = CommandPatch { enabled: Some(false), ..Default::default() };
+        execute(&rt, Command::UpdateCommand { name: "help".into(), patch: off }).await.unwrap();
+        assert_eq!(execute(&rt, Command::DeleteCustomCommand { name: "nope".into() }).await, Err(CommandError::NotFound));
+        assert!(rt.snapshot().await.unwrap().commands.iter().any(|c| c.name == "help" && !c.enabled));
     }
 
     #[tokio::test]

@@ -458,7 +458,8 @@ mod tests {
     #[tokio::test]
     async fn custom_commands_run_their_obs_and_reply_actions_in_order() {
         use crate::commands::{Builtin, Effect, effects};
-        use crate::config::{CustomAction, CustomCommand};
+        use crate::config::CustomCommand;
+        use kyoshi_core::CommandAction as CustomAction;
         use crate::router::Run;
         let m = mock().await;
         let config = Config {

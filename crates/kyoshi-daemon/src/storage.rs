@@ -79,6 +79,7 @@ impl Storage {
             obs: Default::default(),
             youtube: Default::default(),
             info: Default::default(),
+            commands: Vec::new(),
         });
     }
 

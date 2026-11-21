@@ -1,8 +1,8 @@
-use crate::config::{CommandOverride, Config, CustomAction, CustomCommand};
+use crate::config::{CommandOverride, CustomCommand};
 use crate::router::{CommandDef, Outcome, Router, RouterError, Run};
 use crate::runtime::Runtime;
 use crate::{notices, todo};
-use kyoshi_core::{Event, MascotAction, PomodoroAction, Role};
+use kyoshi_core::{CommandAction, CommandInfo, Event, MascotAction, PomodoroAction, Role};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
@@ -114,23 +114,81 @@ fn custom_def(index: usize, c: &CustomCommand) -> CommandDef<Builtin> {
     };
 }
 
-pub fn build_router(overrides: &HashMap<String, CommandOverride>, custom: &[CustomCommand]) -> Result<Router<Builtin>, RouterError> {
-    let known: Vec<String> = defaults().iter().map(|d| d.full_name()).collect();
+/// The built-in commands with config overrides applied, and whether each one is enabled.
+fn resolved(overrides: &HashMap<String, CommandOverride>) -> Vec<(CommandDef<Builtin>, bool)> {
+    let known = builtin_names();
     for name in overrides.keys().filter(|n| !known.contains(&n.to_lowercase())) {
         tracing::warn!(command = %name, "config overrides an unknown command; ignored");
     }
-    let defs = defaults()
+    return defaults()
         .into_iter()
-        .filter_map(|d| {
+        .map(|d| {
             let o = overrides.get(&d.full_name()).cloned().unwrap_or_default();
-            if o.enabled == Some(false) {
-                return None;
-            }
-            return Some(apply(d, &o));
+            let enabled = o.enabled != Some(false);
+            return (apply(d, &o), enabled);
         })
+        .collect();
+}
+
+/// Full names of the built-in commands, such as `todo add`.
+pub fn builtin_names() -> Vec<String> {
+    return defaults().iter().map(|d| d.full_name()).collect();
+}
+
+pub fn build_router(overrides: &HashMap<String, CommandOverride>, custom: &[CustomCommand]) -> Result<Router<Builtin>, RouterError> {
+    let defs = resolved(overrides)
+        .into_iter()
+        .filter_map(|(d, enabled)| enabled.then_some(d))
         .chain(custom.iter().enumerate().map(|(i, c)| custom_def(i, c)))
         .collect();
     return Router::new(defs);
+}
+
+fn describe(full_name: &str) -> &'static str {
+    return match full_name {
+        "help" => "Lists the commands everyone can use (replies in chat)",
+        "task" => "Highlights the active task on the to-do overlay",
+        "todo" => "Expands the whole to-do list on the overlay for a few seconds",
+        "pomo" => "Pulses the Pomodoro timer on the overlay",
+        "todo add" => "Adds a task to the end of the list",
+        "todo done" => "Ticks off the active task and promotes the next",
+        "notice" => "Shows a notice on the ticker",
+        "notice clear" => "Clears every notice",
+        "pomo start" => "Starts or resumes the Pomodoro timer",
+        "pomo pause" => "Pauses the Pomodoro timer",
+        "pomo skip" => "Skips to the next Pomodoro phase",
+        "jump" | "wave" | "dance" | "spin" | "sleep" => "Mascot action",
+        "mascot on" => "Lets viewers control the mascot again",
+        "mascot off" => "Kill switch: stops viewers controlling the mascot",
+        _ => "",
+    };
+}
+
+/// Every command as it currently behaves, for showing and editing.
+pub fn infos(overrides: &HashMap<String, CommandOverride>, custom: &[CustomCommand]) -> Vec<CommandInfo> {
+    let builtins = resolved(overrides).into_iter().map(|(d, enabled)| CommandInfo {
+        name: d.full_name(),
+        builtin: true,
+        enabled,
+        aliases: d.aliases.clone(),
+        permission: d.permission,
+        user_cooldown_secs: d.user_cooldown.as_secs(),
+        global_cooldown_secs: d.global_cooldown.as_secs(),
+        actions: Vec::new(),
+        description: describe(&d.full_name()).to_string(),
+    });
+    let customs = custom.iter().map(|c| CommandInfo {
+        name: c.name.trim().trim_start_matches('!').to_lowercase(),
+        builtin: false,
+        enabled: true,
+        aliases: c.aliases.iter().map(|a| a.trim().trim_start_matches('!').to_lowercase()).collect(),
+        permission: c.permission,
+        user_cooldown_secs: c.user_cooldown_secs,
+        global_cooldown_secs: c.global_cooldown_secs,
+        actions: c.actions.clone(),
+        description: String::new(),
+    });
+    return builtins.chain(customs).collect();
 }
 
 /// Lists what everyone can use, e.g. "Commands: !task, !todo, !pomo".
@@ -180,12 +238,12 @@ pub async fn effects(rt: &Runtime, help: &str, run: &Run<Builtin>) -> Vec<Effect
 
 /// Runs a custom command's actions in order. A failing OBS call is logged and the rest still run.
 async fn custom_effects(rt: &Runtime, index: usize) -> Vec<Effect> {
-    let Some(command) = rt.config.custom_commands.get(index) else {
+    let Some(command) = rt.commands.custom(index) else {
         return vec![];
     };
     let mut out = Vec::new();
     for action in &command.actions {
-        if let CustomAction::Reply { text } = action {
+        if let CommandAction::Reply { text } = action {
             out.push(Effect::Reply(text.clone()));
         } else if let Some(obs) = action.obs() {
             if let Err(e) = rt.obs.run(&obs).await {
@@ -223,18 +281,49 @@ async fn run_all(rt: &Runtime, help: &str, runs: Vec<Run<Builtin>>) {
     }
 }
 
-/// Listens for chat commands on the bus and runs them through the router.
-pub fn spawn(rt: &Runtime, config: &Config) -> Result<(), RouterError> {
-    let mut router = build_router(&config.commands, &config.custom_commands)?;
-    let help = help_text(&router);
+const FILE_POLL: Duration = Duration::from_secs(2);
+
+/// Listens for chat commands on the bus and runs them through the router. The router is rebuilt
+/// whenever the command definitions change, and the config file is watched for hand edits.
+pub fn spawn(rt: &Runtime) -> Result<(), RouterError> {
+    let (overrides, customs) = rt.commands.definitions();
+    let mut router = build_router(&overrides, &customs)?;
+    let mut help = help_text(&router);
     let mut events = rt.bus.subscribe();
+    let mut changed = rt.commands.subscribe();
     let rt = rt.clone();
     tracing::info!(%help, "command router ready");
+
+    let watcher = rt.clone();
+    rt.tasks.spawn(async move {
+        let mut poll = tokio::time::interval(FILE_POLL);
+        loop {
+            tokio::select! {
+                _ = watcher.shutdown.cancelled() => return,
+                _ = poll.tick() => {
+                    if let Some(commands) = watcher.commands.reload_if_changed() {
+                        watcher.bus.publish(Event::CommandsChanged { commands });
+                    }
+                }
+            }
+        }
+    });
+
     rt.clone().tasks.spawn(async move {
         let mut tick = tokio::time::interval(TICK);
         loop {
             tokio::select! {
                 _ = rt.shutdown.cancelled() => return,
+                _ = changed.changed() => {
+                    let (overrides, customs) = rt.commands.definitions();
+                    match build_router(&overrides, &customs) {
+                        Ok(r) => {
+                            help = help_text(&r);
+                            router = r;
+                        }
+                        Err(e) => tracing::error!("rebuilding commands: {e}"),
+                    }
+                }
                 _ = tick.tick() => {
                     let ready = router.poll(Instant::now());
                     run_all(&rt, &help, ready).await;
@@ -262,6 +351,7 @@ pub fn spawn(rt: &Runtime, config: &Config) -> Result<(), RouterError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Config;
     use crate::storage::Storage;
     use kyoshi_core::{Author, Badges, ChatMessage, MessageKind, Platform};
 
@@ -329,7 +419,7 @@ mod tests {
             permission,
             user_cooldown_secs: 0,
             global_cooldown_secs: 0,
-            actions: vec![CustomAction::Reply { text: "hi".into() }],
+            actions: vec![CommandAction::Reply { text: "hi".into() }],
         };
     }
 
@@ -404,6 +494,49 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn editing_commands_rebuilds_the_running_router() {
+        use crate::command_store::Edit;
+        use kyoshi_core::CommandPatch;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        // No mascot gap, so a command that runs shows up as a play straight away.
+        let config = Config { mascot: crate::config::MascotConfig { gap_secs: 0.0, ..Default::default() }, ..Config::default() };
+        let rt = Runtime::new(config, Storage::open_memory().await.unwrap());
+        rt.commands.attach_file(path);
+        spawn(&rt).unwrap();
+        let mut sub = rt.bus.subscribe();
+        let none = Badges::default();
+        let plays = |sub: &mut tokio::sync::broadcast::Receiver<Event>| {
+            let mut n = 0;
+            while let Ok(e) = sub.try_recv() {
+                if matches!(e, Event::MascotPlay { .. }) {
+                    n += 1;
+                }
+            }
+            return n;
+        };
+
+        rt.bus.publish(chat("1", "ada", "!jump", none));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(plays(&mut sub), 1, "enabled by default");
+
+        let off = CommandPatch { enabled: Some(false), ..Default::default() };
+        rt.commands.edit(Edit::Update { name: "jump".into(), patch: off }).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        rt.bus.publish(chat("2", "bob", "!jump", none));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(plays(&mut sub), 0, "disabled commands no longer run");
+
+        let on = CommandPatch { enabled: Some(true), ..Default::default() };
+        rt.commands.edit(Edit::Update { name: "jump".into(), patch: on }).unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        rt.bus.publish(chat("3", "cy", "!jump", none));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert_eq!(plays(&mut sub), 1, "and run again once re-enabled");
+        rt.shutdown.cancel();
+    }
+
+    #[tokio::test]
     async fn mascot_commands_share_one_queue_and_the_kill_switch_blocks_chat() {
         let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
         let run = |action| Run { name: "x".into(), action, args: String::new(), user: "u".into() };
@@ -423,7 +556,7 @@ mod tests {
     async fn service_runs_commands_from_the_bus_and_respects_cooldowns() {
         let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
         rt.storage.set_active_task(Some(rt.storage.add_task("a").await.unwrap().id)).await.unwrap();
-        spawn(&rt, &Config::default()).unwrap();
+        spawn(&rt).unwrap();
         let mut sub = rt.bus.subscribe();
 
         let none = Badges::default();

@@ -2,6 +2,7 @@ mod api;
 mod auth;
 mod bot;
 mod bus;
+mod command_store;
 mod commands;
 mod ctl;
 mod config;
@@ -211,7 +212,8 @@ async fn main() {
             std::process::exit(1);
         }
     }
-    if let Err(e) = commands::spawn(&rt, &rt.config) {
+    rt.commands.attach_file(config::config_path());
+    if let Err(e) = commands::spawn(&rt) {
         tracing::error!("command config: {e}");
         std::process::exit(1);
     }

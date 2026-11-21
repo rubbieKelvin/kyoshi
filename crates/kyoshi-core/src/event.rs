@@ -1,4 +1,5 @@
 use crate::chat::ChatMessage;
+use crate::commands::CommandInfo;
 use crate::mascot::MascotAction;
 use crate::notice::{Notice, NoticeId};
 use crate::obs::ObsState;
@@ -37,4 +38,6 @@ pub enum Event {
     QuotaChanged { state: QuotaState },
     ObsChanged { state: ObsState },
     YoutubeChanged { state: YoutubeState },
+    /// The effective chat commands changed (edited in the app or in the config file).
+    CommandsChanged { commands: Vec<CommandInfo> },
 }

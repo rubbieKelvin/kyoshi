@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use kyoshi_core::{
-    Client, ClientError, Command, MascotAction, MessageKind, ObsAction, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
+    CommandAction, CommandPatch, CustomCommandSpec, Client, ClientError, Command, MascotAction, MessageKind, ObsAction, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
     ServerMessage, StateSnapshot, TaskId,
 };
 
@@ -18,6 +18,10 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   notice rm <id>
   notice clear
   pomo <start|pause|skip|reset>
+  cmd list
+  cmd set <name> [on|off] [perm=<role>] [user=<secs>] [global=<secs>] [aliases=a,b]
+  cmd add <name> <role> <reply text...>   a custom command that replies in chat
+  cmd rm <name>                           deletes a custom command
   obs scene <name>
   obs source <scene> <source> [on|off]   no on/off toggles
   obs filter <source> <filter> [on|off]
@@ -145,6 +149,45 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
             let enabled = on_off(rest.first().copied());
             client.call(Command::Obs { action: ObsAction::SetFilterEnabled { source: (*source).into(), filter: (*filter).into(), enabled } })?;
         }
+        ["cmd", "list"] => {
+            for c in snapshot(&mut client)?.commands {
+                let mark = if c.enabled { "x" } else { " " };
+                let kind = if c.builtin { "" } else { "  (custom)" };
+                let aliases = if c.aliases.is_empty() { String::new() } else { format!("  aliases: {}", c.aliases.join(", ")) };
+                println!("[{mark}] !{:<14} {:<10?} user {:>3}s  global {:>3}s{aliases}{kind}", c.name, c.permission, c.user_cooldown_secs, c.global_cooldown_secs);
+            }
+        }
+        ["cmd", "set", rest @ ..] if !rest.is_empty() => {
+            let is_setting = |t: &&str| matches!(*t, "on" | "off") || t.contains('=');
+            let name = rest.iter().take_while(|t| !is_setting(t)).copied().collect::<Vec<_>>().join(" ");
+            let mut patch = CommandPatch::default();
+            for t in rest.iter().skip_while(|t| !is_setting(t)) {
+                match t.split_once('=') {
+                    None => patch.enabled = Some(*t == "on"),
+                    Some(("perm", v)) => patch.permission = Some(parse_role(v)),
+                    Some(("user", v)) => patch.user_cooldown_secs = Some(v.parse().unwrap_or_else(|_| fail("user= needs seconds"))),
+                    Some(("global", v)) => patch.global_cooldown_secs = Some(v.parse().unwrap_or_else(|_| fail("global= needs seconds"))),
+                    Some(("aliases", v)) => patch.aliases = Some(v.split(',').filter(|a| !a.is_empty()).map(str::to_string).collect()),
+                    Some(_) => fail(USAGE),
+                }
+            }
+            if name.is_empty() {
+                fail(USAGE);
+            }
+            client.call(Command::UpdateCommand { name, patch })?;
+        }
+        ["cmd", "add", name, role, text @ ..] if !text.is_empty() => {
+            let spec = CustomCommandSpec {
+                name: (*name).into(),
+                aliases: vec![],
+                permission: parse_role(role),
+                user_cooldown_secs: 0,
+                global_cooldown_secs: 0,
+                actions: vec![CommandAction::Reply { text: text.join(" ") }],
+            };
+            client.call(Command::AddCustomCommand { spec })?;
+        }
+        ["cmd", "rm", name] => client.call(Command::DeleteCustomCommand { name: (*name).into() })?,
         ["pomo", action] => {
             let action = match *action {
                 "start" => PomodoroAction::Start,

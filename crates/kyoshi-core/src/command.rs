@@ -1,4 +1,5 @@
 use crate::chat::{MessageKind, Role};
+use crate::commands::{CommandPatch, CustomCommandSpec};
 use crate::mascot::MascotAction;
 use crate::notice::{NoticeId, NoticeMode};
 use crate::obs::ObsAction;
@@ -47,6 +48,10 @@ pub enum Command {
     Obs { action: ObsAction },
     /// Deletes a chat message on YouTube through the bot (moderator) account; costs quota.
     DeleteMessage { message_id: String },
+    /// Edits a built-in or custom chat command in the config file and applies it at once.
+    UpdateCommand { name: String, patch: CommandPatch },
+    AddCustomCommand { spec: CustomCommandSpec },
+    DeleteCustomCommand { name: String },
     GetSnapshot,
 }
 

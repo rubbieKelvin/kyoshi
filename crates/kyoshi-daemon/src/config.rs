@@ -1,4 +1,4 @@
-use kyoshi_core::{NoticeMode, ObsAction, Role};
+use kyoshi_core::{CommandAction, NoticeMode, Role};
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -85,35 +85,11 @@ pub struct CustomCommand {
     pub user_cooldown_secs: u64,
     #[serde(default)]
     pub global_cooldown_secs: u64,
-    pub actions: Vec<CustomAction>,
+    pub actions: Vec<CommandAction>,
 }
 
 fn everyone() -> Role {
     return Role::Everyone;
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum CustomAction {
-    Reply { text: String },
-    SwitchScene { scene: String },
-    SetSourceVisible { scene: String, source: String, visible: Option<bool> },
-    SetFilterEnabled { source: String, filter: String, enabled: Option<bool> },
-}
-
-impl CustomAction {
-    pub fn obs(&self) -> Option<ObsAction> {
-        return match self {
-            CustomAction::Reply { .. } => None,
-            CustomAction::SwitchScene { scene } => Some(ObsAction::SwitchScene { scene: scene.clone() }),
-            CustomAction::SetSourceVisible { scene, source, visible } => {
-                Some(ObsAction::SetSourceVisible { scene: scene.clone(), source: source.clone(), visible: *visible })
-            }
-            CustomAction::SetFilterEnabled { source, filter, enabled } => {
-                Some(ObsAction::SetFilterEnabled { source: source.clone(), filter: filter.clone(), enabled: *enabled })
-            }
-        };
-    }
 }
 
 /// YouTube's default is 10,000 units a day. Replies stop once fewer than `reserve` units remain.
@@ -252,6 +228,7 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use kyoshi_core::ObsAction;
 
     #[test]
     fn empty_file_gives_defaults() {

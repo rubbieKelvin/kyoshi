@@ -1,6 +1,7 @@
 use crate::bus::EventBus;
 use crate::config::Config;
 use crate::bot::BotHandle;
+use crate::command_store::CommandStore;
 use crate::mascot::MascotService;
 use crate::obs::ObsBridge;
 use crate::pomodoro::PomodoroService;
@@ -76,6 +77,7 @@ pub struct Runtime {
     pub bot: BotHandle,
     pub live_chat: LiveChat,
     pub youtube: YoutubeHandle,
+    pub commands: CommandStore,
     pub shutdown: CancellationToken,
     pub tasks: TaskTracker,
 }
@@ -87,6 +89,7 @@ impl Runtime {
             quota: Quota::new(storage.clone(), bus.clone(), config.quota.clone()),
             obs: ObsBridge::new(config.obs.enabled),
             bot: BotHandle::default(),
+            commands: CommandStore::new(&config),
             live_chat: LiveChat::default(),
             youtube: YoutubeHandle::new(config.youtube.client_id.is_some(), bus.clone()),
             pomodoro: PomodoroService::new(&config.pomodoro),
@@ -110,6 +113,7 @@ impl Runtime {
         snapshot.mascot = MascotState { enabled: self.mascot.enabled() };
         snapshot.obs = self.obs.state();
         snapshot.youtube = self.youtube.get();
+        snapshot.commands = self.commands.infos();
         snapshot.info = DaemonInfo { overlay_port: self.config.overlay.port };
         snapshot.quota = self.quota.state(crate::notices::now_ms()).await?;
         return Ok(snapshot);
