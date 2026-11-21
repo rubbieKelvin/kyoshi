@@ -19,6 +19,7 @@ pub struct Config {
     pub youtube: YouTubeConfig,
     pub commands: HashMap<String, CommandOverride>,
     pub data_dir: PathBuf,
+    pub socket_path: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -55,7 +56,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), data_dir: default_dir("data") };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 
@@ -71,13 +72,8 @@ impl Default for OverlayConfig {
     }
 }
 
-fn app_support() -> PathBuf {
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
-    return home.join("Library/Application Support/Kyoshi");
-}
-
 fn default_dir(name: &str) -> PathBuf {
-    return app_support().join(name);
+    return kyoshi_core::paths::app_support_dir().join(name);
 }
 
 /// `KYOSHI_CONFIG` overrides the default location.
@@ -85,7 +81,7 @@ pub fn config_path() -> PathBuf {
     if let Some(p) = std::env::var_os("KYOSHI_CONFIG") {
         return PathBuf::from(p);
     }
-    return app_support().join("config.toml");
+    return kyoshi_core::paths::app_support_dir().join("config.toml");
 }
 
 impl Config {

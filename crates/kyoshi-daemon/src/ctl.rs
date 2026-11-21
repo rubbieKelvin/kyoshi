@@ -1,0 +1,106 @@
+//! `kyoshid ctl ...`: drives a running daemon over its socket. Mainly a dev and debugging tool.
+
+use crate::config::Config;
+use kyoshi_core::{Client, ClientError, Command, ModerationAction, Role, ServerMessage, StateSnapshot, TaskId};
+
+const USAGE: &str = "usage: kyoshid ctl <command>
+  status                          print the current state as JSON
+  watch                           stream events as JSON lines
+  say <name> <role> <text...>     inject a chat message (role: everyone|member|moderator|owner)
+  todo list
+  todo add <text...>
+  todo done [id]                  completes the active task when no id is given
+  todo rm <id>
+  todo active <id|none>
+  chat <hide|unhide|highlight|unhighlight|pin|unpin> <message-id>
+  filter [words...]               replaces the word filter (no words clears it)";
+
+fn fail(msg: &str) -> ! {
+    eprintln!("{msg}");
+    std::process::exit(2);
+}
+
+fn parse_id(s: Option<&String>) -> TaskId {
+    return match s.and_then(|s| s.parse::<u64>().ok()) {
+        Some(id) => TaskId(id),
+        None => fail("expected a numeric task id"),
+    };
+}
+
+fn parse_role(s: &str) -> Role {
+    return match s {
+        "everyone" => Role::Everyone,
+        "member" => Role::Member,
+        "moderator" => Role::Moderator,
+        "owner" => Role::Owner,
+        _ => fail("role must be everyone, member, moderator or owner"),
+    };
+}
+
+fn snapshot(client: &mut Client) -> Result<StateSnapshot, ClientError> {
+    loop {
+        if let ServerMessage::Snapshot { snapshot } = client.next_message()? {
+            return Ok(snapshot);
+        }
+    }
+}
+
+fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
+    let mut client = Client::connect(&config.socket_path)?;
+    let a: Vec<&str> = args.iter().map(String::as_str).collect();
+    match a.as_slice() {
+        ["status"] => println!("{}", serde_json::to_string_pretty(&snapshot(&mut client)?)?),
+        ["watch"] => loop {
+            let msg = client.next_message()?;
+            println!("{}", serde_json::to_string(&msg)?);
+        },
+        ["say", name, role, text @ ..] if !text.is_empty() => {
+            client.call(Command::SimulateChat { name: (*name).into(), role: parse_role(role), text: text.join(" ") })?;
+        }
+        ["todo", "list"] => {
+            let todo = snapshot(&mut client)?.todo;
+            for t in &todo.tasks {
+                let mark = if t.done { "x" } else if todo.active == Some(t.id) { ">" } else { " " };
+                println!("[{mark}] {:>3}  {}", t.id.0, t.title);
+            }
+        }
+        ["todo", "add", text @ ..] if !text.is_empty() => client.call(Command::AddTask { title: text.join(" ") })?,
+        ["todo", "done"] => {
+            let Some(id) = snapshot(&mut client)?.todo.active else { fail("no active task") };
+            client.call(Command::CompleteTask { id })?;
+        }
+        ["todo", "done", id] => client.call(Command::CompleteTask { id: parse_id(Some(&id.to_string())) })?,
+        ["todo", "rm", id] => client.call(Command::RemoveTask { id: parse_id(Some(&id.to_string())) })?,
+        ["todo", "active", "none"] => client.call(Command::SetActiveTask { id: None })?,
+        ["todo", "active", id] => client.call(Command::SetActiveTask { id: Some(parse_id(Some(&id.to_string()))) })?,
+        ["chat", action, id] => {
+            let action = match *action {
+                "hide" => ModerationAction::Hide,
+                "unhide" => ModerationAction::Unhide,
+                "highlight" => ModerationAction::Highlight,
+                "unhighlight" => ModerationAction::Unhighlight,
+                "pin" => ModerationAction::Pin,
+                "unpin" => ModerationAction::Unpin,
+                _ => fail(USAGE),
+            };
+            client.call(Command::Moderate { message_id: (*id).into(), action })?;
+        }
+        ["filter", words @ ..] => {
+            client.call(Command::SetWordFilter { words: words.iter().map(|w| w.to_string()).collect() })?;
+        }
+        _ => fail(USAGE),
+    }
+    return Ok(());
+}
+
+pub fn main(config: &Config, args: &[String]) {
+    if let Err(e) = run(config, args) {
+        match e {
+            ClientError::Io(ref io) if io.kind() == std::io::ErrorKind::NotFound || io.kind() == std::io::ErrorKind::ConnectionRefused => {
+                eprintln!("kyoshid is not running (socket {})", config.socket_path.display());
+            }
+            other => eprintln!("error: {other}"),
+        }
+        std::process::exit(1);
+    }
+}

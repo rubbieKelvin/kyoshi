@@ -1,7 +1,8 @@
 use crate::runtime::Runtime;
 use crate::storage::StorageError;
 use crate::todo;
-use kyoshi_core::{Command, CommandError, Event, ModerationAction};
+use kyoshi_core::{Author, Badges, ChatMessage, Command, CommandError, Event, MessageKind, ModerationAction, Platform, Role};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 impl From<StorageError> for CommandError {
     fn from(e: StorageError) -> Self {
@@ -20,6 +21,7 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             rt.bus.publish(Event::WordFilterChanged { words });
             return Ok(());
         }
+        Command::SimulateChat { name, role, text } => return simulate_chat(rt, name, role, text).await,
         Command::GetSnapshot => return Ok(()),
         Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
         Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),
@@ -27,6 +29,33 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         Command::SetActiveTask { id } => return publish(rt, todo::set_active(&rt.storage, id).await?),
         Command::ReorderTasks { order } => return publish(rt, todo::reorder(&rt.storage, &order).await?),
     }
+}
+
+static SIM_COUNTER: AtomicU64 = AtomicU64::new(0);
+const MAX_SIM_TEXT_CHARS: usize = 500;
+
+async fn simulate_chat(rt: &Runtime, name: String, role: Role, text: String) -> Result<(), CommandError> {
+    let (name, text) = (name.trim(), text.trim());
+    if name.is_empty() || text.is_empty() {
+        return Err(CommandError::Invalid { reason: "name and text must not be empty".into() });
+    }
+    let now_ms = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0)) as i64;
+    let badges = Badges {
+        owner: role == Role::Owner,
+        moderator: role == Role::Moderator,
+        member: role == Role::Member,
+        verified: false,
+    };
+    let message = ChatMessage {
+        id: format!("sim-{now_ms}-{}", SIM_COUNTER.fetch_add(1, Ordering::Relaxed)),
+        platform: Platform::YouTube,
+        author: Author { id: format!("sim:{}", name.to_lowercase()), name: name.into(), avatar_url: None, badges },
+        text: text.chars().take(MAX_SIM_TEXT_CHARS).collect(),
+        kind: MessageKind::Text,
+        published_at_ms: now_ms,
+    };
+    crate::ingest::accept(rt, message).await;
+    return Ok(());
 }
 
 fn publish(rt: &Runtime, events: Vec<Event>) -> Result<(), CommandError> {
@@ -153,6 +182,22 @@ mod tests {
         let expected = vec!["Spam".to_string(), "scam".to_string()];
         assert_eq!(rt.storage.word_filter().await.unwrap(), expected);
         assert_eq!(sub.try_recv().unwrap(), Event::WordFilterChanged { words: expected });
+    }
+
+    #[tokio::test]
+    async fn simulated_chat_is_stored_and_published_with_role_badges() {
+        let rt = rt_with_message().await;
+        let mut sub = rt.bus.subscribe();
+        execute(&rt, Command::SimulateChat { name: "Boss".into(), role: Role::Owner, text: " !todo add x ".into() })
+            .await
+            .unwrap();
+        let Event::ChatMessage { message } = sub.try_recv().unwrap() else { panic!() };
+        assert_eq!(message.text, "!todo add x");
+        assert_eq!(message.author.badges.role(), Role::Owner);
+        assert!(message.is_command());
+        assert!(rt.storage.message_exists(&message.id).await.unwrap());
+        let bad = Command::SimulateChat { name: " ".into(), role: Role::Everyone, text: "hi".into() };
+        assert!(matches!(execute(&rt, bad).await, Err(CommandError::Invalid { .. })));
     }
 
     #[tokio::test]

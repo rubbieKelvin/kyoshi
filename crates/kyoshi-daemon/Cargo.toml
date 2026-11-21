@@ -23,6 +23,7 @@ reqwest.workspace = true
 keyring.workspace = true
 time.workspace = true
 axum.workspace = true
+futures-util.workspace = true
 rust-embed.workspace = true
 tonic = { version = "0.14.9", features = ["tls-native-roots"] }
 tonic-prost = "0.14.9"
@@ -34,7 +35,6 @@ path = "src/main.rs"
 [dev-dependencies]
 tempfile = "3.27.0"
 tokio-tungstenite = "0.26"
-futures-util = "0.3"
 tokio-stream = "0.1.19"
 
 [build-dependencies]

@@ -1,13 +1,16 @@
 //! Events, commands and state shared by kyoshid and the Kyoshi app.
 
 pub mod chat;
+pub mod client;
 pub mod command;
 pub mod event;
+pub mod paths;
 pub mod protocol;
 pub mod state;
 pub mod todo;
 
 pub use chat::{Author, Badges, ChatEntry, ChatMessage, MessageKind, Platform, Role};
+pub use client::{Client, ClientError};
 pub use command::{Command, ModerationAction};
 pub use event::Event;
 pub use protocol::{ClientMessage, CommandError, ServerMessage};

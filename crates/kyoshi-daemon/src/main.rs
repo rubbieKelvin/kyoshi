@@ -1,6 +1,8 @@
+mod api;
 mod auth;
 mod bus;
 mod commands;
+mod ctl;
 mod config;
 mod dispatch;
 mod gateway;
@@ -88,6 +90,11 @@ async fn main() {
             std::process::exit(1);
         }
     };
+    if std::env::args().nth(1).as_deref() == Some("ctl") {
+        let args: Vec<String> = std::env::args().skip(2).collect();
+        ctl::main(&config, &args);
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("auth") {
         run_auth(&config).await;
         return;
@@ -105,6 +112,13 @@ async fn main() {
     tracing::info!(dir = %config.data_dir.display(), "storage ready");
 
     let rt = Runtime::new(config, storage);
+    match api::bind(&rt.config.socket_path).await {
+        Ok(listener) => api::spawn(&rt, listener, rt.config.socket_path.clone()),
+        Err(e) => {
+            tracing::error!("binding socket {}: {e}", rt.config.socket_path.display());
+            std::process::exit(1);
+        }
+    }
     match gateway::bind(rt.config.overlay.port).await {
         Ok(listener) => gateway::spawn(&rt, listener),
         Err(e) => {

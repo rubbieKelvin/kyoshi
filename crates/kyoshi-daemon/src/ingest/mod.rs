@@ -36,16 +36,21 @@ pub fn spawn<I: ChatIngest>(rt: &Runtime, mut source: I) {
         }
     });
 
-    let (storage, bus) = (rt.storage.clone(), rt.bus.clone());
-    rt.tasks.spawn(async move {
+    let rt = rt.clone();
+    rt.clone().tasks.spawn(async move {
         while let Some(message) = rx.recv().await {
-            match storage.insert_message(&message).await {
-                Ok(true) => bus.publish(Event::ChatMessage { message }),
-                Ok(false) => {}
-                Err(e) => tracing::error!("storing chat message {}: {e}", message.id),
-            }
+            accept(&rt, message).await;
         }
     });
+}
+
+/// Stores a message and publishes it unless it was already stored.
+pub async fn accept(rt: &Runtime, message: ChatMessage) {
+    match rt.storage.insert_message(&message).await {
+        Ok(true) => rt.bus.publish(Event::ChatMessage { message }),
+        Ok(false) => {}
+        Err(e) => tracing::error!("storing chat message {}: {e}", message.id),
+    }
 }
 
 #[cfg(test)]
