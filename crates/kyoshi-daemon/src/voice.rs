@@ -102,7 +102,7 @@ impl VoiceHandle {
 }
 
 /// Where the helper binary is: the configured path, `KYOSHI_STT`, next to the daemon, or the
-/// development build under `helpers/`.
+/// development build under `kyoshi-stt/`.
 pub fn helper_path(configured: Option<&str>) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(p) = configured.filter(|p| !p.trim().is_empty()) {
@@ -116,7 +116,7 @@ pub fn helper_path(configured: Option<&str>) -> Option<PathBuf> {
             candidates.push(dir.join("kyoshi-stt"));
             for up in dir.ancestors().take(4) {
                 for profile in ["release", "debug"] {
-                    candidates.push(up.join("helpers/kyoshi-stt/.build").join(profile).join("kyoshi-stt"));
+                    candidates.push(up.join("kyoshi-stt/.build").join(profile).join("kyoshi-stt"));
                 }
             }
         }
@@ -544,7 +544,7 @@ done
     #[ignore]
     async fn real_helper_starts_listens_and_stops() {
         let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
-        assert!(helper_path(None).is_some(), "build helpers/kyoshi-stt first");
+        assert!(helper_path(None).is_some(), "build kyoshi-stt first");
         rt.youtube.set_status(YoutubeStatus::Live, None);
         spawn(&rt);
         assert!(wait_for(&rt, VoiceStatus::Listening).await, "{:?}", rt.voice.get());

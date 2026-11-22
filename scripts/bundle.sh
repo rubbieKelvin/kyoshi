@@ -21,14 +21,14 @@ echo "==> kyoshid and the app (release)"
 cargo build --release -p kyoshi-daemon -p kyoshi-app
 
 echo "==> kyoshi-stt (release)"
-(cd helpers/kyoshi-stt && swift build -c release >/dev/null)
+(cd kyoshi-stt && swift build -c release >/dev/null)
 
 echo "==> assembling $APP"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp target/release/kyoshi "$APP/Contents/MacOS/Kyoshi"
 cp target/release/kyoshid "$APP/Contents/MacOS/kyoshid"
-cp helpers/kyoshi-stt/.build/release/kyoshi-stt "$APP/Contents/MacOS/kyoshi-stt"
+cp kyoshi-stt/.build/release/kyoshi-stt "$APP/Contents/MacOS/kyoshi-stt"
 sed "s/@VERSION@/$VERSION/g" packaging/Info.plist.in > "$APP/Contents/Info.plist"
 
 ICONSET="$(mktemp -d)/Kyoshi.iconset"

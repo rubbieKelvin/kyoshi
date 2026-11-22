@@ -32,7 +32,7 @@ mascot:
 
 # Build the speech helper.
 stt:
-    cd helpers/kyoshi-stt && swift build
+    cd kyoshi-stt && swift build
 
 # Build everything for development, including the GPUI app.
 build: overlay stt
@@ -61,4 +61,4 @@ open-bundle:
 # Remove build output and the bundle.
 clean:
     cargo clean
-    rm -rf dist overlay/dist helpers/kyoshi-stt/.build
+    rm -rf dist overlay/dist kyoshi-stt/.build
