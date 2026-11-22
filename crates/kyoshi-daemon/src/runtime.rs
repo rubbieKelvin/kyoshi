@@ -82,6 +82,7 @@ pub struct Runtime {
     pub bot: BotHandle,
     pub live_chat: LiveChat,
     pub youtube: YoutubeHandle,
+    pub voice: crate::voice::VoiceHandle,
     pub commands: CommandStore,
     pub settings: SettingsStore,
     /// Where passwords and tokens live: the Keychain in the daemon, memory in tests.
@@ -176,6 +177,7 @@ impl Runtime {
             restart: Arc::default(),
             live_chat: LiveChat::default(),
             youtube: YoutubeHandle::new(config.youtube.client_id.is_some(), bus.clone()),
+            voice: crate::voice::VoiceHandle::new(bus.clone()),
             pomodoro: PomodoroService::new(&config.pomodoro),
             mascot: MascotService::new(&config.mascot),
             config: Arc::new(config),
@@ -197,6 +199,7 @@ impl Runtime {
         snapshot.mascot = MascotState { enabled: self.mascot.enabled() };
         snapshot.obs = self.obs.state();
         snapshot.youtube = self.youtube.get();
+        snapshot.voice = self.voice.get();
         snapshot.commands = self.commands.infos();
         snapshot.info = self.settings.info();
         snapshot.settings = self.settings.infos();

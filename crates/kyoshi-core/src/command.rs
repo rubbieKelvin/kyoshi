@@ -70,6 +70,8 @@ pub enum Command {
     /// Looks for the live broadcast now and starts reading its chat.
     ConnectYoutube,
     DisconnectYoutube,
+    /// Pauses or resumes the voice log; while paused nothing is recorded or transcribed.
+    SetVoicePaused { paused: bool },
     /// Restarts kyoshid, for the settings that need it.
     RestartDaemon,
     GetSnapshot,

@@ -16,6 +16,7 @@ pub mod quota;
 pub mod settings;
 pub mod state;
 pub mod todo;
+pub mod voice;
 pub mod youtube;
 
 pub use chat::{Author, Badges, ChatEntry, ChatMessage, MessageKind, Platform, Role};
@@ -32,6 +33,7 @@ pub use notice::{Notice, NoticeId, NoticeMode};
 pub use protocol::{ClientMessage, CommandError, ServerMessage};
 pub use settings::{SettingApply, SettingInfo, SettingKind, SettingValue};
 pub use state::{DaemonInfo, HotkeyBindings, StateSnapshot};
+pub use voice::{VoiceState, VoiceStatus};
 pub use youtube::{YoutubeState, YoutubeStatus};
 pub use todo::{Task, TaskId, TodoList};
 

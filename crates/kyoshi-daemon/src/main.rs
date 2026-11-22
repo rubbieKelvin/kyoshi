@@ -21,6 +21,7 @@ mod signin;
 mod storage;
 mod supervisor;
 mod todo;
+mod voice;
 mod toml_util;
 
 use auth::{SecretStore, TokenSource};
@@ -218,6 +219,7 @@ async fn main() {
     notices::spawn_expiry(&rt);
     pomodoro::spawn(&rt);
     supervisor::spawn(&rt);
+    voice::spawn(&rt);
 
     tokio::select! {
         _ = termination_signal() => {}

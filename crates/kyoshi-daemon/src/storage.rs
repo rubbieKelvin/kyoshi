@@ -78,6 +78,7 @@ impl Storage {
             quota: Default::default(),
             obs: Default::default(),
             youtube: Default::default(),
+            voice: Default::default(),
             info: Default::default(),
             commands: Vec::new(),
             settings: Vec::new(),

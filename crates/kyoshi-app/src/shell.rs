@@ -155,7 +155,7 @@ impl Render for Shell {
             .child(menu);
 
         let content = match self.page {
-            Page::Live => live_page(state).into_any_element(),
+            Page::Live => live_page(&self.state, state).into_any_element(),
             Page::Chat => chat_page(&self.state, cx).into_any_element(),
             Page::Tools => tools_page(&self.state, &self.inputs, cx, now_ms()).into_any_element(),
             Page::Settings => settings_page(&self.state, &self.settings_form, cx).into_any_element(),

@@ -84,6 +84,8 @@ fn specs() -> Vec<Spec> {
         spec("obs.enabled", "OBS", "Control OBS", "Connects to OBS's WebSocket server.", Bool, Live, |c| SettingValue::Bool(c.obs.enabled)),
         spec("obs.host", "OBS", "OBS host", "", Text, Live, |c| SettingValue::Text(c.obs.host.clone())),
         spec("obs.port", "OBS", "OBS port", "", int(1, 65535), Live, |c| SettingValue::Int(i64::from(c.obs.port))),
+        spec("voice.enabled", "Voice log", "Voice log", "Listens to the microphone and transcribes it while you are live, so the stream can be summarised.", Bool, Live, |c| SettingValue::Bool(c.voice.enabled)),
+        spec("voice.locale", "Voice log", "Spoken language", "The language you speak, such as en-US.", Text, Live, |c| SettingValue::Text(c.voice.locale.clone())),
         spec("hotkeys.tick_task", "Hotkeys", "Tick off the active task", "For example ctrl+alt+cmd+d. Leave blank for none.", Text, Live, |c| SettingValue::Text(c.hotkeys.tick_task.clone())),
         spec("hotkeys.start_pomodoro", "Hotkeys", "Start the Pomodoro", "For example ctrl+alt+cmd+p. Leave blank for none.", Text, Live, |c| SettingValue::Text(c.hotkeys.start_pomodoro.clone())),
     ];

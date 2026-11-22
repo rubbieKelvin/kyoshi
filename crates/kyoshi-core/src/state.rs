@@ -9,6 +9,7 @@ use crate::pomodoro::PomodoroState;
 use crate::quota::QuotaState;
 use crate::settings::SettingInfo;
 use crate::todo::TodoList;
+use crate::voice::VoiceState;
 use crate::youtube::YoutubeState;
 use serde::{Deserialize, Serialize};
 
@@ -53,6 +54,7 @@ pub struct StateSnapshot {
     pub quota: QuotaState,
     pub obs: ObsState,
     pub youtube: YoutubeState,
+    pub voice: VoiceState,
     pub info: DaemonInfo,
     pub commands: Vec<CommandInfo>,
     pub settings: Vec<SettingInfo>,
@@ -129,6 +131,7 @@ impl StateSnapshot {
             Event::QuotaChanged { state } => self.quota = *state,
             Event::ObsChanged { state } => self.obs = state.clone(),
             Event::YoutubeChanged { state } => self.youtube = state.clone(),
+            Event::VoiceChanged { state } => self.voice = state.clone(),
             Event::CommandsChanged { commands } => self.commands = commands.clone(),
             Event::AuthChanged { auth } => self.auth = auth.clone(),
             Event::SecretsChanged { secrets } => self.secrets = *secrets,

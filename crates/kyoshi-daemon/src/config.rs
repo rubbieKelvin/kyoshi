@@ -24,6 +24,7 @@ pub struct Config {
     pub quota: QuotaConfig,
     pub bot: BotConfig,
     pub obs: ObsConfig,
+    pub voice: VoiceConfig,
     pub hotkeys: HotkeyBindings,
     pub custom_commands: Vec<CustomCommand>,
     pub data_dir: PathBuf,
@@ -70,6 +71,22 @@ pub struct ObsConfig {
 impl Default for ObsConfig {
     fn default() -> Self {
         return Self { enabled: false, host: "127.0.0.1".into(), port: 4455 };
+    }
+}
+
+/// The voice log: `kyoshi-stt` listens to the microphone only while a broadcast is live and the log is
+/// not paused. `helper_path` overrides where the helper binary is looked for.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct VoiceConfig {
+    pub enabled: bool,
+    pub locale: String,
+    pub helper_path: Option<String>,
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        return Self { enabled: true, locale: "en-US".into(), helper_path: None };
     }
 }
 
@@ -185,7 +202,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), voice: VoiceConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 

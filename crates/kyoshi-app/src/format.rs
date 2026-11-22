@@ -2,7 +2,7 @@
 
 use kyoshi_core::{
     AuthEntry, ChatMessage, CommandAction, CommandInfo, CommandPatch, Notice, Role, SettingInfo, SettingKind, SettingValue, SignInStatus, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
-    YoutubeStatus,
+    VoiceState, VoiceStatus, YoutubeStatus,
 };
 
 pub fn pomodoro_line(p: &PomodoroState) -> String {
@@ -178,6 +178,27 @@ pub fn obs_line(o: &ObsState) -> String {
         Some(scene) => format!("{status}, scene {scene}"),
         None => status.to_string(),
     };
+}
+
+pub fn voice_line(v: &VoiceState) -> String {
+    let status = match v.status {
+        VoiceStatus::Idle => "off until you go live".to_string(),
+        VoiceStatus::Starting => "starting".to_string(),
+        VoiceStatus::Listening => "listening".to_string(),
+        VoiceStatus::Paused => "paused".to_string(),
+        VoiceStatus::NeedsPermission => "needs microphone access (System Settings, Privacy & Security, Microphone)".to_string(),
+        VoiceStatus::Restarting => "restarting".to_string(),
+        VoiceStatus::Unavailable => "not available".to_string(),
+        VoiceStatus::Failed => "stopped".to_string(),
+    };
+    let mut line = match &v.detail {
+        Some(d) => format!("{status}: {d}"),
+        None => status,
+    };
+    if v.restarts > 0 {
+        line.push_str(&format!(" ({} restarts)", v.restarts));
+    }
+    return line;
 }
 
 pub fn youtube_line(y: &YoutubeState) -> String {
@@ -399,6 +420,15 @@ mod tests {
         assert!(parse_minutes("soon").is_err());
         assert!(parse_minutes("-3").is_err());
         assert!(parse_minutes("NaN").is_err());
+    }
+
+    #[test]
+    fn voice_status_says_what_to_do() {
+        assert_eq!(voice_line(&VoiceState::default()), "off until you go live");
+        let v = VoiceState { status: VoiceStatus::Restarting, detail: Some("the helper stopped (exit 3)".into()), restarts: 2 };
+        assert_eq!(voice_line(&v), "restarting: the helper stopped (exit 3) (2 restarts)");
+        let v = VoiceState { status: VoiceStatus::NeedsPermission, ..VoiceState::default() };
+        assert!(voice_line(&v).contains("System Settings"));
     }
 
     #[test]

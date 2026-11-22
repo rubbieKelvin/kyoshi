@@ -61,6 +61,10 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             rt.disconnect_youtube();
             return Ok(());
         }
+        Command::SetVoicePaused { paused } => {
+            rt.voice.set_paused(paused);
+            return Ok(());
+        }
         Command::RestartDaemon => {
             rt.request_restart();
             return Ok(());
