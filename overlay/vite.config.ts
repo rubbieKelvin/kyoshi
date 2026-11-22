@@ -16,6 +16,7 @@ export default defineConfig({
         mascot: resolve(import.meta.dirname, "mascot/index.html"),
         pomodoro: resolve(import.meta.dirname, "pomodoro/index.html"),
         ticker: resolve(import.meta.dirname, "ticker/index.html"),
+        answer: resolve(import.meta.dirname, "answer/index.html"),
       },
     },
   },

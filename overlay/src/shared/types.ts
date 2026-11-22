@@ -69,6 +69,15 @@ export interface PomodoroState {
   ends_at_ms: number | null;
 }
 
+export type AnswerKind = "whatsup" | "about";
+
+export interface Answer {
+  kind: AnswerKind;
+  text: string;
+  as_of: string | null;
+  seconds: number;
+}
+
 export type MascotAction = "jump" | "wave" | "dance" | "spin" | "sleep";
 
 export interface StateSnapshot {
@@ -99,6 +108,7 @@ export type KyoshiEvent =
   | { type: "pomodoro_changed"; state: PomodoroState }
   | { type: "pomodoro_phase_changed"; phase: PomodoroPhase }
   | { type: "pomodoro_highlighted" }
+  | { type: "answer_shown"; answer: Answer }
   | { type: "mascot_play"; action: MascotAction }
   | { type: "mascot_enabled_changed"; enabled: boolean };
 

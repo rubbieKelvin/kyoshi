@@ -84,6 +84,7 @@ pub struct Runtime {
     pub youtube: YoutubeHandle,
     pub voice: crate::voice::VoiceHandle,
     pub digest: crate::digest::DigestHandle,
+    pub answers: crate::answer::AnswerCache,
     pub commands: CommandStore,
     pub settings: SettingsStore,
     /// Where passwords and tokens live: the Keychain in the daemon, memory in tests.
@@ -180,6 +181,7 @@ impl Runtime {
             youtube: YoutubeHandle::new(config.youtube.client_id.is_some(), bus.clone()),
             voice: crate::voice::VoiceHandle::new(bus.clone()),
             digest: crate::digest::DigestHandle::new(bus.clone()),
+            answers: Default::default(),
             pomodoro: PomodoroService::new(&config.pomodoro),
             mascot: MascotService::new(&config.mascot),
             config: Arc::new(config),

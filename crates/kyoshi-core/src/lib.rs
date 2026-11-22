@@ -34,7 +34,7 @@ pub use notice::{Notice, NoticeId, NoticeMode};
 pub use protocol::{ClientMessage, CommandError, ServerMessage};
 pub use settings::{SettingApply, SettingInfo, SettingKind, SettingValue};
 pub use state::{DaemonInfo, HotkeyBindings, StateSnapshot};
-pub use summary::{SummaryInfo, SummaryState};
+pub use summary::{Answer, AnswerKind, SummaryInfo, SummaryState};
 pub use voice::{VoiceState, VoiceStatus};
 pub use youtube::{YoutubeState, YoutubeStatus};
 pub use todo::{Task, TaskId, TodoList};

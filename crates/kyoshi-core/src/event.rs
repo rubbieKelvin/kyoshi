@@ -8,7 +8,7 @@ use crate::pomodoro::{PomodoroPhase, PomodoroState};
 use crate::quota::QuotaState;
 use crate::settings::SettingInfo;
 use crate::state::DaemonInfo;
-use crate::summary::SummaryState;
+use crate::summary::{Answer, SummaryState};
 use crate::voice::VoiceState;
 use crate::youtube::YoutubeState;
 use crate::todo::{Task, TaskId};
@@ -45,6 +45,8 @@ pub enum Event {
     YoutubeChanged { state: YoutubeState },
     VoiceChanged { state: VoiceState },
     SummaryChanged { state: SummaryState },
+    /// A viewer asked `!whatsup` or `!about`; the answer is momentary, so it is not in the snapshot.
+    AnswerShown { answer: Answer },
     /// The effective chat commands changed (edited in the app or in the config file).
     CommandsChanged { commands: Vec<CommandInfo> },
     AuthChanged { auth: AuthState },

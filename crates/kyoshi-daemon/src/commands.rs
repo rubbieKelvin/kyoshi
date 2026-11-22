@@ -2,7 +2,7 @@ use crate::config::{CommandOverride, CustomCommand};
 use crate::router::{CommandDef, Outcome, Router, RouterError, Run};
 use crate::runtime::Runtime;
 use crate::{notices, todo};
-use kyoshi_core::{CommandAction, CommandInfo, Event, MascotAction, PomodoroAction, Role};
+use kyoshi_core::{AnswerKind, CommandAction, CommandInfo, Event, MascotAction, PomodoroAction, Role};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
@@ -21,6 +21,8 @@ pub enum Builtin {
     Notice,
     NoticeClear,
     Pomo,
+    Whatsup,
+    About,
     PomoStart,
     PomoPause,
     PomoSkip,
@@ -64,6 +66,8 @@ fn defaults() -> Vec<CommandDef<Builtin>> {
         def("task", &[], 30, 10, Builtin::Task),
         def("todo", &[], 30, 15, Builtin::Todo),
         def("pomo", &[], 30, 10, Builtin::Pomo),
+        def("whatsup", &[], 60, 30, Builtin::Whatsup),
+        def("about", &[], 60, 30, Builtin::About),
         staff("todo", Some("add"), Role::Owner, Builtin::TodoAdd),
         staff("todo", Some("done"), Role::Owner, Builtin::TodoDone),
         staff("notice", None, Role::Moderator, Builtin::Notice),
@@ -150,6 +154,8 @@ fn describe(full_name: &str) -> &'static str {
         "task" => "Highlights the active task on the to-do overlay",
         "todo" => "Expands the whole to-do list on the overlay for a few seconds",
         "pomo" => "Pulses the Pomodoro timer on the overlay",
+        "whatsup" => "Shows a short summary of the last few minutes on the answer overlay",
+        "about" => "Shows a short summary of the whole stream on the answer overlay",
         "todo add" => "Adds a task to the end of the list",
         "todo done" => "Ticks off the active task and promotes the next",
         "notice" => "Shows a notice on the ticker",
@@ -224,6 +230,14 @@ pub async fn effects(rt: &Runtime, help: &str, run: &Run<Builtin>) -> Vec<Effect
         }
         Builtin::NoticeClear => return todo_effects(notices::clear(storage).await, "!notice clear"),
         Builtin::Pomo => return vec![Effect::Event(Event::PomodoroHighlighted)],
+        Builtin::Whatsup => {
+            crate::answer::ask(rt, AnswerKind::Whatsup);
+            return vec![];
+        }
+        Builtin::About => {
+            crate::answer::ask(rt, AnswerKind::About);
+            return vec![];
+        }
         Builtin::PomoStart => return pomo(rt, PomodoroAction::Start),
         Builtin::PomoPause => return pomo(rt, PomodoroAction::Pause),
         Builtin::PomoSkip => return pomo(rt, PomodoroAction::Skip),
@@ -377,7 +391,7 @@ mod tests {
         assert_eq!(by_name["help"].global_cooldown, Duration::from_secs(300));
         assert_eq!(by_name["task"].user_cooldown, Duration::from_secs(30));
         assert_eq!(by_name["todo"].global_cooldown, Duration::from_secs(15));
-        assert_eq!(help_text(&r), "Commands: !help, !task, !todo, !pomo, !jump, !wave, !dance, !spin, !sleep");
+        assert_eq!(help_text(&r), "Commands: !help, !task, !todo, !pomo, !whatsup, !about, !jump, !wave, !dance, !spin, !sleep");
         let add = r.defs().find(|d| d.full_name() == "todo add").unwrap();
         assert_eq!((add.permission, add.user_cooldown, add.global_cooldown), (Role::Owner, Duration::ZERO, Duration::ZERO));
         assert_eq!(by_name["notice"].permission, Role::Moderator);
@@ -401,7 +415,7 @@ mod tests {
         o.insert("bogus".to_string(), CommandOverride::default());
         let r = build_router(&o, &[]).unwrap();
         let names: Vec<_> = r.defs().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["task", "todo", "pomo", "todo", "todo", "notice", "notice", "pomo", "pomo", "pomo", "jump", "wave", "dance", "spin", "sleep", "mascot", "mascot"]);
+        assert_eq!(names, ["task", "todo", "pomo", "whatsup", "about", "todo", "todo", "notice", "notice", "pomo", "pomo", "pomo", "jump", "wave", "dance", "spin", "sleep", "mascot", "mascot"]);
         let task = r.defs().next().unwrap();
         assert_eq!((task.permission, task.global_cooldown, task.aliases.clone()), (Role::Member, Duration::from_secs(1), vec!["t".to_string()]));
     }

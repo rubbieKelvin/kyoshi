@@ -19,3 +19,23 @@ pub struct SummaryState {
     /// Estimated spend on summaries for this stream, in millionths of a US dollar.
     pub spend_micro_usd: u64,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnswerKind {
+    /// `!whatsup`: what is happening right now.
+    Whatsup,
+    /// `!about`: what the whole stream is about.
+    About,
+}
+
+/// A short answer to a viewer's `!whatsup` or `!about`, shown on `/overlay/answer`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answer {
+    pub kind: AnswerKind,
+    pub text: String,
+    /// How old the summary behind it is, such as "8 minutes ago"; only set when it is noticeably stale.
+    pub as_of: Option<String>,
+    /// How long the overlay keeps it up.
+    pub seconds: u32,
+}

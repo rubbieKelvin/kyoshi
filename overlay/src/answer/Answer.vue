@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { useKyoshi } from "../shared/socket";
+import type { Answer } from "../shared/types";
+import { asOf, heading } from "./view";
+
+const current = ref<Answer | null>(null);
+let hideTimer: ReturnType<typeof setTimeout> | undefined;
+
+useKyoshi({
+  onEvent(e) {
+    if (e.type !== "answer_shown") return;
+    current.value = e.answer;
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(() => (current.value = null), e.answer.seconds * 1000);
+  },
+});
+</script>
+
+<template>
+  <Transition name="pop">
+    <div v-if="current" :key="current.text" class="card" :class="current.kind">
+      <div class="head">
+        <span class="title">{{ heading(current.kind) }}</span>
+        <span v-if="current.as_of" class="age">{{ asOf(current.as_of) }}</span>
+      </div>
+      <p class="text">{{ current.text }}</p>
+    </div>
+  </Transition>
+</template>
+
+<style scoped>
+.card {
+  --accent: #4aa8ff;
+  width: 560px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: rgb(10 12 18 / 0.82);
+  border-left: 5px solid var(--accent);
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+}
+.about {
+  --accent: #b388ff;
+}
+.head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+.title {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--accent);
+}
+.age {
+  font-size: 13px;
+  opacity: 0.7;
+}
+.text {
+  margin: 6px 0 0;
+  font-size: 22px;
+  line-height: 1.3;
+}
+.pop-enter-active,
+.pop-leave-active {
+  transition: opacity 0.3s ease, transform 0.3s ease;
+}
+.pop-enter-from,
+.pop-leave-to {
+  opacity: 0;
+  transform: translateY(12px);
+}
+</style>

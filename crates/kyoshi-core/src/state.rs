@@ -147,6 +147,7 @@ impl StateSnapshot {
             | Event::TodoExpanded { .. }
             | Event::PomodoroPhaseChanged { .. }
             | Event::PomodoroHighlighted
+            | Event::AnswerShown { .. }
             | Event::MascotPlay { .. } => {}
         }
     }

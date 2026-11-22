@@ -101,6 +101,8 @@ pub struct SummaryConfig {
     pub timeout_secs: u64,
     /// How often a rolling summary is written while there is something new to summarise.
     pub interval_minutes: f64,
+    /// How long an answer to `!whatsup` or `!about` stays on screen.
+    pub answer_seconds: u32,
     /// What the stream is about, given to the summariser as context.
     pub stream_title: String,
     pub rate_input_hit: f64,
@@ -115,6 +117,7 @@ impl Default for SummaryConfig {
             base_url: "https://api.deepseek.com".into(),
             timeout_secs: 30,
             interval_minutes: 5.0,
+            answer_seconds: 12,
             stream_title: String::new(),
             rate_input_hit: 0.006,
             rate_input_miss: 0.30,

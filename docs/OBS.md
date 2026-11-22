@@ -12,6 +12,7 @@ Needs OBS 28 or later (Browser Sources are built in). Tested setup: OBS 33.
 | --- | --- | --- | --- |
 | Kyoshi Chat | `http://127.0.0.1:7878/overlay/chat` | 480 x 700 | bottom left |
 | Kyoshi To-do | `http://127.0.0.1:7878/overlay/todo` | 480 x 320 | top right |
+| Kyoshi Answer (add by hand) | `http://127.0.0.1:7878/overlay/answer` | 600 x 200 | bottom centre; shows `!whatsup` and `!about` answers for 12 s |
 | Test Backdrop | (grey colour source) | full canvas | behind both; hide it for a real stream |
 
 To add an overlay to an existing scene instead: add a **Browser** source, paste the URL, set the size, and leave "Custom CSS" as it is.

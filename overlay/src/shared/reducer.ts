@@ -79,6 +79,7 @@ export function applyEvent(s: StateSnapshot, e: KyoshiEvent): void {
     case "todo_expanded":
     case "pomodoro_phase_changed":
     case "pomodoro_highlighted":
+    case "answer_shown":
     case "mascot_play":
       return;
   }
