@@ -30,6 +30,7 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   auth                            who is signed in
   connect | disconnect            start or stop reading YouTube chat
   restart                         restart kyoshid
+  stop                            shut kyoshid down
   cmd list
   cmd set <name> [on|off] [perm=<role>] [user=<secs>] [global=<secs>] [aliases=a,b]
   cmd add <name> <role> <reply text...>   a custom command that replies in chat
@@ -243,6 +244,7 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
         ["voice", "toggle"] => client.call(Command::ToggleVoicePaused)?,
         ["voice", "wipe"] => client.call(Command::WipeVoiceLog)?,
         ["voice", "resume"] => client.call(Command::SetVoicePaused { paused: false })?,
+        ["stop"] => client.call(Command::StopDaemon)?,
         ["restart"] => client.call(Command::RestartDaemon)?,
         ["cmd", "list"] => {
             for c in snapshot(&mut client)?.commands {

@@ -158,6 +158,15 @@ impl Runtime {
         });
     }
 
+    /// Shuts the daemon down cleanly, without starting it again.
+    pub fn request_stop(&self) {
+        let shutdown = self.shutdown.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            shutdown.cancel();
+        });
+    }
+
     pub fn restart_requested(&self) -> bool {
         return self.restart.load(Ordering::Relaxed);
     }

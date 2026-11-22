@@ -59,6 +59,7 @@ From a **second account** (a friend, or another Google account) unless noted.
 ## 7. The app while streaming
 
 - [ ] The global hotkeys (⌃⌥⌘D tick task, ⌃⌥⌘P start Pomodoro) work with OBS in front.
+- [ ] **Bundle (3.10):** run `scripts/bundle.sh`, then `open dist/Kyoshi.app` from Finder. macOS asks for microphone access in Kyoshi's name; the Live view starts with kyoshid already running; quitting from the menu-bar icon offers to stop it too, and choosing to keep it leaves chat commands and overlays working.
 - [ ] **Health (3.9):** the Live view's "Before you go live" list is all OK before you start; after about a week the Google sign-in shows Fix with "expired" and Sign in repairs it; pressing Connect runs the checks again. Denying microphone access in System Settings turns Microphone red, and Open System Settings takes you to the right pane.
 - [ ] **Voice log (3.2):** when the broadcast goes live the Live view's Voice log row changes to `listening` (macOS asks for microphone access the first time); Pause stops it, Resume restarts it, and ending the stream returns it to `off until you go live`. `pgrep kyoshi-stt` shows the helper only while listening.
 - [ ] **Privacy (3.7):** ⌃⌥⌘M pauses and resumes the voice log with OBS in front; while it listens the menu bar shows "● REC"; the Live view's Wipe voice log button (press twice) empties the transcript and summaries.

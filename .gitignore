@@ -6,3 +6,4 @@ C*DE.md
 /helpers/kyoshi-stt/.build
 *.wav
 *.log
+/dist

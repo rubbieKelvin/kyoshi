@@ -84,6 +84,8 @@ pub enum Command {
     WipeVoiceLog,
     /// Restarts kyoshid, for the settings that need it.
     RestartDaemon,
+    /// Shuts kyoshid down cleanly; the app asks this when you quit and choose to stop it too.
+    StopDaemon,
     GetSnapshot,
 }
 

@@ -1,6 +1,7 @@
 mod daemon;
 mod format;
 mod hotkeys;
+mod launch;
 mod pages;
 mod shell;
 mod state;
@@ -31,6 +32,13 @@ fn show_window(cx: &mut App, state: &Entity<AppState>) {
 
 fn main() {
     let socket = kyoshi_core::paths::socket_path();
+    // Start kyoshid if it isn't running; the connection retries until it answers.
+    let start_socket = socket.clone();
+    std::thread::spawn(move || {
+        if let launch::Launch::Unavailable(why) = launch::ensure_daemon(&start_socket) {
+            eprintln!("not starting kyoshid: {why}");
+        }
+    });
     gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(move |cx| {
         gpui_kit::init(cx);
 
@@ -75,7 +83,20 @@ fn main() {
                 };
                 match action {
                     TrayAction::Show => cx.update(|cx| show_window(cx, &menu_state)),
-                    TrayAction::Quit => cx.update(|cx| cx.quit()),
+                    TrayAction::Quit => {
+                        // Offer to stop the daemon too, but only if there is one to stop.
+                        let connected = menu_state.update(cx, |s, _| s.connection == daemon::Connection::Connected);
+                        let choice = if connected { cx.background_executor().spawn(async { launch::ask_quit() }).await } else { launch::QuitChoice::KeepDaemon };
+                        match choice {
+                            launch::QuitChoice::Cancel => {}
+                            launch::QuitChoice::KeepDaemon => cx.update(|cx| cx.quit()),
+                            launch::QuitChoice::StopDaemon => {
+                                menu_state.update(cx, |s, _| s.send(kyoshi_core::Command::StopDaemon));
+                                cx.background_executor().timer(std::time::Duration::from_millis(600)).await;
+                                cx.update(|cx| cx.quit());
+                            }
+                        }
+                    }
                     other => menu_state.update(cx, |s, cx| {
                         s.on_tray(other);
                         cx.notify();

@@ -97,6 +97,10 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             return Ok(());
         }
         Command::WipeVoiceLog => return wipe_voice_log(rt).await,
+        Command::StopDaemon => {
+            rt.request_stop();
+            return Ok(());
+        }
         Command::RestartDaemon => {
             rt.request_restart();
             return Ok(());

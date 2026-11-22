@@ -76,6 +76,26 @@ fn health_section(entity: &Entity<AppState>, state: &AppState) -> impl IntoEleme
     return section;
 }
 
+/// Shown when kyoshid isn't running: a button to start the copy that ships beside the app.
+fn start_daemon_row(state: &AppState) -> Option<impl IntoElement> {
+    if !matches!(state.connection, crate::daemon::Connection::Disconnected { .. }) {
+        return None;
+    }
+    return Some(
+        h_flex()
+            .w_full()
+            .gap_3()
+            .items_center()
+            .child(Tag::danger().child("kyoshid is not running"))
+            .child(Button::new("start-kyoshid").label("Start kyoshid").compact().on_click(|_, _, _| {
+                let socket = kyoshi_core::paths::socket_path();
+                std::thread::spawn(move || {
+                    let _ = crate::launch::ensure_daemon(&socket);
+                });
+            })),
+    );
+}
+
 fn wipe_row(entity: &Entity<AppState>, armed: bool) -> impl IntoElement {
     let press = entity.clone();
     let cancel = entity.clone();
@@ -125,6 +145,7 @@ pub fn live_page(entity: &Entity<AppState>, state: &AppState) -> impl IntoElemen
         .gap_3()
         .p_6()
         .child(Label::new("Live"))
+        .children(start_daemon_row(state))
         .child(health_section(entity, state))
         .child(Label::new(connection_detail(&state.connection)).secondary(""))
         .child(row("YouTube", youtube_line(&s.youtube)))
