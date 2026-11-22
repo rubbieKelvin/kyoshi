@@ -54,14 +54,14 @@ const offset = computed(() => CIRC * progress(p.value, now.value));
 
 <style scoped>
 .pomo {
-  --accent: #ff6b4a;
+  --accent: var(--k-accent);
   width: 240px;
   padding: 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.8);
+  text-shadow: var(--k-shadow);
   transition: transform 0.3s ease;
 }
 .short_break {

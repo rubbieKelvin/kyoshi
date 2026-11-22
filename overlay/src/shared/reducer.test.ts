@@ -80,4 +80,13 @@ describe("applyEvent", () => {
     applyEvent(s, { type: "mascot_play", action: "jump" });
     expect(s.mascot.enabled).toBe(false);
   });
+
+  it("follows the theme and starts with the dark one", () => {
+    const s = emptySnapshot();
+    expect(s.theme.text_color).toBe("#ffffff");
+    applyEvent(s, { type: "theme_changed", theme: { ...s.theme, accent: "#00aa88", corner_radius: 4 } });
+    expect(s.theme.accent).toBe("#00aa88");
+    applyEvent(s, { type: "theme_changed", theme: { ...s.theme, accent: "#00aa88", corner_radius: 4 } });
+    expect(s.theme.corner_radius).toBe(4);
+  });
 });

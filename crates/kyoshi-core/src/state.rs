@@ -10,6 +10,7 @@ use crate::pomodoro::PomodoroState;
 use crate::quota::QuotaState;
 use crate::settings::SettingInfo;
 use crate::summary::SummaryState;
+use crate::theme::Theme;
 use crate::todo::TodoList;
 use crate::voice::VoiceState;
 use crate::youtube::YoutubeState;
@@ -61,6 +62,7 @@ pub struct StateSnapshot {
     pub voice: VoiceState,
     pub summary: SummaryState,
     pub health: HealthState,
+    pub theme: Theme,
     pub info: DaemonInfo,
     pub commands: Vec<CommandInfo>,
     pub settings: Vec<SettingInfo>,
@@ -140,6 +142,7 @@ impl StateSnapshot {
             Event::VoiceChanged { state } => self.voice = state.clone(),
             Event::SummaryChanged { state } => self.summary = state.clone(),
             Event::HealthChanged { state } => self.health = state.clone(),
+            Event::ThemeChanged { theme } => self.theme = theme.clone(),
             Event::CommandsChanged { commands } => self.commands = commands.clone(),
             Event::AuthChanged { auth } => self.auth = auth.clone(),
             Event::SecretsChanged { secrets } => self.secrets = *secrets,

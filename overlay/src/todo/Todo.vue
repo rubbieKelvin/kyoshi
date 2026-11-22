@@ -69,7 +69,7 @@ const view = computed(() => selectItems(state.todo, { expanded: ui.expanded, ful
 .todo {
   padding: 12px;
   font-size: 20px;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.8);
+  text-shadow: var(--k-shadow);
 }
 .list {
   list-style: none;
@@ -88,8 +88,8 @@ li {
   flex: none;
   width: 22px;
   height: 22px;
-  border: 2px solid #fff;
-  border-radius: 6px;
+  border: 2px solid var(--k-text);
+  border-radius: calc(var(--k-radius) / 2);
   display: grid;
   place-items: center;
 }

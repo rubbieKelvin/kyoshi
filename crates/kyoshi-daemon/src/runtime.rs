@@ -217,6 +217,7 @@ impl Runtime {
         snapshot.voice = self.voice.get();
         snapshot.summary = self.digest.state();
         snapshot.health = self.health.get();
+        snapshot.theme = self.cfg().theme.resolve();
         snapshot.commands = self.commands.infos();
         snapshot.info = self.settings.info();
         snapshot.settings = self.settings.infos();

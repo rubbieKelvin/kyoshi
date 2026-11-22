@@ -1,3 +1,4 @@
+import { DEFAULT_THEME } from "./theme";
 import type { KyoshiEvent, StateSnapshot } from "./types";
 
 export const MAX_CHAT = 200;
@@ -11,6 +12,7 @@ export function emptySnapshot(): StateSnapshot {
     notices: [],
     pomodoro: { phase: "focus", status: "idle", round: 1, rounds_before_long: 4, duration_secs: 1500, remaining_secs: 1500, ends_at_ms: null },
     mascot: { enabled: true },
+    theme: { ...DEFAULT_THEME },
   };
 }
 
@@ -70,6 +72,9 @@ export function applyEvent(s: StateSnapshot, e: KyoshiEvent): void {
       return;
     case "pomodoro_changed":
       s.pomodoro = e.state;
+      return;
+    case "theme_changed":
+      s.theme = e.theme;
       return;
     case "mascot_enabled_changed":
       s.mascot.enabled = e.enabled;

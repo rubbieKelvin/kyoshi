@@ -81,6 +81,7 @@ impl Storage {
             voice: Default::default(),
             summary: Default::default(),
             health: Default::default(),
+            theme: Default::default(),
             info: Default::default(),
             commands: Vec::new(),
             settings: Vec::new(),

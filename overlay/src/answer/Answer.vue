@@ -31,13 +31,13 @@ useKyoshi({
 
 <style scoped>
 .card {
-  --accent: #4aa8ff;
+  --accent: var(--k-accent);
   width: 560px;
   padding: 14px 18px;
-  border-radius: 14px;
-  background: rgb(10 12 18 / 0.82);
+  border-radius: var(--k-radius);
+  background: var(--k-panel);
   border-left: 5px solid var(--accent);
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+  text-shadow: var(--k-shadow);
 }
 .about {
   --accent: #b388ff;

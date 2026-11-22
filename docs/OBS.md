@@ -44,3 +44,22 @@ kyoshid ctl say Ada member "hi"     # roles: everyone, member, moderator, owner
 kyoshid ctl superchat Rich 20 5 "great stream"
 kyoshid ctl chat pin <message-id>   # also: hide, unhide, highlight, unhighlight, unpin
 ```
+
+## Themes (milestone 3.11)
+
+The overlays take their look from the `[theme]` section of the config file, or from Settings, Overlay theme in the app. Changes show on the overlays at once, with no refresh of the Browser Sources.
+
+```toml
+[theme]
+preset = "dark"                 # dark, light or contrast: the starting point
+font_family = "Inter, sans-serif"
+font_scale_percent = 110        # 50 to 200; scales everything on the overlays
+text_color = "#ffffff"
+accent = "#ff6b4a"              # highlights, the Pomodoro focus ring, the answer card
+panel_background = "rgb(10 12 18 / 0.82)"   # behind cards and banners
+corner_radius = 12              # pixels, 0 to 40
+text_shadow = true
+```
+
+Only the keys you set override the preset. Colours and fonts may use letters, digits and `# % . , / ( ) - _`, quotes and spaces; anything else is ignored and the preset's value is used instead, so a typo can't break the overlays. Super Chat tiers and the green banners keep their own colours.
+

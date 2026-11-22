@@ -22,6 +22,8 @@ struct Spec {
     kind: SettingKind,
     apply: SettingApply,
     editable: bool,
+    /// Extra check on a text value, beyond its kind.
+    check: Option<fn(&str) -> Result<(), &'static str>>,
     get: fn(&Config) -> SettingValue,
 }
 
@@ -34,7 +36,14 @@ fn spec(
     apply: SettingApply,
     get: fn(&Config) -> SettingValue,
 ) -> Spec {
-    return Spec { key, group, label, description, kind, apply, editable: true, get };
+    return Spec { key, group, label, description, kind, apply, editable: true, check: None, get };
+}
+
+/// A text setting holding a CSS colour or font list, checked so it can't carry anything but a value.
+fn css(key: &'static str, label: &'static str, description: &'static str, get: fn(&Config) -> SettingValue) -> Spec {
+    let mut s = spec(key, "Overlay theme", label, description, SettingKind::Text, SettingApply::Live, get);
+    s.check = Some(|v| if kyoshi_core::theme::is_safe_css(v) { Ok(()) } else { Err("can only use letters, digits and # % . , / ( ) - _ quotes and spaces") });
+    return s;
 }
 
 fn choice(options: &[&str]) -> SettingKind {
@@ -93,6 +102,14 @@ fn specs() -> Vec<Spec> {
         spec("summary.rate_input_hit", "Voice log", "Price: cached input", "US dollars per million tokens; used for the spend estimate.", float(0.0, 1000.0), Live, |c| SettingValue::Float(c.summary.rate_input_hit)),
         spec("summary.rate_input_miss", "Voice log", "Price: input", "US dollars per million tokens; used for the spend estimate.", float(0.0, 1000.0), Live, |c| SettingValue::Float(c.summary.rate_input_miss)),
         spec("summary.rate_output", "Voice log", "Price: output", "US dollars per million tokens; used for the spend estimate.", float(0.0, 1000.0), Live, |c| SettingValue::Float(c.summary.rate_output)),
+        spec("theme.preset", "Overlay theme", "Preset", "A starting look. Anything set below overrides it.", choice(&["dark", "light", "contrast"]), Live, |c| SettingValue::Text(c.theme.preset.to_lowercase())),
+        spec("theme.font_scale_percent", "Overlay theme", "Text size (%)", "Scales everything on the overlays. 100 is normal.", int(50, 200), Live, |c| SettingValue::Int(i64::from(c.theme.resolve().font_scale_percent))),
+        css("theme.font_family", "Font family", "A CSS font list such as Inter, sans-serif.", |c| SettingValue::Text(c.theme.resolve().font_family)),
+        css("theme.text_color", "Text colour", "For example #ffffff or rgb(255 255 255).", |c| SettingValue::Text(c.theme.resolve().text_color)),
+        css("theme.accent", "Accent colour", "Highlights, the Pomodoro focus ring and the answer card.", |c| SettingValue::Text(c.theme.resolve().accent)),
+        css("theme.panel_background", "Panel background", "Behind cards and banners; a translucent colour such as rgb(10 12 18 / 0.82) works well.", |c| SettingValue::Text(c.theme.resolve().panel_background)),
+        spec("theme.corner_radius", "Overlay theme", "Corner radius", "In pixels.", int(0, 40), Live, |c| SettingValue::Int(i64::from(c.theme.resolve().corner_radius))),
+        spec("theme.text_shadow", "Overlay theme", "Text shadow", "Helps text stay readable over busy video.", Bool, Live, |c| SettingValue::Bool(c.theme.resolve().text_shadow)),
         spec("hotkeys.tick_task", "Hotkeys", "Tick off the active task", "For example ctrl+alt+cmd+d. Leave blank for none.", Text, Live, |c| SettingValue::Text(c.hotkeys.tick_task.clone())),
         spec("hotkeys.toggle_voice", "Hotkeys", "Pause or resume the voice log", "For example ctrl+alt+cmd+m. Leave blank for none.", Text, Live, |c| SettingValue::Text(c.hotkeys.toggle_voice.clone())),
         spec("hotkeys.start_pomodoro", "Hotkeys", "Start the Pomodoro", "For example ctrl+alt+cmd+p. Leave blank for none.", Text, Live, |c| SettingValue::Text(c.hotkeys.start_pomodoro.clone())),
@@ -117,7 +134,13 @@ fn validate(s: &Spec, v: &SettingValue) -> Result<SettingValue, CommandError> {
         (SettingKind::Float { min, max }, SettingValue::Float(_) | SettingValue::Int(_)) => {
             Err(invalid(format!("{name} must be between {min} and {max}")))
         }
-        (SettingKind::Text, SettingValue::Text(t)) => Ok(SettingValue::Text(t.trim().to_string())),
+        (SettingKind::Text, SettingValue::Text(t)) => {
+            let t = t.trim();
+            match s.check.map(|check| check(t)) {
+                Some(Err(why)) => Err(invalid(format!("{name} {why}"))),
+                _ => Ok(SettingValue::Text(t.to_string())),
+            }
+        }
         (SettingKind::Choice { options }, SettingValue::Text(t)) if options.contains(&t.to_lowercase()) => {
             Ok(SettingValue::Text(t.to_lowercase()))
         }
@@ -366,6 +389,9 @@ async fn apply(rt: &Runtime, old: &Config, new: &Config) {
             Err(e) => tracing::error!("applying the mascot setting: {e}"),
         }
     }
+    if old.theme != new.theme {
+        rt.bus.publish(Event::ThemeChanged { theme: new.theme.resolve() });
+    }
     if old.quota != new.quota {
         rt.quota.set_config(new.quota.clone());
         rt.quota.republish(now).await;
@@ -541,6 +567,22 @@ mod tests {
         std::fs::write(&path, "this is = not [valid toml").unwrap();
         assert!(!store.reload_if_changed());
         assert_eq!(store.config().mascot.gap_secs, 5.0, "the running settings survive a broken file");
+    }
+
+    #[test]
+    fn theme_settings_are_checked_and_resolve_for_the_overlays() {
+        let (store, _path, _dir) = store_with("");
+        store.set("theme.preset", SettingValue::Text("Light".into())).unwrap();
+        store.set("theme.accent", SettingValue::Text("rgb(0 170 136)".into())).unwrap();
+        let t = store.config().theme.resolve();
+        assert_eq!((t.text_color.as_str(), t.accent.as_str()), ("#111111", "rgb(0 170 136)"));
+        let shown = store.infos().into_iter().find(|i| i.key == "theme.accent").unwrap();
+        assert_eq!(shown.value, SettingValue::Text("rgb(0 170 136)".into()));
+        for bad in ["red; } body { display:none", "url(http://evil)", "", "<script>"] {
+            assert!(store.set("theme.accent", SettingValue::Text(bad.into())).is_err(), "{bad:?} must be refused");
+        }
+        assert!(store.set("theme.preset", SettingValue::Text("neon".into())).is_err());
+        assert!(store.set("theme.font_scale_percent", SettingValue::Int(500)).is_err());
     }
 
     #[test]

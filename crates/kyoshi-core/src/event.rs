@@ -10,6 +10,7 @@ use crate::quota::QuotaState;
 use crate::settings::SettingInfo;
 use crate::state::DaemonInfo;
 use crate::summary::{Answer, SummaryState};
+use crate::theme::Theme;
 use crate::voice::VoiceState;
 use crate::youtube::YoutubeState;
 use crate::todo::{Task, TaskId};
@@ -47,6 +48,7 @@ pub enum Event {
     VoiceChanged { state: VoiceState },
     SummaryChanged { state: SummaryState },
     HealthChanged { state: HealthState },
+    ThemeChanged { theme: Theme },
     /// A viewer asked `!whatsup` or `!about`; the answer is momentary, so it is not in the snapshot.
     AnswerShown { answer: Answer },
     /// The effective chat commands changed (edited in the app or in the config file).

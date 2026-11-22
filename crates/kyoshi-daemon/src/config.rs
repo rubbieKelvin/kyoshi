@@ -26,6 +26,7 @@ pub struct Config {
     pub obs: ObsConfig,
     pub voice: VoiceConfig,
     pub summary: SummaryConfig,
+    pub theme: ThemeConfig,
     pub hotkeys: HotkeyBindings,
     pub custom_commands: Vec<CustomCommand>,
     pub data_dir: PathBuf,
@@ -88,6 +89,44 @@ pub struct VoiceConfig {
 impl Default for VoiceConfig {
     fn default() -> Self {
         return Self { enabled: true, locale: "en-US".into(), helper_path: None };
+    }
+}
+
+/// How the overlays look: a `preset` (dark, light or contrast) and any overrides on top of it.
+/// Values that aren't safe CSS fall back to the preset, so a typo in the file can't break the overlays.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ThemeConfig {
+    pub preset: String,
+    pub font_family: Option<String>,
+    pub font_scale_percent: Option<u32>,
+    pub text_color: Option<String>,
+    pub accent: Option<String>,
+    pub panel_background: Option<String>,
+    pub corner_radius: Option<u32>,
+    pub text_shadow: Option<bool>,
+}
+
+impl Default for ThemeConfig {
+    fn default() -> Self {
+        return Self { preset: "dark".into(), font_family: None, font_scale_percent: None, text_color: None, accent: None, panel_background: None, corner_radius: None, text_shadow: None };
+    }
+}
+
+impl ThemeConfig {
+    pub fn resolve(&self) -> kyoshi_core::Theme {
+        use kyoshi_core::theme::is_safe_css;
+        let base = kyoshi_core::Theme::preset(&self.preset);
+        let css = |over: &Option<String>, base: String| over.as_ref().filter(|v| is_safe_css(v)).map(|v| v.trim().to_string()).unwrap_or(base);
+        return kyoshi_core::Theme {
+            font_family: css(&self.font_family, base.font_family),
+            font_scale_percent: self.font_scale_percent.unwrap_or(base.font_scale_percent).clamp(50, 200),
+            text_color: css(&self.text_color, base.text_color),
+            accent: css(&self.accent, base.accent),
+            panel_background: css(&self.panel_background, base.panel_background),
+            corner_radius: self.corner_radius.unwrap_or(base.corner_radius).min(40),
+            text_shadow: self.text_shadow.unwrap_or(base.text_shadow),
+        };
     }
 }
 
@@ -238,7 +277,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), voice: VoiceConfig::default(), summary: SummaryConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), voice: VoiceConfig::default(), summary: SummaryConfig::default(), theme: ThemeConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 
@@ -289,6 +328,18 @@ impl Config {
 mod tests {
     use super::*;
     use kyoshi_core::ObsAction;
+
+    #[test]
+    fn themes_start_from_a_preset_and_apply_overrides_safely() {
+        let c = Config::parse("[theme]\npreset = \"light\"\naccent = \"#00aa88\"\nfont_scale_percent = 500\ncorner_radius = 99\npanel_background = \"red; } body { display:none\"\n", Path::new("c")).unwrap();
+        let t = c.theme.resolve();
+        assert_eq!(t.text_color, "#111111", "light preset");
+        assert_eq!(t.accent, "#00aa88", "override wins");
+        assert_eq!((t.font_scale_percent, t.corner_radius), (200, 40), "out-of-range values are clamped");
+        assert_eq!(t.panel_background, kyoshi_core::Theme::preset("light").panel_background, "unsafe CSS falls back to the preset");
+        assert_eq!(Config::default().theme.resolve(), kyoshi_core::Theme::default());
+        assert_eq!(ThemeConfig { preset: "nonsense".into(), ..ThemeConfig::default() }.resolve(), kyoshi_core::Theme::default(), "an unknown preset is dark");
+    }
 
     #[test]
     fn empty_file_gives_defaults() {

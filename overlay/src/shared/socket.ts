@@ -1,5 +1,6 @@
 import { reactive, ref, type Ref } from "vue";
 import { applyEvent, emptySnapshot } from "./reducer";
+import { applyTheme } from "./theme";
 import { PROTOCOL_VERSION, type KyoshiEvent, type ServerMessage, type StateSnapshot } from "./types";
 
 const MAX_BACKOFF_MS = 10_000;
@@ -39,10 +40,12 @@ export function useKyoshi({
           return;
         case "snapshot":
           Object.assign(state, msg.snapshot);
+          if (msg.snapshot.theme) applyTheme(msg.snapshot.theme);
           connected.value = true;
           return;
         case "event":
           applyEvent(state, msg.event);
+          if (msg.event.type === "theme_changed") applyTheme(msg.event.theme);
           onEvent?.(msg.event);
           return;
       }

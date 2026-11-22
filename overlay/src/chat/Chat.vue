@@ -69,14 +69,14 @@ function nameClass(e: ChatEntry): string {
 
 <style scoped>
 .chat {
-  height: 100vh;
+  height: 100%;
   padding: 12px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
   gap: 8px;
   font-size: 18px;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.8);
+  text-shadow: var(--k-shadow);
 }
 .list {
   list-style: none;
@@ -91,7 +91,7 @@ function nameClass(e: ChatEntry): string {
 }
 li {
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: var(--k-radius);
 }
 .line {
   display: flex;
@@ -122,11 +122,11 @@ img {
 }
 .highlighted {
   background: rgb(255 214 74 / 0.22);
-  outline: 2px solid #ffd54a;
+  outline: 2px solid var(--k-accent);
   padding: 4px 8px;
 }
 .super {
-  border-radius: 8px;
+  border-radius: var(--k-radius);
   overflow: hidden;
   background: color-mix(in srgb, var(--tier) 55%, #000);
   text-shadow: none;
@@ -148,7 +148,7 @@ img {
 }
 .announce {
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--k-radius);
   background: #0f9d58;
   font-weight: 600;
   text-shadow: none;
@@ -161,15 +161,15 @@ img {
   align-items: baseline;
   gap: 8px;
   padding: 8px 10px;
-  border-radius: 8px;
-  background: rgb(0 0 0 / 0.55);
-  border-left: 4px solid #ffd54a;
+  border-radius: var(--k-radius);
+  background: var(--k-panel);
+  border-left: 4px solid var(--k-accent);
 }
 .pin-label {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: #ffd54a;
+  color: var(--k-accent);
 }
 .msg-enter-active {
   transition: all 0.3s ease;

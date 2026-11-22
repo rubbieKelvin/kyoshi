@@ -35,11 +35,11 @@ const current = computed(() => lanes.value.static[rotationIndex(now.value, lanes
   padding: 8px;
   font-size: 26px;
   font-weight: 600;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.7);
+  text-shadow: var(--k-shadow);
 }
 .bar {
-  border-radius: 10px;
-  background: rgb(0 0 0 / 0.6);
+  border-radius: var(--k-radius);
+  background: var(--k-panel);
   padding: 8px 18px;
   overflow: hidden;
   white-space: nowrap;

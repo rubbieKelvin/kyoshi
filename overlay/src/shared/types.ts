@@ -69,6 +69,16 @@ export interface PomodoroState {
   ends_at_ms: number | null;
 }
 
+export interface Theme {
+  font_family: string;
+  font_scale_percent: number;
+  text_color: string;
+  accent: string;
+  panel_background: string;
+  corner_radius: number;
+  text_shadow: boolean;
+}
+
 export type AnswerKind = "whatsup" | "about";
 
 export interface Answer {
@@ -88,6 +98,7 @@ export interface StateSnapshot {
   notices: Notice[];
   pomodoro: PomodoroState;
   mascot: { enabled: boolean };
+  theme: Theme;
 }
 
 export type KyoshiEvent =
@@ -109,6 +120,7 @@ export type KyoshiEvent =
   | { type: "pomodoro_phase_changed"; phase: PomodoroPhase }
   | { type: "pomodoro_highlighted" }
   | { type: "answer_shown"; answer: Answer }
+  | { type: "theme_changed"; theme: Theme }
   | { type: "mascot_play"; action: MascotAction }
   | { type: "mascot_enabled_changed"; enabled: boolean };
 
