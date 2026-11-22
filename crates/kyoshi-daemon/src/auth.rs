@@ -13,6 +13,7 @@ const ACCOUNT_REFRESH: &str = "youtube-refresh-token";
 const ACCOUNT_BOT_REFRESH: &str = "youtube-bot-refresh-token";
 pub const SECRET_CLIENT: &str = "google-client-secret";
 pub const SECRET_OBS: &str = "obs-websocket-password";
+pub const SECRET_DEEPSEEK: &str = "deepseek-api-key";
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const YOUTUBE_SCOPE: &str = "https://www.googleapis.com/auth/youtube";

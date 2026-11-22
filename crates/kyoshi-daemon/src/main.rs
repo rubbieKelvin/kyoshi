@@ -19,6 +19,7 @@ mod runtime;
 mod settings;
 mod signin;
 mod storage;
+mod summary;
 mod supervisor;
 mod todo;
 mod voice;

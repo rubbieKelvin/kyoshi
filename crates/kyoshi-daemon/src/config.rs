@@ -25,6 +25,7 @@ pub struct Config {
     pub bot: BotConfig,
     pub obs: ObsConfig,
     pub voice: VoiceConfig,
+    pub summary: SummaryConfig,
     pub hotkeys: HotkeyBindings,
     pub custom_commands: Vec<CustomCommand>,
     pub data_dir: PathBuf,
@@ -87,6 +88,32 @@ pub struct VoiceConfig {
 impl Default for VoiceConfig {
     fn default() -> Self {
         return Self { enabled: true, locale: "en-US".into(), helper_path: None };
+    }
+}
+
+/// The DeepSeek summariser. Rates are US dollars per million tokens (peak-hour prices, so the spend
+/// shown is never an underestimate); the API key lives in the Keychain.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct SummaryConfig {
+    pub model: String,
+    pub base_url: String,
+    pub timeout_secs: u64,
+    pub rate_input_hit: f64,
+    pub rate_input_miss: f64,
+    pub rate_output: f64,
+}
+
+impl Default for SummaryConfig {
+    fn default() -> Self {
+        return Self {
+            model: "deepseek-flash".into(),
+            base_url: "https://api.deepseek.com".into(),
+            timeout_secs: 30,
+            rate_input_hit: 0.006,
+            rate_input_miss: 0.30,
+            rate_output: 1.20,
+        };
     }
 }
 
@@ -202,7 +229,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), voice: VoiceConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), voice: VoiceConfig::default(), summary: SummaryConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 

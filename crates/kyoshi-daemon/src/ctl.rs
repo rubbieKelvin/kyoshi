@@ -187,6 +187,7 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
             let kind = match *which {
                 "google" => SecretKind::GoogleClientSecret,
                 "obs" => SecretKind::ObsPassword,
+                "deepseek" => SecretKind::DeepseekKey,
                 _ => fail(USAGE),
             };
             if *verb == "clear" {
@@ -211,6 +212,7 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
             println!("bot:      {:?} {}", s.auth.bot.status, s.auth.bot.channel.unwrap_or_default());
             println!("google client secret stored: {}", s.secrets.google_client_secret);
             println!("obs password stored:         {}", s.secrets.obs_password);
+            println!("deepseek key stored:         {}", s.secrets.deepseek_key);
             println!("youtube: {:?} {}", s.youtube.status, s.youtube.detail.unwrap_or_default());
         }
         ["connect"] => client.call(Command::ConnectYoutube)?,

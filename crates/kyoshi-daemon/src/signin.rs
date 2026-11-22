@@ -1,7 +1,7 @@
 //! Signing in to Google from the app: the daemon opens the browser, waits for Google's answer, and
 //! reports progress as `AuthChanged` events. Secrets are kept in the secret store, never sent to a client.
 
-use crate::auth::{self, Account, KeychainTokenSource, SECRET_CLIENT, SECRET_OBS, SecretStore, TokenSource};
+use crate::auth::{self, Account, KeychainTokenSource, SECRET_CLIENT, SECRET_DEEPSEEK, SECRET_OBS, SecretStore, TokenSource};
 use crate::bus::EventBus;
 use crate::quota::COST_LIST;
 use crate::runtime::Runtime;
@@ -31,6 +31,7 @@ pub fn secret_name(kind: SecretKind) -> &'static str {
     return match kind {
         SecretKind::GoogleClientSecret => SECRET_CLIENT,
         SecretKind::ObsPassword => SECRET_OBS,
+        SecretKind::DeepseekKey => SECRET_DEEPSEEK,
     };
 }
 
@@ -116,7 +117,7 @@ impl AuthService {
 /// What the secret store holds, as booleans.
 pub fn secrets_state(store: &dyn SecretStore) -> SecretsState {
     let has = |name: &str| store.get(name).ok().flatten().is_some();
-    return SecretsState { google_client_secret: has(SECRET_CLIENT), obs_password: has(SECRET_OBS) };
+    return SecretsState { google_client_secret: has(SECRET_CLIENT), obs_password: has(SECRET_OBS), deepseek_key: has(SECRET_DEEPSEEK) };
 }
 
 pub fn set_secret(rt: &Runtime, kind: SecretKind, value: Secret) -> Result<(), CommandError> {

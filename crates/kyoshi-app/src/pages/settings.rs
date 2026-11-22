@@ -36,6 +36,7 @@ pub struct SettingsForm {
     synced: HashMap<String, String>,
     google_secret: Entity<InputState>,
     obs_password: Entity<InputState>,
+    deepseek_key: Entity<InputState>,
 }
 
 fn set_text(input: &Entity<InputState>, text: impl Into<SharedString>, window: &mut Window, cx: &mut App) {
@@ -64,6 +65,7 @@ impl SettingsForm {
             synced: HashMap::new(),
             google_secret: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("Paste the client secret")),
             obs_password: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("OBS WebSocket password")),
+            deepseek_key: cx.new(|cx| InputState::new(window, cx).masked(true).placeholder("DeepSeek API key")),
         };
     }
 
@@ -298,12 +300,15 @@ fn groups_section(state: &Entity<AppState>, form: &Entity<SettingsForm>, cx: &Ap
                 .child(status_row("Connection", obs_line(&s.obs), "Enable the WebSocket server in OBS (Tools, WebSocket Server Settings)."))
                 .child(secret_row("obs-password", "OBS WebSocket password", SecretKind::ObsPassword, s.secrets.obs_password, &f.obs_password, state));
         }
+        if group == "Voice log" {
+            section = section.child(secret_row("deepseek-key", "DeepSeek API key", SecretKind::DeepseekKey, s.secrets.deepseek_key, &f.deepseek_key, state));
+        }
         let mut shown = 0;
         for info in items.into_iter().filter(|i| i.key != CLIENT_ID_KEY) {
             shown += 1;
             section = section.child(setting_row(info, form, state, cx));
         }
-        if shown > 0 || group == "OBS" {
+        if shown > 0 || group == "OBS" || group == "Voice log" {
             out = out.child(section);
         }
     }
