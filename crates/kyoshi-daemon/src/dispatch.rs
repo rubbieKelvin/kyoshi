@@ -67,6 +67,8 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         Command::SignIn { account } => return signin::sign_in(rt, account),
         Command::SignOut { account } => return signin::sign_out(rt, account).await,
         Command::ConnectYoutube => {
+            // Going live: check everything first, so a problem shows before the stream does.
+            rt.health.request();
             rt.request_connect();
             return Ok(());
         }
@@ -76,6 +78,18 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         }
         Command::SetVoicePaused { paused } => {
             rt.voice.set_paused(paused);
+            return Ok(());
+        }
+        Command::CheckHealth => {
+            rt.health.request();
+            return Ok(());
+        }
+        Command::RequestMicrophone => {
+            crate::health::request_microphone(rt);
+            return Ok(());
+        }
+        Command::PrepareSpeech => {
+            crate::health::prepare_speech(rt);
             return Ok(());
         }
         Command::ToggleVoicePaused => {

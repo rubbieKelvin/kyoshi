@@ -85,6 +85,7 @@ pub struct Runtime {
     pub voice: crate::voice::VoiceHandle,
     pub digest: crate::digest::DigestHandle,
     pub answers: crate::answer::AnswerCache,
+    pub health: crate::health::HealthHandle,
     pub commands: CommandStore,
     pub settings: SettingsStore,
     /// Where passwords and tokens live: the Keychain in the daemon, memory in tests.
@@ -182,6 +183,7 @@ impl Runtime {
             voice: crate::voice::VoiceHandle::new(bus.clone()),
             digest: crate::digest::DigestHandle::new(bus.clone()),
             answers: Default::default(),
+            health: crate::health::HealthHandle::new(bus.clone()),
             pomodoro: PomodoroService::new(&config.pomodoro),
             mascot: MascotService::new(&config.mascot),
             config: Arc::new(config),
@@ -205,6 +207,7 @@ impl Runtime {
         snapshot.youtube = self.youtube.get();
         snapshot.voice = self.voice.get();
         snapshot.summary = self.digest.state();
+        snapshot.health = self.health.get();
         snapshot.commands = self.commands.infos();
         snapshot.info = self.settings.info();
         snapshot.settings = self.settings.infos();

@@ -74,6 +74,12 @@ pub enum Command {
     SetVoicePaused { paused: bool },
     /// Pauses the voice log if it is running and resumes it if it is paused; what the hotkey sends.
     ToggleVoicePaused,
+    /// Runs the readiness checks now (tokens, keys, OBS, microphone, speech model).
+    CheckHealth,
+    /// Shows macOS's microphone prompt, then rechecks.
+    RequestMicrophone,
+    /// Downloads the speech model for the configured language, then rechecks.
+    PrepareSpeech,
     /// Deletes the current stream's transcript, summaries and cached answers. It can't recall what DeepSeek already received.
     WipeVoiceLog,
     /// Restarts kyoshid, for the settings that need it.

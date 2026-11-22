@@ -1,8 +1,9 @@
 //! Turns daemon state into the short strings the views show. Kept free of UI code so it can be tested.
 
+use crate::hotkeys::{HotkeyStatus, Registration, pretty_binding};
 use kyoshi_core::{
     AuthEntry, ChatMessage, CommandAction, CommandInfo, CommandPatch, Notice, Role, SettingInfo, SettingKind, SettingValue, SignInStatus, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
-    LogLevel, StreamInfo, SummaryState, VoiceState, VoiceStatus, YoutubeStatus,
+    HealthFix, HealthItem, HealthStatus, LogLevel, StreamInfo, SummaryState, VoiceState, VoiceStatus, YoutubeStatus,
 };
 
 pub fn pomodoro_line(p: &PomodoroState) -> String {
@@ -255,6 +256,57 @@ pub fn level_text(l: LogLevel) -> &'static str {
         LogLevel::Debug => "DEBUG",
         LogLevel::Trace => "TRACE",
     };
+}
+
+/// "All set", or how many things need a look.
+pub fn health_summary(items: &[HealthItem], checked: bool) -> String {
+    if !checked {
+        return "Checking…".to_string();
+    }
+    let n = |s| items.iter().filter(|i| i.status == s).count();
+    let (problems, warnings) = (n(HealthStatus::Problem), n(HealthStatus::Warning));
+    return match (problems, warnings) {
+        (0, 0) => "All set".to_string(),
+        (p, 0) => format!("{} to fix", plural(p as u64, "problem")),
+        (0, w) => format!("{} to look at", plural(w as u64, "warning")),
+        (p, w) => format!("{} and {} to look at", plural(p as u64, "problem"), plural(w as u64, "warning")),
+    };
+}
+
+pub fn fix_label(f: &HealthFix) -> &'static str {
+    return match f {
+        HealthFix::SignIn { .. } => "Sign in",
+        HealthFix::RequestMicrophone => "Ask for access",
+        HealthFix::OpenMicrophoneSettings => "Open System Settings",
+        HealthFix::PrepareSpeech => "Download",
+    };
+}
+
+/// The checks only the app can do: whether the global hotkeys and the menu-bar icon came up.
+pub fn local_health(hotkeys: &[HotkeyStatus], hotkey_error: Option<&str>, tray_error: Option<&str>) -> Vec<HealthItem> {
+    let item = |id: &str, label: &str, status, detail: String| HealthItem { id: id.into(), label: label.into(), status, detail: Some(detail), fix: None };
+    let mut out = Vec::new();
+    if let Some(e) = hotkey_error {
+        out.push(item("hotkeys", "Global hotkeys", HealthStatus::Problem, e.to_string()));
+    } else {
+        let failed: Vec<String> = hotkeys
+            .iter()
+            .filter_map(|h| match &h.registration {
+                Registration::Failed(why) => Some(format!("{} ({}) isn't registered: {why}", h.action.label(), pretty_binding(&h.binding))),
+                _ => None,
+            })
+            .collect();
+        if failed.is_empty() {
+            let active = hotkeys.iter().filter(|h| h.registration == Registration::Active).count();
+            out.push(item("hotkeys", "Global hotkeys", HealthStatus::Ok, format!("{active} active")));
+        } else {
+            out.push(item("hotkeys", "Global hotkeys", HealthStatus::Warning, failed.join("; ")));
+        }
+    }
+    if let Some(e) = tray_error {
+        out.push(item("tray", "Menu-bar icon", HealthStatus::Warning, e.to_string()));
+    }
+    return out;
 }
 
 pub fn voice_line(v: &VoiceState) -> String {
@@ -526,6 +578,29 @@ mod tests {
         assert!(label.ends_with("(1 phrase, 2 summaries, 0 commands)"), "{label}");
         let u = StreamInfo { id: "unknown".into(), ..s };
         assert!(stream_label(&u).starts_with("Before the chat was found"));
+    }
+
+    #[test]
+    fn health_summaries_count_problems_and_warnings() {
+        let it = |status| HealthItem { id: "x".into(), label: "x".into(), status, detail: None, fix: None };
+        assert_eq!(health_summary(&[], false), "Checking…");
+        assert_eq!(health_summary(&[it(HealthStatus::Ok)], true), "All set");
+        assert_eq!(health_summary(&[it(HealthStatus::Problem)], true), "1 problem to fix");
+        assert_eq!(health_summary(&[it(HealthStatus::Warning), it(HealthStatus::Warning)], true), "2 warnings to look at");
+        assert_eq!(health_summary(&[it(HealthStatus::Problem), it(HealthStatus::Warning)], true), "1 problem and 1 warning to look at");
+    }
+
+    #[test]
+    fn local_checks_name_the_hotkey_that_failed() {
+        use crate::hotkeys::HotkeyAction;
+        let ok = HotkeyStatus { action: HotkeyAction::TickTask, binding: "ctrl+alt+cmd+d".into(), registration: Registration::Active };
+        let bad = HotkeyStatus { action: HotkeyAction::ToggleVoice, binding: "ctrl+alt+cmd+m".into(), registration: Registration::Failed("already taken".into()) };
+        let good = local_health(&[ok.clone()], None, None);
+        assert_eq!((good[0].status, good[0].detail.as_deref()), (HealthStatus::Ok, Some("1 active")));
+        let warn = local_health(&[ok, bad], None, None);
+        assert_eq!(warn[0].status, HealthStatus::Warning);
+        assert!(warn[0].detail.as_ref().unwrap().contains("Pause or resume the voice log") && warn[0].detail.as_ref().unwrap().contains("already taken"));
+        assert_eq!(local_health(&[], Some("unavailable"), Some("no tray")).len(), 2);
     }
 
     #[test]

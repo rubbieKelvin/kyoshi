@@ -18,6 +18,7 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   notice rm <id>
   notice clear
   pomo <start|pause|skip|reset>
+  health check                    run the readiness checks (results: `status`, health)
   logs streams|transcript [words...]|summaries|commands|daemon [level]   what kyoshid has recorded, as JSON
   settings                        every setting, its value and whether it needs a restart
   set <key> <value...>            change a setting (keys as shown by `settings`)
@@ -238,6 +239,7 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
         ["connect"] => client.call(Command::ConnectYoutube)?,
         ["disconnect"] => client.call(Command::DisconnectYoutube)?,
         ["voice", "pause"] => client.call(Command::SetVoicePaused { paused: true })?,
+        ["health", "check"] => client.call(Command::CheckHealth)?,
         ["voice", "toggle"] => client.call(Command::ToggleVoicePaused)?,
         ["voice", "wipe"] => client.call(Command::WipeVoiceLog)?,
         ["voice", "resume"] => client.call(Command::SetVoicePaused { paused: false })?,

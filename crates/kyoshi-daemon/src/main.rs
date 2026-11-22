@@ -10,6 +10,7 @@ mod config;
 mod digest;
 mod dispatch;
 mod gateway;
+mod health;
 mod ingest;
 mod logbuf;
 mod mascot;
@@ -229,6 +230,7 @@ async fn main() {
     supervisor::spawn(&rt);
     voice::spawn(&rt);
     digest::spawn(&rt);
+    health::spawn(&rt);
 
     tokio::select! {
         _ = termination_signal() => {}

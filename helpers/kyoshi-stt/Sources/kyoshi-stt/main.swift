@@ -12,7 +12,9 @@
 //
 // Flags: [--locale en-US] [--gate-db -45] [--hold-ms 400] [--wav out.wav]
 //        [--file in.wav]  replay a file as one session, then exit
-//        [--check]        print permissions and exit
+//        [--check]        print permissions and speech-model state and exit
+//        [--request-mic]  ask macOS for microphone access, then print permissions
+//        [--prepare]      download the speech model for the locale, then print permissions
 //        [--list-locales] print supported locales and exit
 import AVFoundation
 import Foundation
@@ -71,8 +73,46 @@ if CommandLine.arguments.contains("--list-locales") {
     exit(0)
 }
 
+let locale = Locale(identifier: localeId)
+
+/// Whether the speech model for the locale can be used: installed, still to download, or not offered.
+func speechState() async -> String {
+    let want = locale.identifier(.bcp47)
+    guard await SpeechTranscriber.supportedLocales.contains(where: { $0.identifier(.bcp47) == want }) else { return "unsupported" }
+    let installed = await SpeechTranscriber.installedLocales.contains(where: { $0.identifier(.bcp47) == want })
+    return installed ? "installed" : "not_installed"
+}
+
+func emitPermissions() async {
+    emit(["type": "permissions", "microphone": micState(), "speech": await speechState(), "locale": localeId])
+}
+
 if CommandLine.arguments.contains("--check") {
-    emit(["type": "permissions", "microphone": micState()])
+    await emitPermissions()
+    exit(0)
+}
+
+// Asks macOS for microphone access (a prompt the first time), then reports.
+if CommandLine.arguments.contains("--request-mic") {
+    if micState() == "undetermined" { _ = await AVCaptureDevice.requestAccess(for: .audio) }
+    await emitPermissions()
+    exit(0)
+}
+
+// Downloads the speech model for the locale if it is missing, then reports.
+if CommandLine.arguments.contains("--prepare") {
+    if await speechState() == "not_installed" {
+        let transcriber = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [])
+        do {
+            if let req = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                log("downloading speech assets for \(localeId)...")
+                try await req.downloadAndInstall()
+            }
+        } catch {
+            fail("assets_failed", "\(error)")
+        }
+    }
+    await emitPermissions()
     exit(0)
 }
 
@@ -106,8 +146,6 @@ final class Gate: @unchecked Sendable {
         }
     }
 }
-
-let locale = Locale(identifier: localeId)
 
 /// One analyzer session: from start to pause or stop. A new one is built for every start.
 final class Session: @unchecked Sendable {

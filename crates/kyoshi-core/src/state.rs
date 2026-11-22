@@ -2,6 +2,7 @@ use crate::accounts::{AuthState, SecretsState};
 use crate::chat::ChatEntry;
 use crate::commands::CommandInfo;
 use crate::event::Event;
+use crate::health::HealthState;
 use crate::mascot::MascotState;
 use crate::notice::Notice;
 use crate::obs::ObsState;
@@ -59,6 +60,7 @@ pub struct StateSnapshot {
     pub youtube: YoutubeState,
     pub voice: VoiceState,
     pub summary: SummaryState,
+    pub health: HealthState,
     pub info: DaemonInfo,
     pub commands: Vec<CommandInfo>,
     pub settings: Vec<SettingInfo>,
@@ -137,6 +139,7 @@ impl StateSnapshot {
             Event::YoutubeChanged { state } => self.youtube = state.clone(),
             Event::VoiceChanged { state } => self.voice = state.clone(),
             Event::SummaryChanged { state } => self.summary = state.clone(),
+            Event::HealthChanged { state } => self.health = state.clone(),
             Event::CommandsChanged { commands } => self.commands = commands.clone(),
             Event::AuthChanged { auth } => self.auth = auth.clone(),
             Event::SecretsChanged { secrets } => self.secrets = *secrets,

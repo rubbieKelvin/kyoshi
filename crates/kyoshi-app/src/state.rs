@@ -72,6 +72,8 @@ pub struct AppState {
     /// The wipe-log button has been pressed once and waits for a second press.
     pub wipe_armed: bool,
     pub logs: LogsView,
+    /// A fresh connection should ask the daemon to run its readiness checks when its snapshot arrives.
+    health_pending: bool,
 }
 
 impl AppState {
@@ -88,6 +90,7 @@ impl AppState {
             tray_error: None,
             wipe_armed: false,
             logs: LogsView::default(),
+            health_pending: true,
         };
     }
 
@@ -125,6 +128,11 @@ impl AppState {
         }
     }
 
+    /// The checks only this app can make, for the readiness list.
+    pub fn local_health(&self) -> Vec<kyoshi_core::HealthItem> {
+        return crate::format::local_health(self.hotkey_status(), self.hotkey_error.as_deref(), self.tray_error.as_deref());
+    }
+
     pub fn hotkey_status(&self) -> &[HotkeyStatus] {
         return self.hotkeys.as_ref().map(|h| h.status()).unwrap_or(&[]);
     }
@@ -139,13 +147,21 @@ impl AppState {
 
     pub fn apply(&mut self, update: Update) {
         match update {
-            Update::Connection(c) => self.connection = c,
+            Update::Connection(c) => {
+                if c == Connection::Connected {
+                    self.health_pending = true;
+                }
+                self.connection = c;
+            }
             Update::Snapshot(s) => {
                 if let Some(h) = self.hotkeys.as_mut() {
                     h.apply(&s.info.hotkeys);
                 }
                 self.snapshot = s;
                 self.has_snapshot = true;
+                if std::mem::take(&mut self.health_pending) {
+                    self.send(Command::CheckHealth);
+                }
                 if self.logs.active {
                     self.refresh_logs();
                 }

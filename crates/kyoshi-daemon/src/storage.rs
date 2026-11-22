@@ -80,6 +80,7 @@ impl Storage {
             youtube: Default::default(),
             voice: Default::default(),
             summary: Default::default(),
+            health: Default::default(),
             info: Default::default(),
             commands: Vec::new(),
             settings: Vec::new(),
