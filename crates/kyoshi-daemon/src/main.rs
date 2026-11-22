@@ -11,10 +11,12 @@ mod digest;
 mod dispatch;
 mod gateway;
 mod ingest;
+mod logbuf;
 mod mascot;
 mod obs;
 mod notices;
 mod pomodoro;
+mod queries;
 mod quota;
 mod router;
 mod runtime;
@@ -32,6 +34,8 @@ use config::Config;
 use runtime::Runtime;
 use std::time::Duration;
 use storage::Storage;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::EnvFilter;
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
@@ -47,9 +51,10 @@ async fn termination_signal() {
 
 fn init_logging(level: &str) {
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(level));
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
-        .with_target(false)
+    tracing_subscriber::registry()
+        .with(filter)
+        .with(tracing_subscriber::fmt::layer().with_target(false))
+        .with(logbuf::BufferLayer)
         .init();
 }
 

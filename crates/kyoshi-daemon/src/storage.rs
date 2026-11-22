@@ -169,23 +169,7 @@ impl Storage {
             .bind(kind)
             .fetch_all(&self.pool)
             .await?;
-        return rows
-            .iter()
-            .map(|r| {
-                Ok(StoredSummary {
-                    stream: r.get("stream"),
-                    kind: r.get("kind"),
-                    at_ms: r.get("at_ms"),
-                    through_id: r.get("through_id"),
-                    summary: r.get("summary"),
-                    topics: serde_json::from_str(&r.get::<String, _>("topics"))?,
-                    current_task: r.get("current_task"),
-                    input_hit: r.get::<i64, _>("input_hit") as u64,
-                    input_miss: r.get::<i64, _>("input_miss") as u64,
-                    output: r.get::<i64, _>("output") as u64,
-                })
-            })
-            .collect();
+        return rows.iter().map(summary_row).collect();
     }
 
     /// Total tokens spent on a stream's summaries: (cached input, uncached input, output).
@@ -241,6 +225,77 @@ impl Storage {
             .execute(&self.pool)
             .await?;
         return Ok(res.rows_affected());
+    }
+
+    /// The newest `limit` segments of one stream, or of all of them, oldest first.
+    pub async fn transcript_lines(&self, stream: Option<&str>, limit: u32) -> Result<Vec<TranscriptSegment>> {
+        let rows = sqlx::query("SELECT id, stream, at_ms, text FROM (SELECT * FROM transcript WHERE ? IS NULL OR stream = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
+            .bind(stream)
+            .bind(stream)
+            .bind(i64::from(limit))
+            .fetch_all(&self.pool)
+            .await?;
+        return Ok(rows.iter().map(segment_row).collect());
+    }
+
+    /// Every summary and answer of one stream, or of all of them, oldest first.
+    pub async fn summary_rows(&self, stream: Option<&str>) -> Result<Vec<StoredSummary>> {
+        let rows = sqlx::query("SELECT * FROM summaries WHERE ? IS NULL OR stream = ? ORDER BY at_ms, id")
+            .bind(stream)
+            .bind(stream)
+            .fetch_all(&self.pool)
+            .await?;
+        return rows.iter().map(summary_row).collect();
+    }
+
+    pub async fn add_command_log(&self, stream: &str, at_ms: i64, user: &str, text: &str, outcome: &str) -> Result<()> {
+        sqlx::query("INSERT INTO command_log (stream, at_ms, user, text, outcome) VALUES (?, ?, ?, ?, ?)")
+            .bind(stream)
+            .bind(at_ms)
+            .bind(user)
+            .bind(text)
+            .bind(outcome)
+            .execute(&self.pool)
+            .await?;
+        return Ok(());
+    }
+
+    /// The newest `limit` commands of one stream, or of all of them, oldest first.
+    pub async fn command_history(&self, stream: Option<&str>, limit: u32) -> Result<Vec<kyoshi_core::CommandLine>> {
+        let rows = sqlx::query("SELECT stream, at_ms, user, text, outcome FROM (SELECT * FROM command_log WHERE ? IS NULL OR stream = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
+            .bind(stream)
+            .bind(stream)
+            .bind(i64::from(limit))
+            .fetch_all(&self.pool)
+            .await?;
+        return Ok(rows
+            .iter()
+            .map(|r| kyoshi_core::CommandLine { at_ms: r.get("at_ms"), stream: r.get("stream"), user: r.get("user"), text: r.get("text"), outcome: r.get("outcome") })
+            .collect());
+    }
+
+    /// Every stream that has anything recorded, newest first.
+    pub async fn streams(&self) -> Result<Vec<kyoshi_core::StreamInfo>> {
+        let rows = sqlx::query(
+            "SELECT stream, MIN(t) first_ms, MAX(t) last_ms, SUM(s) segs, SUM(m) sums, SUM(c) cmds FROM (
+                 SELECT stream, at_ms t, 1 s, 0 m, 0 c FROM transcript
+                 UNION ALL SELECT stream, at_ms, 0, CASE WHEN kind = 'answer' THEN 0 ELSE 1 END, 0 FROM summaries
+                 UNION ALL SELECT stream, at_ms, 0, 0, 1 FROM command_log
+             ) GROUP BY stream ORDER BY last_ms DESC",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        return Ok(rows
+            .iter()
+            .map(|r| kyoshi_core::StreamInfo {
+                id: r.get("stream"),
+                first_ms: r.get("first_ms"),
+                last_ms: r.get("last_ms"),
+                segments: r.get::<i64, _>("segs") as u64,
+                summaries: r.get::<i64, _>("sums") as u64,
+                commands: r.get::<i64, _>("cmds") as u64,
+            })
+            .collect());
     }
 
     pub async fn message_exists(&self, id: &str) -> Result<bool> {
@@ -555,6 +610,21 @@ pub struct StoredSummary {
     pub input_hit: u64,
     pub input_miss: u64,
     pub output: u64,
+}
+
+fn summary_row(r: &sqlx::sqlite::SqliteRow) -> Result<StoredSummary> {
+    return Ok(StoredSummary {
+        stream: r.get("stream"),
+        kind: r.get("kind"),
+        at_ms: r.get("at_ms"),
+        through_id: r.get("through_id"),
+        summary: r.get("summary"),
+        topics: serde_json::from_str(&r.get::<String, _>("topics"))?,
+        current_task: r.get("current_task"),
+        input_hit: r.get::<i64, _>("input_hit") as u64,
+        input_miss: r.get::<i64, _>("input_miss") as u64,
+        output: r.get::<i64, _>("output") as u64,
+    });
 }
 
 fn segment_row(r: &sqlx::sqlite::SqliteRow) -> TranscriptSegment {

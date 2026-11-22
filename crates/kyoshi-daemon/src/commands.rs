@@ -296,6 +296,24 @@ async fn run_all(rt: &Runtime, help: &str, runs: Vec<Run<Builtin>>) {
     }
 }
 
+/// Writes the command history: what was typed and what the router did with it.
+async fn record(rt: &Runtime, user: &str, text: &str, outcome: &Outcome<Builtin>) {
+    let outcome = match outcome {
+        Outcome::Run(_) => "ran",
+        Outcome::Queued { .. } => "queued",
+        Outcome::Denied => "denied",
+        Outcome::UserCooldown(_) | Outcome::GlobalCooldown(_) => "cooldown",
+        Outcome::QueueFull => "queue full",
+        // Not one of ours: other bots' commands and ordinary "!" messages.
+        Outcome::Unknown => return,
+    };
+    let stream = rt.live_chat.get().unwrap_or_else(|| crate::voice::UNKNOWN_STREAM.to_string());
+    let text: String = text.chars().take(200).collect();
+    if let Err(e) = rt.storage.add_command_log(&stream, notices::now_ms(), user, &text, outcome).await {
+        tracing::error!("recording a command: {e}");
+    }
+}
+
 const FILE_POLL: Duration = Duration::from_secs(2);
 
 /// Listens for chat commands on the bus and runs them through the router. The router is rebuilt
@@ -347,6 +365,7 @@ pub fn spawn(rt: &Runtime) -> Result<(), RouterError> {
                     Ok(Event::ChatMessage { message }) if message.is_command() => {
                         let role = message.author.badges.role();
                         let outcome = router.submit(&message.text, &message.author.id, role, Instant::now());
+                        record(&rt, &message.author.name, &message.text, &outcome).await;
                         match outcome {
                             Outcome::Run(run) => run_all(&rt, &help, vec![run]).await,
                             Outcome::Queued { position } => tracing::debug!(position, "command queued"),
@@ -381,6 +400,18 @@ mod tests {
                 published_at_ms: 1,
             },
         };
+    }
+
+    #[tokio::test]
+    async fn command_attempts_are_recorded_except_unknown_ones() {
+        let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
+        let ran = Outcome::Run(Run { name: "todo".into(), action: Builtin::Todo, args: String::new(), user: "v".into() });
+        record(&rt, "Viewer", "!todo", &ran).await;
+        record(&rt, "Viewer", "!todo", &Outcome::UserCooldown(Duration::from_secs(5))).await;
+        record(&rt, "Other", "!nobotcommand", &Outcome::Unknown).await;
+        let history = rt.storage.command_history(None, 10).await.unwrap();
+        assert_eq!(history.iter().map(|l| l.outcome.as_str()).collect::<Vec<_>>(), ["ran", "cooldown"]);
+        assert_eq!((history[0].user.as_str(), history[0].stream.as_str()), ("Viewer", crate::voice::UNKNOWN_STREAM));
     }
 
     #[test]

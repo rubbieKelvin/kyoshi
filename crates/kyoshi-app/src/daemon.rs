@@ -1,7 +1,7 @@
 //! The connection to kyoshid. One OS thread owns the socket and blocks on reading, so no async runtime
 //! is involved; the UI receives updates over a channel and sends commands through a cloneable handle.
 
-use kyoshi_core::{Client, ClientError, Command, Event, Sender, ServerMessage, StateSnapshot};
+use kyoshi_core::{Client, ClientError, Command, Event, LogQuery, LogResult, Sender, ServerMessage, StateSnapshot};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -26,6 +26,8 @@ pub enum Update {
     Event(Event),
     /// A command failed; successful commands only show up through the events they cause.
     CommandFailed { id: u64, error: String },
+    /// The answer to a `LogQuery`.
+    QueryResult(Result<LogResult, String>),
 }
 
 /// Sends commands to the daemon from any thread.
@@ -42,6 +44,17 @@ impl DaemonLink {
             return Err("not connected to kyoshid".into());
         };
         return sender.send(command).map_err(|e| e.to_string());
+    }
+}
+
+impl DaemonLink {
+    /// Asks the daemon a read-only question; the answer arrives as `Update::QueryResult`.
+    pub fn query(&self, query: LogQuery) -> Result<u64, String> {
+        let sender = self.sender.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let Some(sender) = sender else {
+            return Err("not connected to kyoshid".into());
+        };
+        return sender.query(query).map_err(|e| e.to_string());
     }
 }
 
@@ -80,6 +93,7 @@ pub fn start(socket: PathBuf) -> (DaemonLink, async_channel::Receiver<Update>) {
                                 Ok(ServerMessage::Snapshot { snapshot }) => Update::Snapshot(snapshot),
                                 Ok(ServerMessage::Event { event }) => Update::Event(event),
                                 Ok(ServerMessage::Response { id, result: Err(e) }) => Update::CommandFailed { id, error: e.to_string() },
+                                Ok(ServerMessage::QueryResult { result, .. }) => Update::QueryResult(result.map_err(|e| e.to_string())),
                                 Ok(_) => continue,
                                 Err(e) => break e,
                             };

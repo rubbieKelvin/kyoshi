@@ -1,7 +1,57 @@
 use crate::daemon::{Connection, DaemonLink, Update};
 use crate::hotkeys::{HotkeyStatus, Hotkeys};
 use crate::tray::{Tray, TrayAction, command_for};
-use kyoshi_core::{Command, StateSnapshot};
+use kyoshi_core::{Command, LogLevel, LogQuery, LogResult, StateSnapshot, StreamInfo};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LogTab {
+    Transcript,
+    Summaries,
+    Commands,
+    Daemon,
+}
+
+impl LogTab {
+    pub const ALL: [LogTab; 4] = [LogTab::Transcript, LogTab::Summaries, LogTab::Commands, LogTab::Daemon];
+
+    pub fn title(self) -> &'static str {
+        return match self {
+            LogTab::Transcript => "Transcript",
+            LogTab::Summaries => "Summaries",
+            LogTab::Commands => "Commands",
+            LogTab::Daemon => "Daemon log",
+        };
+    }
+}
+
+/// What the Logs page shows: the daemon's answers to the questions the page asked.
+pub struct LogsView {
+    pub tab: LogTab,
+    /// The stream being looked at; None is all of them.
+    pub stream: Option<String>,
+    pub search: String,
+    pub streams: Vec<StreamInfo>,
+    pub data: Option<LogResult>,
+    pub error: Option<String>,
+    /// Whether the Logs page is the one on screen.
+    pub active: bool,
+}
+
+impl Default for LogsView {
+    fn default() -> Self {
+        return Self { tab: LogTab::Transcript, stream: None, search: String::new(), streams: Vec::new(), data: None, error: None, active: false };
+    }
+}
+
+fn tab_of(result: &LogResult) -> Option<LogTab> {
+    return match result {
+        LogResult::Streams { .. } => None,
+        LogResult::Transcript { .. } => Some(LogTab::Transcript),
+        LogResult::Summaries { .. } => Some(LogTab::Summaries),
+        LogResult::CommandHistory { .. } => Some(LogTab::Commands),
+        LogResult::DaemonLog { .. } => Some(LogTab::Daemon),
+    };
+}
 
 /// The app's view of the daemon. It holds no state of its own: everything here is mirrored from
 /// kyoshid, and every change goes out as a command.
@@ -21,6 +71,7 @@ pub struct AppState {
     pub tray_error: Option<String>,
     /// The wipe-log button has been pressed once and waits for a second press.
     pub wipe_armed: bool,
+    pub logs: LogsView,
 }
 
 impl AppState {
@@ -36,6 +87,7 @@ impl AppState {
             hotkey_error: None,
             tray_error: None,
             wipe_armed: false,
+            logs: LogsView::default(),
         };
     }
 
@@ -94,6 +146,9 @@ impl AppState {
                 }
                 self.snapshot = s;
                 self.has_snapshot = true;
+                if self.logs.active {
+                    self.refresh_logs();
+                }
             }
             Update::Event(e) => {
                 self.snapshot.apply(&e);
@@ -103,6 +158,7 @@ impl AppState {
                 }
             }
             Update::CommandFailed { error, .. } => self.last_error = Some(error),
+            Update::QueryResult(result) => self.on_query_result(result),
         }
         self.sync_tray();
     }
@@ -114,6 +170,74 @@ impl AppState {
             self.send(Command::WipeVoiceLog);
         } else {
             self.wipe_armed = true;
+        }
+    }
+
+    fn log_query(&self) -> LogQuery {
+        let l = &self.logs;
+        return match l.tab {
+            LogTab::Transcript => LogQuery::Transcript { stream: l.stream.clone(), search: Some(l.search.clone()).filter(|s| !s.trim().is_empty()), limit: 300 },
+            LogTab::Summaries => LogQuery::Summaries { stream: l.stream.clone() },
+            LogTab::Commands => LogQuery::CommandHistory { stream: l.stream.clone(), limit: 300 },
+            LogTab::Daemon => {
+                // A stream's own part of the daemon log: from when it began to a minute after its last record.
+                let range = l.stream.as_ref().and_then(|id| l.streams.iter().find(|s| &s.id == id));
+                LogQuery::DaemonLog { from_ms: range.map(|s| s.first_ms), to_ms: range.map(|s| s.last_ms + 60_000), min_level: LogLevel::Info, limit: 500 }
+            }
+        };
+    }
+
+    /// Asks the daemon for the streams and for what the current tab shows.
+    pub fn refresh_logs(&mut self) {
+        let asks = [LogQuery::Streams, self.log_query()];
+        for q in asks {
+            if let Err(e) = self.link.query(q) {
+                self.logs.error = Some(e);
+                return;
+            }
+        }
+        self.logs.error = None;
+    }
+
+    /// Called when the Logs page comes on or off screen.
+    pub fn set_logs_active(&mut self, active: bool) {
+        self.logs.active = active;
+        if active {
+            self.refresh_logs();
+        }
+    }
+
+    pub fn show_log_tab(&mut self, tab: LogTab) {
+        self.logs.tab = tab;
+        self.logs.data = None;
+        self.refresh_logs();
+    }
+
+    pub fn show_log_stream(&mut self, stream: Option<String>) {
+        self.logs.stream = stream;
+        self.logs.data = None;
+        self.refresh_logs();
+    }
+
+    pub fn search_logs(&mut self, text: String) {
+        self.logs.search = text;
+        self.logs.tab = LogTab::Transcript;
+        self.logs.data = None;
+        self.refresh_logs();
+    }
+
+    fn on_query_result(&mut self, result: Result<LogResult, String>) {
+        match result {
+            Ok(LogResult::Streams { streams }) => {
+                if self.logs.stream.as_ref().is_some_and(|id| !streams.iter().any(|s| &s.id == id)) {
+                    self.logs.stream = None;
+                }
+                self.logs.streams = streams;
+            }
+            // An answer to an earlier tab's question is out of date by now.
+            Ok(data) if tab_of(&data) == Some(self.logs.tab) => self.logs.data = Some(data),
+            Ok(_) => {}
+            Err(e) => self.logs.error = Some(e),
         }
     }
 

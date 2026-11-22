@@ -2,6 +2,7 @@
 //! background thread without bringing in an async runtime.
 
 use crate::command::Command;
+use crate::logs::{LogQuery, LogResult};
 use crate::protocol::{ClientMessage, CommandError, ServerMessage};
 use crate::PROTOCOL_VERSION;
 use std::collections::VecDeque;
@@ -48,6 +49,15 @@ impl Sender {
     pub fn send(&self, command: Command) -> Result<u64, ClientError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         self.write(&ClientMessage::Request { id, command })?;
+        return Ok(id);
+    }
+}
+
+impl Sender {
+    /// Asks a read-only question without waiting; its `QueryResult` arrives on the read side.
+    pub fn query(&self, query: LogQuery) -> Result<u64, ClientError> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        self.write(&ClientMessage::Query { id, query })?;
         return Ok(id);
     }
 }
@@ -101,6 +111,17 @@ impl Client {
     /// Sends a command without waiting; returns its request id.
     pub fn send(&mut self, command: Command) -> Result<u64, ClientError> {
         return self.sender.send(command);
+    }
+
+    /// Asks a question and waits for the answer.
+    pub fn ask(&mut self, query: LogQuery) -> Result<LogResult, ClientError> {
+        let id = self.sender.query(query)?;
+        loop {
+            match self.read_wire()? {
+                ServerMessage::QueryResult { id: rid, result } if rid == id => return Ok(result?),
+                other => self.backlog.push_back(other),
+            }
+        }
     }
 
     /// Sends a command and waits for its response. Messages that arrive meanwhile are kept for `next_message`.

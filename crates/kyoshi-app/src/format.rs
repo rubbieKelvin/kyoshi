@@ -2,7 +2,7 @@
 
 use kyoshi_core::{
     AuthEntry, ChatMessage, CommandAction, CommandInfo, CommandPatch, Notice, Role, SettingInfo, SettingKind, SettingValue, SignInStatus, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
-    SummaryState, VoiceState, VoiceStatus, YoutubeStatus,
+    LogLevel, StreamInfo, SummaryState, VoiceState, VoiceStatus, YoutubeStatus,
 };
 
 pub fn pomodoro_line(p: &PomodoroState) -> String {
@@ -193,6 +193,68 @@ pub fn summary_line(s: &SummaryState, now_ms: i64) -> String {
         (None, None) => "none yet".to_string(),
     };
     return format!("{latest} (spent ${:.3})", s.spend_micro_usd as f64 / 1_000_000.0);
+}
+
+/// Calendar fields for a time at a fixed offset from UTC.
+fn civil(ms: i64, offset_secs: i64) -> (i64, u32, u32, u32, u32, u32) {
+    let secs = ms.div_euclid(1000) + offset_secs;
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    // Days since 1970-01-01 to year, month and day (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    return (year, month, day, (rem / 3600) as u32, ((rem % 3600) / 60) as u32, (rem % 60) as u32);
+}
+
+/// The machine's offset from UTC at that moment, in seconds.
+fn local_offset_secs(ms: i64) -> i64 {
+    let t: libc::time_t = ms.div_euclid(1000);
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+        return 0;
+    }
+    return i64::from(tm.tm_gmtoff);
+}
+
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/// 07:25:09 in local time.
+pub fn time_text(ms: i64) -> String {
+    let (_, _, _, h, m, s) = civil(ms, local_offset_secs(ms));
+    return format!("{h:02}:{m:02}:{s:02}");
+}
+
+/// Nov 22 07:25 in local time.
+pub fn day_time_text(ms: i64) -> String {
+    let (_, mo, d, h, m, _) = civil(ms, local_offset_secs(ms));
+    return format!("{} {d} {h:02}:{m:02}", MONTHS[(mo - 1) as usize]);
+}
+
+fn plural(n: u64, one: &str) -> String {
+    return if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
+}
+
+/// What a stream is called in the picker: when it started and what was recorded.
+pub fn stream_label(s: &StreamInfo) -> String {
+    let when = if s.id == "unknown" { "Before the chat was found".to_string() } else { day_time_text(s.first_ms) };
+    return format!("{when} ({}, {}, {})", plural(s.segments, "phrase"), plural(s.summaries, "summary").replace("summarys", "summaries"), plural(s.commands, "command"));
+}
+
+pub fn level_text(l: LogLevel) -> &'static str {
+    return match l {
+        LogLevel::Error => "ERROR",
+        LogLevel::Warn => "WARN",
+        LogLevel::Info => "INFO",
+        LogLevel::Debug => "DEBUG",
+        LogLevel::Trace => "TRACE",
+    };
 }
 
 pub fn voice_line(v: &VoiceState) -> String {
@@ -446,6 +508,24 @@ mod tests {
         assert_eq!(summary_line(&ok, 8 * 60_000), "8 min ago: Wiring the overlay. (spent $0.013)");
         let failed = SummaryState { error: Some("offline".into()), ..ok };
         assert!(summary_line(&failed, 0).starts_with("just now, latest attempt failed"));
+    }
+
+    #[test]
+    fn dates_and_times_are_worked_out_from_the_epoch() {
+        assert_eq!(civil(0, 0), (1970, 1, 1, 0, 0, 0));
+        assert_eq!(civil(1_795_332_953_329, 0), (2026, 11, 22, 7, 35, 53));
+        assert_eq!(civil(1_795_332_953_329, 3600), (2026, 11, 22, 8, 35, 53), "the offset moves the clock");
+        assert_eq!(civil(951_782_400_000, 0), (2000, 2, 29, 0, 0, 0), "a leap day");
+        assert_eq!(civil(-1000, 0), (1969, 12, 31, 23, 59, 59));
+    }
+
+    #[test]
+    fn streams_are_labelled_by_start_and_contents() {
+        let s = StreamInfo { id: "x".into(), first_ms: 0, last_ms: 1, segments: 1, summaries: 2, commands: 0 };
+        let label = stream_label(&s);
+        assert!(label.ends_with("(1 phrase, 2 summaries, 0 commands)"), "{label}");
+        let u = StreamInfo { id: "unknown".into(), ..s };
+        assert!(stream_label(&u).starts_with("Before the chat was found"));
     }
 
     #[test]

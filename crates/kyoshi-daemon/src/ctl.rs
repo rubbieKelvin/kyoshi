@@ -2,7 +2,7 @@
 
 use crate::config::Config;
 use kyoshi_core::{
-    AuthAccount, Secret, SecretKind, SettingKind, SettingValue, CommandAction, CommandPatch, CustomCommandSpec, Client, ClientError, Command, MascotAction, MessageKind, ObsAction, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
+    AuthAccount, LogLevel, LogQuery, Secret, SecretKind, SettingKind, SettingValue, CommandAction, CommandPatch, CustomCommandSpec, Client, ClientError, Command, MascotAction, MessageKind, ObsAction, ModerationAction, NoticeId, NoticeMode, PomodoroAction, Role,
     ServerMessage, StateSnapshot, TaskId,
 };
 
@@ -18,6 +18,7 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   notice rm <id>
   notice clear
   pomo <start|pause|skip|reset>
+  logs streams|transcript [words...]|summaries|commands|daemon [level]   what kyoshid has recorded, as JSON
   settings                        every setting, its value and whether it needs a restart
   set <key> <value...>            change a setting (keys as shown by `settings`)
   reset <key>                     back to the default
@@ -87,6 +88,25 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
     let mut client = Client::connect(&config.socket_path)?;
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     match a.as_slice() {
+        ["logs", what, rest @ ..] => {
+            let query = match *what {
+                "streams" => LogQuery::Streams,
+                "transcript" => LogQuery::Transcript { stream: None, search: (!rest.is_empty()).then(|| rest.join(" ")), limit: 200 },
+                "summaries" => LogQuery::Summaries { stream: None },
+                "commands" => LogQuery::CommandHistory { stream: None, limit: 200 },
+                "daemon" => {
+                    let min_level = match rest.first().copied() {
+                        Some("error") => LogLevel::Error,
+                        Some("warn") => LogLevel::Warn,
+                        Some("debug") => LogLevel::Debug,
+                        _ => LogLevel::Info,
+                    };
+                    LogQuery::DaemonLog { from_ms: None, to_ms: None, min_level, limit: 200 }
+                }
+                _ => fail(USAGE),
+            };
+            println!("{}", serde_json::to_string_pretty(&client.ask(query)?)?);
+        }
         ["status"] => println!("{}", serde_json::to_string_pretty(&snapshot(&mut client)?)?),
         ["watch"] => loop {
             let msg = client.next_message()?;

@@ -2,6 +2,7 @@ use crate::dispatch;
 use crate::runtime::Runtime;
 use futures_util::{SinkExt, StreamExt};
 use kyoshi_core::{ClientMessage, Command, PROTOCOL_VERSION, ServerMessage};
+use crate::queries;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -127,6 +128,12 @@ async fn connection(stream: UnixStream, rt: Runtime) {
                             return;
                         }
                     }
+                    Ok(ClientMessage::Query { id, query }) => {
+                        let result = queries::run(&rt, query).await;
+                        if !send(&mut conn, &ServerMessage::QueryResult { id, result }).await {
+                            return;
+                        }
+                    }
                     Ok(ClientMessage::Hello { .. }) => {}
                     Err(e) => {
                         tracing::warn!("bad api message: {e}");
@@ -158,6 +165,23 @@ mod tests {
 
     fn short_dir() -> tempfile::TempDir {
         return tempfile::Builder::new().prefix("ky").tempdir_in("/tmp").unwrap();
+    }
+
+    #[tokio::test]
+    async fn questions_are_answered_alongside_commands() {
+        let dir = short_dir();
+        let (rt, path) = start(dir.path()).await;
+        rt.storage.add_segment("s", 5, 0.0, 1.0, "hello there").await.unwrap();
+        let found = blocking(move || {
+            let mut c = Client::connect(&path).unwrap();
+            let streams = c.ask(kyoshi_core::LogQuery::Streams).unwrap();
+            let search = c.ask(kyoshi_core::LogQuery::Transcript { stream: None, search: Some("hello".into()), limit: 5 }).unwrap();
+            (streams, search)
+        })
+        .await;
+        let (kyoshi_core::LogResult::Streams { streams }, kyoshi_core::LogResult::Transcript { lines }) = found else { panic!() };
+        assert_eq!((streams.len(), lines.len()), (1, 1));
+        rt.shutdown.cancel();
     }
 
     #[tokio::test]

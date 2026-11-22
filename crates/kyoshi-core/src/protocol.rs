@@ -1,5 +1,6 @@
 use crate::command::Command;
 use crate::event::Event;
+use crate::logs::{LogQuery, LogResult};
 use crate::state::StateSnapshot;
 use serde::{Deserialize, Serialize};
 
@@ -8,6 +9,8 @@ use serde::{Deserialize, Serialize};
 pub enum ClientMessage {
     Hello { protocol_version: u32 },
     Request { id: u64, command: Command },
+    /// A read-only question; answered by `QueryResult` with the same id.
+    Query { id: u64, query: LogQuery },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +21,7 @@ pub enum ServerMessage {
     Snapshot { snapshot: StateSnapshot },
     Event { event: Event },
     Response { id: u64, result: Result<(), CommandError> },
+    QueryResult { id: u64, result: Result<LogResult, CommandError> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
