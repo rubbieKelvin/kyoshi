@@ -20,11 +20,13 @@ use serde::{Deserialize, Serialize};
 pub struct HotkeyBindings {
     pub tick_task: String,
     pub start_pomodoro: String,
+    /// Pauses or resumes the voice log.
+    pub toggle_voice: String,
 }
 
 impl Default for HotkeyBindings {
     fn default() -> Self {
-        return Self { tick_task: "ctrl+alt+cmd+d".into(), start_pomodoro: "ctrl+alt+cmd+p".into() };
+        return Self { tick_task: "ctrl+alt+cmd+d".into(), start_pomodoro: "ctrl+alt+cmd+p".into(), toggle_voice: "ctrl+alt+cmd+m".into() };
     }
 }
 

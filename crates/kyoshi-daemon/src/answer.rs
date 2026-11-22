@@ -29,6 +29,10 @@ impl AnswerCache {
         return self.made.lock().unwrap_or_else(|e| e.into_inner()).get(&kind).cloned();
     }
 
+    pub fn clear(&self) {
+        self.made.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
     fn put(&self, kind: AnswerKind, version: i64, text: String) {
         self.made.lock().unwrap_or_else(|e| e.into_inner()).insert(kind, (version, text));
     }
@@ -110,6 +114,7 @@ pub async fn answer(rt: &Runtime, summariser: &impl Summariser, kind: AnswerKind
                     if let Err(e) = rt.storage.add_summary(&spent).await {
                         tracing::error!("recording answer usage: {e}");
                     }
+                    crate::digest::publish(rt, &stream).await;
                     rt.answers.put(kind, latest.at_ms, text.clone());
                     text
                 }

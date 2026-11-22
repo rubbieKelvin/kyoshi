@@ -36,6 +36,12 @@ impl DigestHandle {
         return self.state.lock().unwrap_or_else(|e| e.into_inner()).clone();
     }
 
+    /// Forgets every summary, after the voice log was wiped.
+    pub fn reset(&self) {
+        self.summaries.clear();
+        self.publish(0);
+    }
+
     fn publish(&self, spend_micro_usd: u64) {
         let info = |l: Latest| SummaryInfo { text: l.summary.summary, topics: l.summary.topics, current_task: l.summary.current_task, at_ms: l.at_ms };
         let next = SummaryState {
@@ -163,7 +169,7 @@ pub async fn tick(rt: &Runtime, summariser: &impl Summariser, now_ms: i64) -> Ti
 }
 
 /// Sends the current summaries and the stream's spend to clients.
-async fn publish(rt: &Runtime, stream: &str) {
+pub async fn publish(rt: &Runtime, stream: &str) {
     let (hit, miss, out) = rt.storage.summary_usage(stream).await.unwrap_or_default();
     let spend = Usage { input_hit: hit, input_miss: miss, output: out }.cost_usd(&rt.cfg().summary);
     rt.digest.publish((spend * 1_000_000.0).round() as u64);

@@ -11,6 +11,7 @@ use std::str::FromStr;
 pub enum HotkeyAction {
     TickTask,
     StartPomodoro,
+    ToggleVoice,
 }
 
 impl HotkeyAction {
@@ -18,6 +19,7 @@ impl HotkeyAction {
         return match self {
             HotkeyAction::TickTask => "Tick off the active task",
             HotkeyAction::StartPomodoro => "Start the Pomodoro timer",
+            HotkeyAction::ToggleVoice => "Pause or resume the voice log",
         };
     }
 
@@ -25,6 +27,7 @@ impl HotkeyAction {
         return match self {
             HotkeyAction::TickTask => Command::CompleteActiveTask,
             HotkeyAction::StartPomodoro => Command::Pomodoro { action: PomodoroAction::Start },
+            HotkeyAction::ToggleVoice => Command::ToggleVoicePaused,
         };
     }
 }
@@ -69,8 +72,12 @@ pub fn pretty_binding(text: &str) -> String {
     return out;
 }
 
-fn bindings(b: &HotkeyBindings) -> [(HotkeyAction, &str); 2] {
-    return [(HotkeyAction::TickTask, b.tick_task.as_str()), (HotkeyAction::StartPomodoro, b.start_pomodoro.as_str())];
+fn bindings(b: &HotkeyBindings) -> [(HotkeyAction, &str); 3] {
+    return [
+        (HotkeyAction::TickTask, b.tick_task.as_str()),
+        (HotkeyAction::StartPomodoro, b.start_pomodoro.as_str()),
+        (HotkeyAction::ToggleVoice, b.toggle_voice.as_str()),
+    ];
 }
 
 /// The registered hotkeys. Must be created, and used, on the main thread.

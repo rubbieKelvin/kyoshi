@@ -19,6 +19,8 @@ pub struct AppState {
     pub hotkey_error: Option<String>,
     /// Why the menu-bar icon couldn't be created, if it couldn't.
     pub tray_error: Option<String>,
+    /// The wipe-log button has been pressed once and waits for a second press.
+    pub wipe_armed: bool,
 }
 
 impl AppState {
@@ -33,6 +35,7 @@ impl AppState {
             tray: None,
             hotkey_error: None,
             tray_error: None,
+            wipe_armed: false,
         };
     }
 
@@ -104,6 +107,16 @@ impl AppState {
         self.sync_tray();
     }
 
+    /// The wipe-log button: the first press arms it, the second deletes the log.
+    pub fn press_wipe(&mut self) {
+        if self.wipe_armed {
+            self.wipe_armed = false;
+            self.send(Command::WipeVoiceLog);
+        } else {
+            self.wipe_armed = true;
+        }
+    }
+
     /// Sends a command to the daemon; a failure to send is recorded as the last error.
     pub fn send(&mut self, command: Command) {
         match self.link.send(command) {
@@ -149,5 +162,15 @@ mod tests {
         assert_eq!(s.last_error.as_deref(), Some("not connected to kyoshid"));
         s.apply(Update::CommandFailed { id: 1, error: "not found".into() });
         assert_eq!(s.last_error.as_deref(), Some("not found"));
+    }
+
+    #[test]
+    fn wiping_the_voice_log_takes_two_presses() {
+        let mut s = state();
+        assert!(!s.wipe_armed);
+        s.press_wipe();
+        assert!(s.wipe_armed, "the first press only arms it");
+        s.press_wipe();
+        assert!(!s.wipe_armed, "the second press sends the wipe and disarms");
     }
 }

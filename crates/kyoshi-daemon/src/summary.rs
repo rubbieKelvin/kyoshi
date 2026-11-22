@@ -275,6 +275,10 @@ impl Summaries {
         return self.0.lock().unwrap_or_else(|e| e.into_inner());
     }
 
+    pub fn clear(&self) {
+        *self.held() = Held::default();
+    }
+
     pub fn rolling(&self) -> Option<Latest> {
         return self.held().rolling.clone();
     }

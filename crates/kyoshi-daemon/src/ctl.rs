@@ -218,6 +218,8 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
         ["connect"] => client.call(Command::ConnectYoutube)?,
         ["disconnect"] => client.call(Command::DisconnectYoutube)?,
         ["voice", "pause"] => client.call(Command::SetVoicePaused { paused: true })?,
+        ["voice", "toggle"] => client.call(Command::ToggleVoicePaused)?,
+        ["voice", "wipe"] => client.call(Command::WipeVoiceLog)?,
         ["voice", "resume"] => client.call(Command::SetVoicePaused { paused: false })?,
         ["restart"] => client.call(Command::RestartDaemon)?,
         ["cmd", "list"] => {

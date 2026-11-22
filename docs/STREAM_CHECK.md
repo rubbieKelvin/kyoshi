@@ -60,6 +60,7 @@ From a **second account** (a friend, or another Google account) unless noted.
 
 - [ ] The global hotkeys (⌃⌥⌘D tick task, ⌃⌥⌘P start Pomodoro) work with OBS in front.
 - [ ] **Voice log (3.2):** when the broadcast goes live the Live view's Voice log row changes to `listening` (macOS asks for microphone access the first time); Pause stops it, Resume restarts it, and ending the stream returns it to `off until you go live`. `pgrep kyoshi-stt` shows the helper only while listening.
+- [ ] **Privacy (3.7):** ⌃⌥⌘M pauses and resumes the voice log with OBS in front; while it listens the menu bar shows "● REC"; the Live view's Wipe voice log button (press twice) empties the transcript and summaries.
 - [ ] The menu-bar icon shows the active task and the Pomodoro state; closing the window leaves everything running.
 
 ## 8. Afterwards

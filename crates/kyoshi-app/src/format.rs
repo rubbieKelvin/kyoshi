@@ -199,7 +199,7 @@ pub fn voice_line(v: &VoiceState) -> String {
     let status = match v.status {
         VoiceStatus::Idle => "off until you go live".to_string(),
         VoiceStatus::Starting => "starting".to_string(),
-        VoiceStatus::Listening => "listening".to_string(),
+        VoiceStatus::Listening => "● recording and transcribing".to_string(),
         VoiceStatus::Paused => "paused".to_string(),
         VoiceStatus::NeedsPermission => "needs microphone access (System Settings, Privacy & Security, Microphone)".to_string(),
         VoiceStatus::Restarting => "restarting".to_string(),

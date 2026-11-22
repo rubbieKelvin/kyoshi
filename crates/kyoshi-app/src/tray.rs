@@ -1,7 +1,7 @@
 //! The menu-bar icon: quick actions without bringing the window forward. It keeps the app running
 //! when the window is closed.
 
-use kyoshi_core::{Command, PomodoroAction, PomodoroStatus, StateSnapshot};
+use kyoshi_core::{Command, PomodoroAction, PomodoroStatus, StateSnapshot, VoiceStatus};
 use std::collections::HashMap;
 use tray_icon::menu::{Menu, MenuEvent, MenuId, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
@@ -11,6 +11,7 @@ pub enum TrayAction {
     Show,
     TickTask,
     TogglePomodoro,
+    ToggleVoice,
     Quit,
 }
 
@@ -22,6 +23,9 @@ pub struct Labels {
     pub task: String,
     pub task_enabled: bool,
     pub pomodoro: String,
+    pub voice: String,
+    /// Whether the microphone is being transcribed; the menu bar then shows a recording dot.
+    pub recording: bool,
 }
 
 fn clip(title: &str) -> String {
@@ -43,7 +47,12 @@ pub fn labels(s: &StateSnapshot) -> Labels {
         PomodoroStatus::Paused => "Resume Pomodoro",
         PomodoroStatus::Idle => "Start Pomodoro",
     };
-    return Labels { task, task_enabled, pomodoro: pomodoro.to_string() };
+    let (voice, recording) = match s.voice.status {
+        VoiceStatus::Paused => ("Resume voice log", false),
+        VoiceStatus::Listening => ("Pause voice log (recording)", true),
+        _ => ("Pause voice log", false),
+    };
+    return Labels { task, task_enabled, pomodoro: pomodoro.to_string(), voice: voice.to_string(), recording };
 }
 
 /// The command a menu item sends, if it sends one; `Show` and `Quit` are handled by the app itself.
@@ -54,6 +63,7 @@ pub fn command_for(action: TrayAction, s: &StateSnapshot) -> Option<Command> {
             let a = if s.pomodoro.status == PomodoroStatus::Running { PomodoroAction::Pause } else { PomodoroAction::Start };
             Some(Command::Pomodoro { action: a })
         }
+        TrayAction::ToggleVoice => Some(Command::ToggleVoicePaused),
         TrayAction::Show | TrayAction::Quit => None,
     };
 }
@@ -87,9 +97,10 @@ pub fn icon_rgba(size: u32) -> Vec<u8> {
 }
 
 pub struct Tray {
-    _icon: TrayIcon,
+    icon: TrayIcon,
     task: MenuItem,
     pomodoro: MenuItem,
+    voice: MenuItem,
     actions: HashMap<MenuId, TrayAction>,
     shown: Option<Labels>,
 }
@@ -100,10 +111,11 @@ impl Tray {
         let show = MenuItem::new("Show Kyoshi", true, None);
         let task = MenuItem::new("Tick off the active task", false, None);
         let pomodoro = MenuItem::new("Start Pomodoro", true, None);
+        let voice = MenuItem::new("Pause voice log", true, None);
         let quit = MenuItem::new("Quit Kyoshi", true, None);
         let menu = Menu::new();
         let sep = || PredefinedMenuItem::separator();
-        menu.append_items(&[&show, &sep(), &task, &pomodoro, &sep(), &quit]).map_err(|e| format!("building the menu: {e}"))?;
+        menu.append_items(&[&show, &sep(), &task, &pomodoro, &voice, &sep(), &quit]).map_err(|e| format!("building the menu: {e}"))?;
 
         const SIZE: u32 = 44;
         let icon = Icon::from_rgba(icon_rgba(SIZE), SIZE, SIZE).map_err(|e| format!("building the icon: {e}"))?;
@@ -118,9 +130,10 @@ impl Tray {
             (show.id().clone(), TrayAction::Show),
             (task.id().clone(), TrayAction::TickTask),
             (pomodoro.id().clone(), TrayAction::TogglePomodoro),
+            (voice.id().clone(), TrayAction::ToggleVoice),
             (quit.id().clone(), TrayAction::Quit),
         ]);
-        return Ok(Self { _icon: tray, task, pomodoro, actions, shown: None });
+        return Ok(Self { icon: tray, task, pomodoro, voice, actions, shown: None });
     }
 
     pub fn action_for(&self, id: &MenuId) -> Option<TrayAction> {
@@ -136,6 +149,8 @@ impl Tray {
         self.task.set_text(&wanted.task);
         self.task.set_enabled(wanted.task_enabled);
         self.pomodoro.set_text(&wanted.pomodoro);
+        self.voice.set_text(&wanted.voice);
+        self.icon.set_title(wanted.recording.then_some("● REC"));
         self.shown = Some(wanted);
     }
 }
@@ -192,6 +207,17 @@ mod tests {
         assert_eq!(text(PomodoroStatus::Idle), "Start Pomodoro");
         assert_eq!(text(PomodoroStatus::Running), "Pause Pomodoro");
         assert_eq!(text(PomodoroStatus::Paused), "Resume Pomodoro");
+    }
+
+    #[test]
+    fn the_menu_bar_shows_when_the_microphone_is_recording() {
+        let mut s = snapshot(None, PomodoroStatus::Idle);
+        assert_eq!((labels(&s).voice.as_str(), labels(&s).recording), ("Pause voice log", false));
+        s.voice.status = VoiceStatus::Listening;
+        assert!(labels(&s).recording);
+        s.voice.status = VoiceStatus::Paused;
+        assert_eq!((labels(&s).voice.as_str(), labels(&s).recording), ("Resume voice log", false));
+        assert_eq!(command_for(TrayAction::ToggleVoice, &s), Some(Command::ToggleVoicePaused));
     }
 
     #[test]

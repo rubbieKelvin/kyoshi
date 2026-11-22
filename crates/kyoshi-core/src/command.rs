@@ -72,6 +72,10 @@ pub enum Command {
     DisconnectYoutube,
     /// Pauses or resumes the voice log; while paused nothing is recorded or transcribed.
     SetVoicePaused { paused: bool },
+    /// Pauses the voice log if it is running and resumes it if it is paused; what the hotkey sends.
+    ToggleVoicePaused,
+    /// Deletes the current stream's transcript, summaries and cached answers. It can't recall what DeepSeek already received.
+    WipeVoiceLog,
     /// Restarts kyoshid, for the settings that need it.
     RestartDaemon,
     GetSnapshot,

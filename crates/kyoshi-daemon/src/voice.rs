@@ -80,6 +80,10 @@ impl VoiceHandle {
         self.wake.send_modify(|n| *n += 1);
     }
 
+    pub fn toggle_paused(&self) {
+        self.set_paused(!self.paused());
+    }
+
     fn update(&self, f: impl FnOnce(&mut VoiceState)) {
         let changed = {
             let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());

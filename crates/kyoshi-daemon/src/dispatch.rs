@@ -13,6 +13,19 @@ impl From<StorageError> for CommandError {
     }
 }
 
+/// Deletes the current stream's voice log and what was made from it, here and in the caches.
+async fn wipe_voice_log(rt: &Runtime) -> Result<(), CommandError> {
+    let stream = rt.live_chat.get().unwrap_or_else(|| crate::voice::UNKNOWN_STREAM.to_string());
+    let mut gone = rt.storage.wipe_transcript(Some(&stream)).await?;
+    if stream != crate::voice::UNKNOWN_STREAM {
+        gone += rt.storage.wipe_transcript(Some(crate::voice::UNKNOWN_STREAM)).await?;
+    }
+    rt.answers.clear();
+    rt.digest.reset();
+    tracing::info!(segments = gone, "voice log wiped");
+    return Ok(());
+}
+
 /// Executes a client command: persists the change, then publishes the resulting event.
 pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError> {
     match command {
@@ -65,6 +78,11 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             rt.voice.set_paused(paused);
             return Ok(());
         }
+        Command::ToggleVoicePaused => {
+            rt.voice.toggle_paused();
+            return Ok(());
+        }
+        Command::WipeVoiceLog => return wipe_voice_log(rt).await,
         Command::RestartDaemon => {
             rt.request_restart();
             return Ok(());
@@ -322,6 +340,26 @@ mod tests {
         assert!(matches!(sub.try_recv().unwrap(), Event::TaskActivated { id: Some(_) }));
         let todo = rt.storage.todo().await.unwrap();
         assert!(todo.tasks[0].done && todo.active == Some(todo.tasks[1].id));
+    }
+
+    #[tokio::test]
+    async fn the_voice_log_can_be_toggled_and_wiped() {
+        let rt = rt_with_message().await;
+        assert!(!rt.voice.paused());
+        execute(&rt, Command::ToggleVoicePaused).await.unwrap();
+        assert!(rt.voice.paused());
+        execute(&rt, Command::ToggleVoicePaused).await.unwrap();
+        assert!(!rt.voice.paused());
+
+        rt.live_chat.set("now".into());
+        rt.storage.add_segment("now", 1, 0.0, 1.0, "private thought").await.unwrap();
+        rt.storage.add_segment("unknown", 1, 0.0, 1.0, "before the chat id").await.unwrap();
+        rt.storage.add_segment("earlier", 1, 0.0, 1.0, "an older stream").await.unwrap();
+        execute(&rt, Command::WipeVoiceLog).await.unwrap();
+        assert!(rt.storage.search_transcript("private", None, 5).await.unwrap().is_empty());
+        assert!(rt.storage.search_transcript("chat id", None, 5).await.unwrap().is_empty());
+        assert_eq!(rt.storage.search_transcript("older", None, 5).await.unwrap().len(), 1, "other streams are kept");
+        assert_eq!(rt.digest.state(), kyoshi_core::SummaryState::default());
     }
 
     #[tokio::test]

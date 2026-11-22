@@ -94,6 +94,7 @@ fn specs() -> Vec<Spec> {
         spec("summary.rate_input_miss", "Voice log", "Price: input", "US dollars per million tokens; used for the spend estimate.", float(0.0, 1000.0), Live, |c| SettingValue::Float(c.summary.rate_input_miss)),
         spec("summary.rate_output", "Voice log", "Price: output", "US dollars per million tokens; used for the spend estimate.", float(0.0, 1000.0), Live, |c| SettingValue::Float(c.summary.rate_output)),
         spec("hotkeys.tick_task", "Hotkeys", "Tick off the active task", "For example ctrl+alt+cmd+d. Leave blank for none.", Text, Live, |c| SettingValue::Text(c.hotkeys.tick_task.clone())),
+        spec("hotkeys.toggle_voice", "Hotkeys", "Pause or resume the voice log", "For example ctrl+alt+cmd+m. Leave blank for none.", Text, Live, |c| SettingValue::Text(c.hotkeys.toggle_voice.clone())),
         spec("hotkeys.start_pomodoro", "Hotkeys", "Start the Pomodoro", "For example ctrl+alt+cmd+p. Leave blank for none.", Text, Live, |c| SettingValue::Text(c.hotkeys.start_pomodoro.clone())),
     ];
 }
