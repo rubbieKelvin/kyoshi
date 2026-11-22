@@ -47,6 +47,8 @@ From a **second account** (a friend, or another Google account) unless noted.
 ## 5. Quota
 
 - [ ] After about 10 minutes of normal chat, note the units used in the Live view. The plan is under 10,000 for four hours, so well under 1,000 for this test.
+- [ ] **Reconnect cost.** Earlier logs showed the server closing the chat stream about every 11 seconds on a quiet chat; each reconnect costs 5 units (about 5,700 over four hours). The log now says how long each connection lasted: `youtube stream closed by server open_secs=... responses=... items=...`. Send me a few of these from a quiet stretch and a busy one. If connections stay open much longer while chat is busy, the cost is fine; if not, it is the likeliest thing to eat the 10,000-unit budget.
+- [ ] Below twice the quota reserve, reconnects slow to 20 seconds, and below the reserve to 60 (`quota is running low; reading chat less often` in the log). Chat still arrives, in later batches.
 - [ ] Optional: in Settings, Quota, set the daily quota to 200 and the reserve to 100, and confirm replies stop once the reserve is reached (`quota reserve reached; reply refused` in the log).
 
 ## 6. OBS in a live session

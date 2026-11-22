@@ -22,6 +22,24 @@ use pb::{LiveChatMessage, LiveChatMessageListRequest};
 
 const ENDPOINT: &str = "https://youtube.googleapis.com";
 const MAX_BACKOFF_SECS: u64 = 30;
+/// Reconnect gaps when the day's quota is running low, so reading chat degrades instead of using it all up.
+const LOW_QUOTA_PACE_SECS: u64 = 20;
+const VERY_LOW_QUOTA_PACE_SECS: u64 = 60;
+
+/// How long to wait before reconnecting. Every connection costs 5 units, and the server may close
+/// one every few seconds, so as the remaining quota nears the reserve the gap grows: messages are
+/// never lost (the page token resumes where it left off) but arrive in bigger, later batches.
+fn pace_secs(q: &kyoshi_core::QuotaState, backoff: u64) -> u64 {
+    let remaining = q.remaining();
+    let pace = if remaining <= q.reserve {
+        VERY_LOW_QUOTA_PACE_SECS
+    } else if remaining <= q.reserve.saturating_mul(2) {
+        LOW_QUOTA_PACE_SECS
+    } else {
+        0
+    };
+    return backoff.max(pace);
+}
 
 fn parse_time_ms(s: Option<&str>) -> i64 {
     let now = || (OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000) as i64;
@@ -255,6 +273,7 @@ impl<T: TokenSource> YouTubeIngest<T> {
             match connected {
                 Ok(res) => {
                     let mut stream = res.into_inner();
+                    let (opened, mut responses, mut items_seen) = (std::time::Instant::now(), 0u32, 0usize);
                     loop {
                         let next = tokio::select! {
                             _ = shutdown.cancelled() => return Ok(()),
@@ -263,6 +282,8 @@ impl<T: TokenSource> YouTubeIngest<T> {
                         match next {
                             Ok(Some(resp)) => {
                                 backoff = 1;
+                                responses += 1;
+                                items_seen += resp.items.len();
                                 self.youtube.set_status(YoutubeStatus::Live, None);
                                 if let Some(t) = resp.next_page_token {
                                     page_token = Some(t);
@@ -281,7 +302,7 @@ impl<T: TokenSource> YouTubeIngest<T> {
                                 }
                             }
                             Ok(None) => {
-                                tracing::warn!("youtube stream closed by server");
+                                tracing::warn!(open_secs = opened.elapsed().as_secs_f32(), responses, items = items_seen, "youtube stream closed by server");
                                 break;
                             }
                             Err(s) => {
@@ -310,9 +331,16 @@ impl<T: TokenSource> YouTubeIngest<T> {
                 }
             }
 
+            let wait = match self.quota.state(crate::notices::now_ms()).await {
+                Ok(q) => pace_secs(&q, backoff),
+                Err(_) => backoff,
+            };
+            if wait > backoff {
+                tracing::info!(wait_secs = wait, "quota is running low; reading chat less often");
+            }
             tokio::select! {
                 _ = shutdown.cancelled() => return Ok(()),
-                _ = tokio::time::sleep(Duration::from_secs(backoff)) => {}
+                _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
             }
             backoff = (backoff * 2).min(MAX_BACKOFF_SECS);
         }
@@ -324,6 +352,25 @@ fn permanent(code: Code) -> bool {
         code,
         Code::NotFound | Code::PermissionDenied | Code::FailedPrecondition
     );
+}
+
+#[cfg(test)]
+mod pace_tests {
+    use super::*;
+    use kyoshi_core::QuotaState;
+
+    fn left(remaining: u32) -> QuotaState {
+        return QuotaState { used: 10_000 - remaining, budget: 10_000, reserve: 1_000, resets_at_ms: 0 };
+    }
+
+    #[test]
+    fn reconnects_slow_down_as_the_quota_runs_out() {
+        assert_eq!(pace_secs(&left(8_000), 1), 1, "plenty left: reconnect as soon as the backoff allows");
+        assert_eq!(pace_secs(&left(2_000), 1), LOW_QUOTA_PACE_SECS);
+        assert_eq!(pace_secs(&left(1_000), 1), VERY_LOW_QUOTA_PACE_SECS);
+        assert_eq!(pace_secs(&left(0), 1), VERY_LOW_QUOTA_PACE_SECS);
+        assert_eq!(pace_secs(&left(2_000), 30), 30, "an error backoff longer than the pace still wins");
+    }
 }
 
 #[cfg(test)]
