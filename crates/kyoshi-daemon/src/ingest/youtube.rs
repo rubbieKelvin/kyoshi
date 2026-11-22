@@ -156,22 +156,34 @@ impl<T: TokenSource> YouTubeIngest<T> {
     }
 }
 
-/// The live chat of the account's active broadcast (1 quota unit).
+/// The live chat of the account's active broadcast (1 quota unit). `broadcastType=all` includes
+/// the persistent "Stream now" broadcast, which the API's default (`event`) leaves out.
 pub async fn active_chat_id(token: &str) -> Result<String, IngestError> {
     let res = reqwest::Client::new()
-        .get("https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&mine=true")
+        .get("https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&broadcastType=all&maxResults=50")
         .bearer_auth(token)
         .send()
         .await
         .map_err(|e| IngestError::Unavailable(e.to_string()))?;
+    let status = res.status();
     let v: serde_json::Value = res
         .json()
         .await
         .map_err(|e| IngestError::Unavailable(e.to_string()))?;
-    return v["items"][0]["snippet"]["liveChatId"]
-        .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| IngestError::Unavailable("no active broadcast with live chat".into()));
+    if !status.is_success() {
+        let msg = v["error"]["message"].as_str().unwrap_or("unknown error");
+        return Err(IngestError::Unavailable(format!("YouTube refused the broadcast lookup ({status}): {msg}")));
+    }
+    let items = v["items"].as_array().cloned().unwrap_or_default();
+    if let Some(id) = items.iter().find_map(|i| i["snippet"]["liveChatId"].as_str()) {
+        return Ok(id.to_string());
+    }
+    let channel = crate::auth::own_channel(token)
+        .await
+        .map(|(_, title)| format!(" on channel \"{title}\""))
+        .unwrap_or_default();
+    let detail = if items.is_empty() { "no active broadcast" } else { "the active broadcast has live chat turned off" };
+    return Err(IngestError::Unavailable(format!("{detail}{channel}")));
 }
 
 impl<T: TokenSource> ChatIngest for YouTubeIngest<T> {

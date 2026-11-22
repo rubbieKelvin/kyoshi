@@ -5,3 +5,4 @@ C*DE.md
 *.env
 /helpers/kyoshi-stt/.build
 *.wav
+*.log

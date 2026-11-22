@@ -49,7 +49,7 @@ async fn access_token(http: &reqwest::Client) -> String {
 
 async fn active_chat_id(http: &reqwest::Client, token: &str) -> String {
     let v: serde_json::Value = http
-        .get("https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&mine=true")
+        .get("https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&broadcastType=all")
         .bearer_auth(token)
         .send()
         .await
