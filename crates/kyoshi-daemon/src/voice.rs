@@ -120,7 +120,7 @@ pub fn helper_path(configured: Option<&str>) -> Option<PathBuf> {
     return candidates.into_iter().find(|p| p.is_file());
 }
 
-fn wanted(rt: &Runtime) -> bool {
+pub fn wanted(rt: &Runtime) -> bool {
     return rt.cfg().voice.enabled && !rt.voice.paused() && rt.youtube.get().status == YoutubeStatus::Live;
 }
 

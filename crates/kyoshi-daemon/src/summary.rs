@@ -280,7 +280,7 @@ impl Summaries {
     }
 
     /// Runs one summary and keeps it if it worked.
-    pub async fn run(&self, summariser: &impl Summariser, request: &SummaryRequest, now_ms: i64) -> Result<Summary, SummariseError> {
+    pub async fn run(&self, summariser: &impl Summariser, request: &SummaryRequest, now_ms: i64) -> Result<Summarised, SummariseError> {
         match summariser.summarise(request).await {
             Ok(done) => {
                 let mut held = self.held();
@@ -291,7 +291,7 @@ impl Summaries {
                 }
                 held.last_error = None;
                 held.spend.add(done.usage);
-                return Ok(done.summary);
+                return Ok(done);
             }
             Err(e) => {
                 tracing::warn!("summary failed: {e}");

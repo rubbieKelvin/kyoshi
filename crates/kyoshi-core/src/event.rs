@@ -8,6 +8,7 @@ use crate::pomodoro::{PomodoroPhase, PomodoroState};
 use crate::quota::QuotaState;
 use crate::settings::SettingInfo;
 use crate::state::DaemonInfo;
+use crate::summary::SummaryState;
 use crate::voice::VoiceState;
 use crate::youtube::YoutubeState;
 use crate::todo::{Task, TaskId};
@@ -43,6 +44,7 @@ pub enum Event {
     ObsChanged { state: ObsState },
     YoutubeChanged { state: YoutubeState },
     VoiceChanged { state: VoiceState },
+    SummaryChanged { state: SummaryState },
     /// The effective chat commands changed (edited in the app or in the config file).
     CommandsChanged { commands: Vec<CommandInfo> },
     AuthChanged { auth: AuthState },

@@ -99,6 +99,10 @@ pub struct SummaryConfig {
     pub model: String,
     pub base_url: String,
     pub timeout_secs: u64,
+    /// How often a rolling summary is written while there is something new to summarise.
+    pub interval_minutes: f64,
+    /// What the stream is about, given to the summariser as context.
+    pub stream_title: String,
     pub rate_input_hit: f64,
     pub rate_input_miss: f64,
     pub rate_output: f64,
@@ -110,6 +114,8 @@ impl Default for SummaryConfig {
             model: "deepseek-flash".into(),
             base_url: "https://api.deepseek.com".into(),
             timeout_secs: 30,
+            interval_minutes: 5.0,
+            stream_title: String::new(),
             rate_input_hit: 0.006,
             rate_input_miss: 0.30,
             rate_output: 1.20,

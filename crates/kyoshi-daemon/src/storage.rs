@@ -79,6 +79,7 @@ impl Storage {
             obs: Default::default(),
             youtube: Default::default(),
             voice: Default::default(),
+            summary: Default::default(),
             info: Default::default(),
             commands: Vec::new(),
             settings: Vec::new(),
@@ -130,6 +131,72 @@ impl Storage {
         return Ok(rows.iter().map(segment_row).collect());
     }
 
+    /// Segments saved after row `after_id`, oldest first; the newest `limit` if there are more.
+    pub async fn transcript_after(&self, stream: &str, after_id: i64, limit: u32) -> Result<Vec<TranscriptSegment>> {
+        let rows = sqlx::query("SELECT id, stream, at_ms, text FROM (SELECT * FROM transcript WHERE stream = ? AND id > ? ORDER BY id DESC LIMIT ?) ORDER BY id")
+            .bind(stream)
+            .bind(after_id)
+            .bind(i64::from(limit))
+            .fetch_all(&self.pool)
+            .await?;
+        return Ok(rows.iter().map(segment_row).collect());
+    }
+
+    pub async fn add_summary(&self, s: &StoredSummary) -> Result<i64> {
+        let res = sqlx::query(
+            "INSERT INTO summaries (stream, kind, at_ms, through_id, summary, topics, current_task, input_hit, input_miss, output)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&s.stream)
+        .bind(&s.kind)
+        .bind(s.at_ms)
+        .bind(s.through_id)
+        .bind(&s.summary)
+        .bind(serde_json::to_string(&s.topics)?)
+        .bind(&s.current_task)
+        .bind(s.input_hit as i64)
+        .bind(s.input_miss as i64)
+        .bind(s.output as i64)
+        .execute(&self.pool)
+        .await?;
+        return Ok(res.last_insert_rowid());
+    }
+
+    /// A stream's summaries of one kind (`rolling` or `stream`), oldest first.
+    pub async fn summaries(&self, stream: &str, kind: &str) -> Result<Vec<StoredSummary>> {
+        let rows = sqlx::query("SELECT * FROM summaries WHERE stream = ? AND kind = ? ORDER BY at_ms, id")
+            .bind(stream)
+            .bind(kind)
+            .fetch_all(&self.pool)
+            .await?;
+        return rows
+            .iter()
+            .map(|r| {
+                Ok(StoredSummary {
+                    stream: r.get("stream"),
+                    kind: r.get("kind"),
+                    at_ms: r.get("at_ms"),
+                    through_id: r.get("through_id"),
+                    summary: r.get("summary"),
+                    topics: serde_json::from_str(&r.get::<String, _>("topics"))?,
+                    current_task: r.get("current_task"),
+                    input_hit: r.get::<i64, _>("input_hit") as u64,
+                    input_miss: r.get::<i64, _>("input_miss") as u64,
+                    output: r.get::<i64, _>("output") as u64,
+                })
+            })
+            .collect();
+    }
+
+    /// Total tokens spent on a stream's summaries: (cached input, uncached input, output).
+    pub async fn summary_usage(&self, stream: &str) -> Result<(u64, u64, u64)> {
+        let r = sqlx::query("SELECT COALESCE(SUM(input_hit),0) h, COALESCE(SUM(input_miss),0) m, COALESCE(SUM(output),0) o FROM summaries WHERE stream = ?")
+            .bind(stream)
+            .fetch_one(&self.pool)
+            .await?;
+        return Ok((r.get::<i64, _>("h") as u64, r.get::<i64, _>("m") as u64, r.get::<i64, _>("o") as u64));
+    }
+
     /// The newest `limit` segments of a stream, oldest first.
     pub async fn transcript_tail(&self, stream: &str, limit: u32) -> Result<Vec<TranscriptSegment>> {
         let rows = sqlx::query("SELECT id, stream, at_ms, text FROM (SELECT * FROM transcript WHERE stream = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
@@ -165,8 +232,9 @@ impl Storage {
         return Ok(rows.iter().map(segment_row).collect());
     }
 
-    /// Deletes a stream's transcript, or all of it; returns how many segments went.
+    /// Deletes a stream's transcript and summaries, or all of them; returns how many segments went.
     pub async fn wipe_transcript(&self, stream: Option<&str>) -> Result<u64> {
+        sqlx::query("DELETE FROM summaries WHERE ? IS NULL OR stream = ?").bind(stream).bind(stream).execute(&self.pool).await?;
         let res = sqlx::query("DELETE FROM transcript WHERE ? IS NULL OR stream = ?")
             .bind(stream)
             .bind(stream)
@@ -474,6 +542,21 @@ pub struct TranscriptSegment {
     pub text: String,
 }
 
+/// A summary row. `kind` is `rolling` or `stream`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredSummary {
+    pub stream: String,
+    pub kind: String,
+    pub at_ms: i64,
+    pub through_id: i64,
+    pub summary: String,
+    pub topics: Vec<String>,
+    pub current_task: Option<String>,
+    pub input_hit: u64,
+    pub input_miss: u64,
+    pub output: u64,
+}
+
 fn segment_row(r: &sqlx::sqlite::SqliteRow) -> TranscriptSegment {
     return TranscriptSegment { id: r.get("id"), stream: r.get("stream"), at_ms: r.get("at_ms"), text: r.get("text") };
 }
@@ -653,7 +736,14 @@ mod tests {
         }
         assert!(s.search_transcript("   ", None, 10).await.unwrap().is_empty());
 
+        let stored = StoredSummary { stream: "a".into(), kind: "rolling".into(), at_ms: 9, through_id: 2, summary: "x".into(), topics: vec!["t".into()], current_task: None, input_hit: 1, input_miss: 2, output: 3 };
+        s.add_summary(&stored).await.unwrap();
+        assert_eq!(s.summaries("a", "rolling").await.unwrap(), [stored]);
+        assert_eq!(s.summary_usage("a").await.unwrap(), (1, 2, 3));
+        assert_eq!(s.transcript_after("a", 1, 10).await.unwrap().len(), 1, "only rows after the given id");
+
         assert_eq!(s.wipe_transcript(Some("a")).await.unwrap(), 2);
+        assert!(s.summaries("a", "rolling").await.unwrap().is_empty(), "summaries go with the transcript");
         assert!(s.search_transcript("overlay", None, 10).await.unwrap().is_empty(), "the search index is wiped too");
         assert_eq!(s.search_transcript("mascot", None, 10).await.unwrap().len(), 1);
         assert_eq!(s.wipe_transcript(None).await.unwrap(), 1);

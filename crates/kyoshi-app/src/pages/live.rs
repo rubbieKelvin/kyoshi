@@ -1,4 +1,4 @@
-use crate::format::{obs_line, pomodoro_line, quota_line, voice_line, youtube_line};
+use crate::format::{obs_line, pomodoro_line, quota_line, summary_line, voice_line, youtube_line};
 use crate::pages::command_button;
 use crate::shell::connection_detail;
 use crate::state::AppState;
@@ -46,6 +46,7 @@ pub fn live_page(entity: &Entity<AppState>, state: &AppState) -> impl IntoElemen
                     Command::SetVoicePaused { paused: !paused },
                 )),
         )
+        .child(row("Summary", summary_line(&s.summary, crate::shell::now_ms())))
         .child(row("YouTube quota", quota_line(&s.quota)))
         .child(row("Pomodoro", pomodoro_line(&s.pomodoro)))
         .child(row("Mascot", if s.mascot.enabled { "viewers can control it" } else { "kill switch on" }))

@@ -86,6 +86,8 @@ fn specs() -> Vec<Spec> {
         spec("obs.port", "OBS", "OBS port", "", int(1, 65535), Live, |c| SettingValue::Int(i64::from(c.obs.port))),
         spec("voice.enabled", "Voice log", "Voice log", "Listens to the microphone and transcribes it while you are live, so the stream can be summarised.", Bool, Live, |c| SettingValue::Bool(c.voice.enabled)),
         spec("voice.locale", "Voice log", "Spoken language", "The language you speak, such as en-US.", Text, Live, |c| SettingValue::Text(c.voice.locale.clone())),
+        spec("summary.stream_title", "Voice log", "Stream topic", "What this stream is about. It is given to the summariser as context.", Text, Live, |c| SettingValue::Text(c.summary.stream_title.clone())),
+        spec("summary.interval_minutes", "Voice log", "Summary every (minutes)", "How often a rolling summary is written while you are talking.", float(1.0, 60.0), Live, |c| SettingValue::Float(c.summary.interval_minutes)),
         spec("summary.model", "Voice log", "Summary model", "The DeepSeek model that writes the summaries.", Text, Live, |c| SettingValue::Text(c.summary.model.clone())),
         spec("summary.rate_input_hit", "Voice log", "Price: cached input", "US dollars per million tokens; used for the spend estimate.", float(0.0, 1000.0), Live, |c| SettingValue::Float(c.summary.rate_input_hit)),
         spec("summary.rate_input_miss", "Voice log", "Price: input", "US dollars per million tokens; used for the spend estimate.", float(0.0, 1000.0), Live, |c| SettingValue::Float(c.summary.rate_input_miss)),

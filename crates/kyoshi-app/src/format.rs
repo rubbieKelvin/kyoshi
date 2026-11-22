@@ -2,7 +2,7 @@
 
 use kyoshi_core::{
     AuthEntry, ChatMessage, CommandAction, CommandInfo, CommandPatch, Notice, Role, SettingInfo, SettingKind, SettingValue, SignInStatus, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
-    VoiceState, VoiceStatus, YoutubeStatus,
+    SummaryState, VoiceState, VoiceStatus, YoutubeStatus,
 };
 
 pub fn pomodoro_line(p: &PomodoroState) -> String {
@@ -178,6 +178,21 @@ pub fn obs_line(o: &ObsState) -> String {
         Some(scene) => format!("{status}, scene {scene}"),
         None => status.to_string(),
     };
+}
+
+/// The newest summary with its age, or why there isn't one, and what the stream's summaries have cost.
+pub fn summary_line(s: &SummaryState, now_ms: i64) -> String {
+    let latest = match (&s.rolling, &s.error) {
+        (Some(r), err) => {
+            let mins = (now_ms - r.at_ms).max(0) / 60_000;
+            let age = if mins == 0 { "just now".to_string() } else { format!("{mins} min ago") };
+            let stale = if err.is_some() { ", latest attempt failed" } else { "" };
+            format!("{age}{stale}: {}", r.text)
+        }
+        (None, Some(e)) => format!("failed: {e}"),
+        (None, None) => "none yet".to_string(),
+    };
+    return format!("{latest} (spent ${:.3})", s.spend_micro_usd as f64 / 1_000_000.0);
 }
 
 pub fn voice_line(v: &VoiceState) -> String {
@@ -420,6 +435,17 @@ mod tests {
         assert!(parse_minutes("soon").is_err());
         assert!(parse_minutes("-3").is_err());
         assert!(parse_minutes("NaN").is_err());
+    }
+
+    #[test]
+    fn summary_line_gives_age_failure_and_spend() {
+        use kyoshi_core::SummaryInfo;
+        assert_eq!(summary_line(&SummaryState::default(), 0), "none yet (spent $0.000)");
+        let info = SummaryInfo { text: "Wiring the overlay.".into(), topics: vec![], current_task: None, at_ms: 0 };
+        let ok = SummaryState { rolling: Some(info), stream: None, error: None, spend_micro_usd: 12_500 };
+        assert_eq!(summary_line(&ok, 8 * 60_000), "8 min ago: Wiring the overlay. (spent $0.013)");
+        let failed = SummaryState { error: Some("offline".into()), ..ok };
+        assert!(summary_line(&failed, 0).starts_with("just now, latest attempt failed"));
     }
 
     #[test]

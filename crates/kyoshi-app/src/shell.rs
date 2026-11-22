@@ -115,7 +115,7 @@ pub fn connection_detail(c: &Connection) -> String {
     };
 }
 
-fn now_ms() -> i64 {
+pub fn now_ms() -> i64 {
     let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     return since.as_millis() as i64;
 }

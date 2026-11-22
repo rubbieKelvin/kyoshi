@@ -6,6 +6,7 @@ mod command_store;
 mod commands;
 mod ctl;
 mod config;
+mod digest;
 mod dispatch;
 mod gateway;
 mod ingest;
@@ -221,6 +222,7 @@ async fn main() {
     pomodoro::spawn(&rt);
     supervisor::spawn(&rt);
     voice::spawn(&rt);
+    digest::spawn(&rt);
 
     tokio::select! {
         _ = termination_signal() => {}
