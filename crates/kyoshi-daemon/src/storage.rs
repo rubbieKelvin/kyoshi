@@ -107,6 +107,74 @@ impl Storage {
         return Ok(res.rows_affected() > 0);
     }
 
+    pub async fn add_segment(&self, stream: &str, at_ms: i64, start_s: f64, end_s: f64, text: &str) -> Result<i64> {
+        let res = sqlx::query("INSERT INTO transcript (stream, at_ms, start_s, end_s, text) VALUES (?, ?, ?, ?, ?)")
+            .bind(stream)
+            .bind(at_ms)
+            .bind(start_s)
+            .bind(end_s)
+            .bind(text)
+            .execute(&self.pool)
+            .await?;
+        return Ok(res.last_insert_rowid());
+    }
+
+    /// Segments of a stream whose start time is in `[from_ms, to_ms)`, oldest first.
+    pub async fn transcript_between(&self, stream: &str, from_ms: i64, to_ms: i64) -> Result<Vec<TranscriptSegment>> {
+        let rows = sqlx::query("SELECT id, stream, at_ms, text FROM transcript WHERE stream = ? AND at_ms >= ? AND at_ms < ? ORDER BY at_ms, id")
+            .bind(stream)
+            .bind(from_ms)
+            .bind(to_ms)
+            .fetch_all(&self.pool)
+            .await?;
+        return Ok(rows.iter().map(segment_row).collect());
+    }
+
+    /// The newest `limit` segments of a stream, oldest first.
+    pub async fn transcript_tail(&self, stream: &str, limit: u32) -> Result<Vec<TranscriptSegment>> {
+        let rows = sqlx::query("SELECT id, stream, at_ms, text FROM (SELECT * FROM transcript WHERE stream = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
+            .bind(stream)
+            .bind(i64::from(limit))
+            .fetch_all(&self.pool)
+            .await?;
+        return Ok(rows.iter().map(segment_row).collect());
+    }
+
+    /// Full-text search over every stream (or one), best match first. The words are matched as given,
+    /// so characters FTS5 treats as syntax can't break the query; matching is stemmed, so "building"
+    /// finds "build".
+    pub async fn search_transcript(&self, query: &str, stream: Option<&str>, limit: u32) -> Result<Vec<TranscriptSegment>> {
+        let terms: Vec<String> = query
+            .split_whitespace()
+            .map(|w| format!("\"{}\"", w.replace('"', "")))
+            .filter(|w| w != "\"\"")
+            .collect();
+        if terms.is_empty() {
+            return Ok(Vec::new());
+        }
+        let rows = sqlx::query(
+            "SELECT t.id, t.stream, t.at_ms, t.text FROM transcript_fts f JOIN transcript t ON t.id = f.rowid
+             WHERE transcript_fts MATCH ? AND (? IS NULL OR t.stream = ?) ORDER BY f.rank LIMIT ?",
+        )
+        .bind(terms.join(" "))
+        .bind(stream)
+        .bind(stream)
+        .bind(i64::from(limit))
+        .fetch_all(&self.pool)
+        .await?;
+        return Ok(rows.iter().map(segment_row).collect());
+    }
+
+    /// Deletes a stream's transcript, or all of it; returns how many segments went.
+    pub async fn wipe_transcript(&self, stream: Option<&str>) -> Result<u64> {
+        let res = sqlx::query("DELETE FROM transcript WHERE ? IS NULL OR stream = ?")
+            .bind(stream)
+            .bind(stream)
+            .execute(&self.pool)
+            .await?;
+        return Ok(res.rows_affected());
+    }
+
     pub async fn message_exists(&self, id: &str) -> Result<bool> {
         let row = sqlx::query("SELECT 1 FROM chat_messages WHERE id = ?")
             .bind(id)
@@ -397,6 +465,19 @@ impl Storage {
     }
 }
 
+/// One stored phrase of the voice log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TranscriptSegment {
+    pub id: i64,
+    pub stream: String,
+    pub at_ms: i64,
+    pub text: String,
+}
+
+fn segment_row(r: &sqlx::sqlite::SqliteRow) -> TranscriptSegment {
+    return TranscriptSegment { id: r.get("id"), stream: r.get("stream"), at_ms: r.get("at_ms"), text: r.get("text") };
+}
+
 fn mode_str(m: NoticeMode) -> &'static str {
     return match m {
         NoticeMode::Scroll => "scroll",
@@ -549,5 +630,32 @@ mod tests {
             .execute(&s.pool)
             .await
             .unwrap();
+    }
+
+    #[tokio::test]
+    async fn transcript_is_stored_ranged_searched_and_wiped() {
+        let s = Storage::open_memory().await.unwrap();
+        s.add_segment("a", 1_000, 0.0, 2.0, "we are building the overlay today").await.unwrap();
+        s.add_segment("a", 5_000, 2.0, 4.0, "the Pomodoro timer is next").await.unwrap();
+        s.add_segment("b", 9_000, 0.0, 1.0, "another stream builds a mascot").await.unwrap();
+
+        let span = s.transcript_between("a", 0, 5_000).await.unwrap();
+        assert_eq!(span.len(), 1, "the end of the range is exclusive");
+        assert_eq!(s.transcript_tail("a", 1).await.unwrap()[0].at_ms, 5_000);
+
+        let hits = s.search_transcript("build overlay", None, 10).await.unwrap();
+        assert_eq!(hits.len(), 1, "every word must match, and building stems to build");
+        assert_eq!(s.search_transcript("build", None, 10).await.unwrap().len(), 2);
+        assert_eq!(s.search_transcript("build", Some("b"), 10).await.unwrap().len(), 1);
+        assert!(s.search_transcript("pomodoro", None, 10).await.unwrap().len() == 1, "case-insensitive");
+        for hostile in ["\"", "AND OR", "foo*", "a:b", "(", "-x NEAR"] {
+            s.search_transcript(hostile, None, 10).await.expect("FTS syntax in the query must not error");
+        }
+        assert!(s.search_transcript("   ", None, 10).await.unwrap().is_empty());
+
+        assert_eq!(s.wipe_transcript(Some("a")).await.unwrap(), 2);
+        assert!(s.search_transcript("overlay", None, 10).await.unwrap().is_empty(), "the search index is wiped too");
+        assert_eq!(s.search_transcript("mascot", None, 10).await.unwrap().len(), 1);
+        assert_eq!(s.wipe_transcript(None).await.unwrap(), 1);
     }
 }

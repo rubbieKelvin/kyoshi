@@ -202,6 +202,31 @@ fn start_helper(path: &PathBuf, locale: &str) -> std::io::Result<Running> {
 
 pub fn spawn(rt: &Runtime) {
     rt.tasks.spawn(run(rt.clone()));
+    rt.tasks.spawn(record(rt.clone()));
+}
+
+/// The transcript is filed under the live chat of the broadcast being read.
+pub const UNKNOWN_STREAM: &str = "unknown";
+
+/// Saves every segment the helper produces.
+async fn record(rt: Runtime) {
+    let mut segments = rt.voice.segments.subscribe();
+    loop {
+        let segment = tokio::select! {
+            _ = rt.shutdown.cancelled() => return,
+            s = segments.recv() => s,
+        };
+        match segment {
+            Ok(seg) => {
+                let stream = rt.live_chat.get().unwrap_or_else(|| UNKNOWN_STREAM.to_string());
+                if let Err(e) = rt.storage.add_segment(&stream, seg.at_ms, seg.start, seg.end, &seg.text).await {
+                    tracing::error!("saving transcript segment: {e}");
+                }
+            }
+            Err(broadcast::error::RecvError::Lagged(n)) => tracing::warn!("transcript writer fell behind; {n} segments lost"),
+            Err(broadcast::error::RecvError::Closed) => return,
+        }
+    }
 }
 
 async fn run(rt: Runtime) {
@@ -431,10 +456,21 @@ done
         let seg = tokio::time::timeout(Duration::from_secs(2), segments.recv()).await.unwrap().unwrap();
         assert_eq!((seg.text.as_str(), seg.at_ms), ("hello world", 5));
 
+        rt.live_chat.set("chat-1".into());
         rt.voice.set_paused(true);
         assert!(wait_for(&rt, VoiceStatus::Paused).await);
         rt.voice.set_paused(false);
         assert!(wait_for(&rt, VoiceStatus::Listening).await);
+        let mut saved = Vec::new();
+        for _ in 0..100 {
+            saved = rt.storage.search_transcript("hello", None, 10).await.unwrap();
+            if saved.len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(saved.iter().any(|s| s.stream == UNKNOWN_STREAM), "saved before the chat id was known");
+        assert!(saved.iter().any(|s| s.stream == "chat-1" && s.at_ms == 5));
         assert_eq!(starts(dir.path()), 2, "pausing stops the helper; resuming starts a new one");
 
         rt.youtube.set_status(YoutubeStatus::Ended, None);
