@@ -7,6 +7,7 @@ use crate::notice::{Notice, NoticeId};
 use crate::obs::ObsState;
 use crate::pomodoro::{PomodoroPhase, PomodoroState};
 use crate::quota::QuotaState;
+use crate::session::{SessionInfo, SessionState};
 use crate::settings::SettingInfo;
 use crate::state::DaemonInfo;
 use crate::summary::{Answer, SummaryState};
@@ -20,6 +21,10 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Event {
+    /// A new session is open; replaces everything session-scoped a client mirrors.
+    SessionOpened { state: Box<SessionState> },
+    /// The open session's title, topic, status or sources changed.
+    SessionChanged { info: SessionInfo },
     ChatMessage { message: ChatMessage },
     MessageHidden { id: String, hidden: bool },
     MessageHighlighted { id: String, highlighted: bool },
@@ -46,6 +51,7 @@ pub enum Event {
     ObsChanged { state: ObsState },
     YoutubeChanged { state: YoutubeState },
     VoiceChanged { state: VoiceState },
+    /// The open session's summaries or spend changed.
     SummaryChanged { state: SummaryState },
     HealthChanged { state: HealthState },
     ThemeChanged { theme: Theme },

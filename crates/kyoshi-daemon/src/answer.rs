@@ -4,7 +4,6 @@
 
 use crate::runtime::Runtime;
 use crate::summary::{DeepSeek, Summariser, SummaryKind, SummaryRequest};
-use crate::voice::UNKNOWN_STREAM;
 use kyoshi_core::{Answer, AnswerKind, Event};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -60,7 +59,8 @@ fn limit_words(text: &str, max: usize) -> String {
 /// Makes the answer, or says why there isn't one. Hidden when it contains a filtered word.
 pub async fn answer(rt: &Runtime, summariser: &impl Summariser, kind: AnswerKind, now_ms: i64) -> Option<Answer> {
     let cfg = rt.cfg();
-    let stream = rt.live_chat.get().unwrap_or_else(|| UNKNOWN_STREAM.to_string());
+    let session = rt.sessions.current().await.ok()?;
+    let stream = session.id;
     let (stored_kind, summary_kind) = match kind {
         AnswerKind::Whatsup => ("rolling", SummaryKind::AnswerRecent),
         AnswerKind::About => ("stream", SummaryKind::AnswerStream),
@@ -68,7 +68,7 @@ pub async fn answer(rt: &Runtime, summariser: &impl Summariser, kind: AnswerKind
     let seconds = cfg.summary.answer_seconds;
     let show = |text: String, as_of: Option<String>| Some(Answer { kind, text, as_of, seconds });
 
-    let Some(latest) = rt.storage.summaries(&stream, stored_kind).await.ok().and_then(|all| all.into_iter().last()) else {
+    let Some(latest) = rt.storage.summaries(stream, stored_kind).await.ok().and_then(|all| all.into_iter().last()) else {
         return show(NOTHING_YET.into(), None);
     };
     let age_mins = (now_ms - latest.at_ms).max(0) / 60_000;
@@ -82,7 +82,7 @@ pub async fn answer(rt: &Runtime, summariser: &impl Summariser, kind: AnswerKind
         cached => {
             let material = match kind {
                 AnswerKind::Whatsup => {
-                    let since = rt.storage.transcript_after(&stream, latest.through_id, 200).await.unwrap_or_default();
+                    let since = rt.storage.transcript_after(stream, latest.through_id, 200).await.unwrap_or_default();
                     let said = since.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
                     let said: String = said.chars().rev().take(RECENT_CHARS).collect::<Vec<_>>().into_iter().rev().collect();
                     format!("Latest rolling summary: {}\nSaid since then: {}", latest.summary, said)
@@ -92,7 +92,8 @@ pub async fn answer(rt: &Runtime, summariser: &impl Summariser, kind: AnswerKind
             let request = SummaryRequest {
                 kind: summary_kind,
                 text: material,
-                stream_title: Some(cfg.summary.stream_title.clone()),
+                stream_title: Some(session.title.clone()),
+                stream_topic: Some(session.topic.clone()),
                 active_task: None,
                 previous: None,
             };
@@ -100,7 +101,7 @@ pub async fn answer(rt: &Runtime, summariser: &impl Summariser, kind: AnswerKind
                 Ok(done) => {
                     let text = limit_words(&done.summary.summary, HARD_MAX_WORDS);
                     let spent = crate::storage::StoredSummary {
-                        stream: stream.clone(),
+                        session: stream,
                         kind: "answer".into(),
                         at_ms: now_ms,
                         through_id: 0,
@@ -114,7 +115,7 @@ pub async fn answer(rt: &Runtime, summariser: &impl Summariser, kind: AnswerKind
                     if let Err(e) = rt.storage.add_summary(&spent).await {
                         tracing::error!("recording answer usage: {e}");
                     }
-                    crate::digest::publish(rt, &stream).await;
+                    crate::digest::publish(rt, stream).await;
                     rt.answers.put(kind, latest.at_ms, text.clone());
                     text
                 }
@@ -179,13 +180,11 @@ mod tests {
     }
 
     async fn rt() -> Runtime {
-        let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
-        rt.live_chat.set("chat".into());
-        return rt;
+        return Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
     }
 
     async fn summarised(rt: &Runtime, kind: &str, text: &str, at_ms: i64, through_id: i64) {
-        let s = StoredSummary { stream: "chat".into(), kind: kind.into(), at_ms, through_id, summary: text.into(), topics: vec![], current_task: None, input_hit: 0, input_miss: 0, output: 0 };
+        let s = StoredSummary { session: rt.sessions.id().await.unwrap(), kind: kind.into(), at_ms, through_id, summary: text.into(), topics: vec![], current_task: None, input_hit: 0, input_miss: 0, output: 0 };
         rt.storage.add_summary(&s).await.unwrap();
     }
 
@@ -212,8 +211,9 @@ mod tests {
         assert_eq!(answer(&rt, &fake, AnswerKind::Whatsup, 0).await.unwrap().text, NOTHING_YET, "no summary yet");
         assert!(fake.seen.lock().unwrap().is_empty());
 
-        rt.storage.add_segment("chat", 1, 0.0, 1.0, "old words").await.unwrap();
-        let id = rt.storage.add_segment("chat", 2, 0.0, 1.0, "fresh words after the summary").await.unwrap();
+        let session = rt.sessions.id().await.unwrap();
+        rt.storage.add_segment(session, 1, 0.0, 1.0, "old words").await.unwrap();
+        let id = rt.storage.add_segment(session, 2, 0.0, 1.0, "fresh words after the summary").await.unwrap();
         summarised(&rt, "rolling", "Setting up the overlay.", 60_000, id - 1).await;
 
         let a = answer(&rt, &fake, AnswerKind::Whatsup, 90_000).await.unwrap();
@@ -221,7 +221,7 @@ mod tests {
         let again = answer(&rt, &fake, AnswerKind::Whatsup, 100_000).await.unwrap();
         assert_eq!(again.text, a.text);
         assert_eq!(fake.seen.lock().unwrap().len(), 1, "cached until the next summary");
-        assert_eq!(rt.storage.summaries("chat", "answer").await.unwrap().len(), 1, "the call is recorded for the spend");
+        assert_eq!(rt.storage.summaries(session, "answer").await.unwrap().len(), 1, "the call is recorded for the spend");
         let sent = fake.seen.lock().unwrap()[0].clone();
         assert!(sent.text.contains("Setting up the overlay.") && sent.text.contains("fresh words"));
         assert!(!sent.text.contains("old words"), "only what was said after the summary");

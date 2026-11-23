@@ -5,6 +5,7 @@ use crate::mascot::MascotAction;
 use crate::notice::{NoticeId, NoticeMode};
 use crate::obs::ObsAction;
 use crate::pomodoro::PomodoroAction;
+use crate::session::SessionId;
 use crate::settings::SettingValue;
 use crate::todo::TaskId;
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,16 @@ pub enum ModerationAction {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Command {
+    /// Takes the planned session live now; how streams start in manual mode.
+    StartSession,
+    /// Ends the live session at once and opens a new planned one.
+    EndSession,
+    /// Renames the open session or sets its topic; None leaves a field as it is.
+    UpdateSession { title: Option<String>, topic: Option<String> },
+    /// Copies the previous session's unfinished tasks and lasting notices into the planned one.
+    CarryOver,
+    /// Deletes an ended session and everything recorded in it.
+    DeleteSession { id: SessionId },
     AddTask { title: String },
     CompleteTask { id: TaskId },
     RemoveTask { id: TaskId },
@@ -80,8 +91,12 @@ pub enum Command {
     RequestMicrophone,
     /// Downloads the speech model for the configured language, then rechecks.
     PrepareSpeech,
-    /// Deletes the current stream's transcript, summaries and cached answers. It can't recall what DeepSeek already received.
-    WipeVoiceLog,
+    /// Deletes a session's transcript, summaries and cached answers; None is the open session. It can't
+    /// recall what DeepSeek already received.
+    WipeVoiceLog {
+        #[serde(default)]
+        session: Option<SessionId>,
+    },
     /// Restarts kyoshid, for the settings that need it.
     RestartDaemon,
     /// Shuts kyoshid down cleanly; the app asks this when you quit and choose to stop it too.

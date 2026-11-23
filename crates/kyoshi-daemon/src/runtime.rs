@@ -17,13 +17,26 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+/// The broadcast whose chat is being read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Broadcast {
+    pub live_chat_id: String,
+    pub broadcast_id: Option<String>,
+    pub title: Option<String>,
+}
+
 /// The live chat of the broadcast being read, once known; the bot posts to it.
 #[derive(Clone, Default)]
-pub struct LiveChat(Arc<Mutex<Option<String>>>);
+pub struct LiveChat(Arc<Mutex<Option<Broadcast>>>);
 
 impl LiveChat {
-    pub fn set(&self, id: String) {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(id);
+    #[cfg(test)]
+    pub fn set(&self, live_chat_id: String) {
+        self.set_broadcast(Broadcast { live_chat_id, broadcast_id: None, title: None });
+    }
+
+    pub fn set_broadcast(&self, b: Broadcast) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(b);
     }
 
     pub fn clear(&self) {
@@ -31,6 +44,10 @@ impl LiveChat {
     }
 
     pub fn get(&self) -> Option<String> {
+        return self.broadcast().map(|b| b.live_chat_id);
+    }
+
+    pub fn broadcast(&self) -> Option<Broadcast> {
         return self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
     }
 }
@@ -75,6 +92,8 @@ pub struct Runtime {
     pub config: Arc<Config>,
     pub bus: EventBus,
     pub storage: Storage,
+    /// The open session; everything the stream tools record belongs to it.
+    pub sessions: crate::sessions::Sessions,
     pub pomodoro: PomodoroService,
     pub mascot: MascotService,
     pub quota: Quota,
@@ -195,6 +214,7 @@ impl Runtime {
             health: crate::health::HealthHandle::new(bus.clone()),
             pomodoro: PomodoroService::new(&config.pomodoro),
             mascot: MascotService::new(&config.mascot),
+            sessions: crate::sessions::Sessions::new(storage.clone(), bus.clone()),
             config: Arc::new(config),
             bus,
             storage,
@@ -204,18 +224,16 @@ impl Runtime {
     }
 }
 
-const SNAPSHOT_CHAT_LIMIT: u32 = 100;
-
 impl Runtime {
     /// Everything a connecting client needs: persisted state plus the live timer.
     pub async fn snapshot(&self) -> Result<StateSnapshot> {
-        let mut snapshot = self.storage.snapshot(SNAPSHOT_CHAT_LIMIT).await?;
+        let mut snapshot = StateSnapshot { session: crate::sessions::state(self).await?, ..StateSnapshot::default() };
+        snapshot.word_filter = self.storage.word_filter().await?;
         snapshot.pomodoro = self.pomodoro.state();
         snapshot.mascot = MascotState { enabled: self.mascot.enabled() };
         snapshot.obs = self.obs.state();
         snapshot.youtube = self.youtube.get();
         snapshot.voice = self.voice.get();
-        snapshot.summary = self.digest.state();
         snapshot.health = self.health.get();
         snapshot.theme = self.cfg().theme.resolve();
         snapshot.commands = self.commands.infos();

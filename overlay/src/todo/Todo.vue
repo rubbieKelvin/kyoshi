@@ -30,19 +30,19 @@ const { state } = useKyoshi({
 // Keep tasks that were just ticked off on screen long enough to play the tick animation.
 const seen = new Map<number, boolean>();
 watch(
-  () => state.todo.tasks.map((t) => `${t.id}:${t.done}`).join(","),
+  () => state.session.todo.tasks.map((t) => `${t.id}:${t.done}`).join(","),
   () => {
-    for (const id of newlyDone(seen, state.todo.tasks)) {
+    for (const id of newlyDone(seen, state.session.todo.tasks)) {
       lingering.add(id);
       setTimeout(() => lingering.delete(id), LINGER_MS);
     }
     seen.clear();
-    for (const t of state.todo.tasks) seen.set(t.id, t.done);
+    for (const t of state.session.todo.tasks) seen.set(t.id, t.done);
   },
   { immediate: true },
 );
 
-const view = computed(() => selectItems(state.todo, { expanded: ui.expanded, full, lingering }));
+const view = computed(() => selectItems(state.session.todo, { expanded: ui.expanded, full, lingering }));
 </script>
 
 <template>
@@ -53,7 +53,7 @@ const view = computed(() => selectItems(state.todo, { expanded: ui.expanded, ful
         :key="t.id"
         :class="{
           done: t.done,
-          active: t.id === state.todo.active && !t.done,
+          active: t.id === state.session.todo.active && !t.done,
           pulse: t.id === ui.highlighted,
         }"
       >

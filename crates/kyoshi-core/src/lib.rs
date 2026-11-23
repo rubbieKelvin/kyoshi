@@ -15,6 +15,7 @@ pub mod paths;
 pub mod pomodoro;
 pub mod protocol;
 pub mod quota;
+pub mod session;
 pub mod settings;
 pub mod state;
 pub mod summary;
@@ -31,7 +32,8 @@ pub use command::{Command, ModerationAction};
 pub use event::Event;
 pub use pomodoro::{PomodoroAction, PomodoroPhase, PomodoroState, PomodoroStatus};
 pub use health::{HealthFix, HealthItem, HealthState, HealthStatus};
-pub use logs::{CommandLine, DaemonLine, LogLevel, LogQuery, LogResult, StreamInfo, SummaryLine, TranscriptLine};
+pub use logs::{CommandLine, DaemonLine, LogLevel, LogQuery, LogResult, SummaryLine, TranscriptLine};
+pub use session::{PreviousSession, SessionId, SessionInfo, SessionSource, SessionState, SessionStatus, SessionSummary};
 pub use mascot::{MascotAction, MascotState};
 pub use quota::QuotaState;
 pub use obs::{ObsAction, ObsState, ObsStatus};
@@ -46,7 +48,7 @@ pub use youtube::{YoutubeState, YoutubeStatus};
 pub use todo::{Task, TaskId, TodoList};
 
 /// Bumped on any breaking change to the socket protocol.
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 
 #[cfg(test)]
 mod tests {

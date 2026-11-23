@@ -21,6 +21,7 @@ mod queries;
 mod quota;
 mod router;
 mod runtime;
+mod sessions;
 mod settings;
 mod signin;
 mod storage;
@@ -227,6 +228,7 @@ async fn main() {
     obs::spawn(&rt);
     notices::spawn_expiry(&rt);
     pomodoro::spawn(&rt);
+    sessions::spawn_watcher(&rt);
     supervisor::spawn(&rt);
     voice::spawn(&rt);
     digest::spawn(&rt);

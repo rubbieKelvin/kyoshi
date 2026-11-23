@@ -36,6 +36,8 @@ v1 succeeds if one 4-hour coding stream runs end to end on Kyoshi, inside YouTub
 
 Seven stream features ship in v1, plus the Kyoshi desktop app that controls them. Each feature is an overlay widget on stream, a panel in the app, or both.
 
+Everything the features record belongs to a **session**, Kyoshi's record of one stream: its chat, to-dos, notices, voice log, summaries and command log. One session is always open, either planned (the next stream) or live. It starts and ends with the YouTube broadcast, or by hand if automatic sessions are turned off. Ended sessions are kept as history. See `docs/SESSIONS.md`.
+
 | Feature | What viewers see | What the streamer controls | Priority |
 | --- | --- | --- | --- |
 | Chat overlay | Recent chat messages in a side panel | Pin, hide or highlight a message; filter words | P0 |
@@ -88,7 +90,7 @@ The owner and moderator commands mirror controls in the Kyoshi app, for when the
 ### To-do list
 
 - Ordered list with one active item. Ticking an item animates it off and promotes the next.
-- Survives restarts (stored in SQLite).
+- Survives restarts (stored in SQLite). Each stream has its own list; a new stream offers to carry over the last one's unfinished tasks.
 - Optional: the active task title is fed to the voice-log summariser as context.
 
 ### Notice ticker
@@ -122,12 +124,15 @@ The owner and moderator commands mirror controls in the Kyoshi app, for when the
 
 The app is where the stream is run from. It is built with [gpui-kit](https://raw.githubusercontent.com/longbridge/gpui-kit/main/README.md) and holds no state of its own: every view reads from kyoshid and every action is a call to it.
 
-- **Live:** connection status for YouTube, OBS and the mic; quota left today; a clear recording indicator for the voice log.
-- **Chat:** the live feed, with feature, hide and delete actions on each message.
-- **Stream tools:** to-do editor, notices, Pomodoro controls, mascot on/off, and a test button per mascot action.
+The sidebar always shows the open session and whether it is live. Its pages are grouped into the ones that act on that session and the ones that don't.
+
+- **Overview:** the open session (title, topic, Start or End stream, carry-over from the last stream), readiness checks, connection status for YouTube, OBS and the mic, quota left today, and a clear recording indicator for the voice log.
+- **Chat:** the open session's feed, with feature, hide and delete actions on each message.
+- **Stream tools:** to-do editor, notices, Pomodoro controls, mascot on/off, and a test button per mascot action, all for the open session.
+- **Sessions:** every stream with its recap, chat, tasks, searchable transcript, summaries and command history; wipe a stream's voice log or delete the stream.
 - **Commands:** every command with its permission level, cooldowns and actions, edited in a form that writes the TOML config.
-- **Logs:** searchable transcript, rolling summaries, command history and daemon logs, filtered by stream.
-- **Settings:** streamer and bot sign-in, OBS connection, audio input, model choice, and overlay URLs to copy into OBS.
+- **Settings:** streamer and bot sign-in, OBS connection, audio input, model choice, automatic sessions, and overlay URLs to copy into OBS.
+- **Diagnostics:** kyoshid's own log.
 - **Menu-bar icon:** pause voice log, next task, start Pomodoro, without bringing the window to the front.
 
 Closing the window doesn't stop kyoshid. Overlays and commands keep running until the daemon is stopped.
@@ -272,7 +277,7 @@ At peak rates ($0.30 per million input on a cache miss, $1.20 per million output
 - **What leaves the Mac:** only transcript excerpts, the active task title and the stream title, and only while the broadcast is live and the voice log isn't paused. Audio never leaves.
 - **Where it goes:** DeepSeek's [privacy policy](https://cdn.deepseek.com/policies/en-US/deepseek-privacy-policy-2025-02-14.html) says it stores collected data on servers in the People's Republic of China. Stream speech is already public, so the real exposure is anything said while you forgot to pause. The pause hotkey and the recording indicator matter more now.
 - The API key lives in the macOS Keychain, not in the config file.
-- The local transcript and summaries stay in SQLite. A "wipe log" button deletes them for a stream (it can't delete what DeepSeek already received).
+- The local transcript and summaries stay in SQLite. A "wipe log" button deletes them for a session (it can't delete what DeepSeek already received).
 
 ## Tech stack and components
 

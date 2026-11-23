@@ -3,7 +3,7 @@
 use crate::hotkeys::{HotkeyStatus, Registration, pretty_binding};
 use kyoshi_core::{
     AuthEntry, ChatMessage, CommandAction, CommandInfo, CommandPatch, Notice, Role, SettingInfo, SettingKind, SettingValue, SignInStatus, MessageKind, ObsState, ObsStatus, PomodoroPhase, PomodoroState, PomodoroStatus, QuotaState, YoutubeState,
-    HealthFix, HealthItem, HealthStatus, LogLevel, StreamInfo, SummaryState, VoiceState, VoiceStatus, YoutubeStatus,
+    HealthFix, HealthItem, HealthStatus, LogLevel, PreviousSession, SessionInfo, SessionStatus, SessionSummary, SummaryState, VoiceState, VoiceStatus, YoutubeStatus,
 };
 
 pub fn pomodoro_line(p: &PomodoroState) -> String {
@@ -242,10 +242,68 @@ fn plural(n: u64, one: &str) -> String {
     return if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") };
 }
 
-/// What a stream is called in the picker: when it started and what was recorded.
-pub fn stream_label(s: &StreamInfo) -> String {
-    let when = if s.id == "unknown" { "Before the chat was found".to_string() } else { day_time_text(s.first_ms) };
-    return format!("{when} ({}, {}, {})", plural(s.segments, "phrase"), plural(s.summaries, "summary").replace("summarys", "summaries"), plural(s.commands, "command"));
+/// 1:42:05, or 12:05 under an hour.
+pub fn duration_text(ms: i64) -> String {
+    let secs = ms.max(0) / 1000;
+    let (h, m, s) = (secs / 3600, (secs % 3600) / 60, secs % 60);
+    if h > 0 {
+        return format!("{h}:{m:02}:{s:02}");
+    }
+    return format!("{m}:{s:02}");
+}
+
+/// "#14 Building the mascot".
+pub fn session_name(info: &SessionInfo) -> String {
+    if info.title.trim().is_empty() {
+        return format!("Stream {}", info.id);
+    }
+    return format!("{} {}", info.id, info.title.trim());
+}
+
+/// What the open session is doing, for the sidebar and page headers: "LIVE 1:42:05", "Next stream", "Ended".
+pub fn session_status_text(info: &SessionInfo, now_ms: i64) -> String {
+    return match info.status {
+        SessionStatus::Planned => "Next stream".into(),
+        SessionStatus::Live => format!("LIVE {}", duration_text(now_ms - info.started_at_ms.unwrap_or(now_ms))),
+        SessionStatus::Ended => "Ended".into(),
+    };
+}
+
+/// When a session ran and for how long: "Nov 22 07:25, 2:01:13", or when it was set up if it never started.
+pub fn session_when(info: &SessionInfo, now_ms: i64) -> String {
+    let Some(start) = info.started_at_ms else {
+        return format!("planned {}", day_time_text(info.created_at_ms));
+    };
+    let end = info.ended_at_ms.unwrap_or(now_ms);
+    return format!("{}, {}", day_time_text(start), duration_text(end - start));
+}
+
+/// The counts on a Sessions row: "120 messages, 3/5 tasks, 48 phrases".
+pub fn session_counts(s: &SessionSummary) -> String {
+    let mut parts = vec![plural(s.messages, "message"), format!("{}/{} tasks", s.tasks_done, s.tasks_total)];
+    if s.segments > 0 {
+        parts.push(plural(s.segments, "phrase"));
+    }
+    if s.commands > 0 {
+        parts.push(plural(s.commands, "command"));
+    }
+    return parts.join(", ");
+}
+
+/// What carrying over would bring in: "3 unfinished tasks and 1 notice".
+pub fn carry_over_text(p: &PreviousSession) -> String {
+    let tasks = if p.open_tasks == 1 { "1 unfinished task".to_string() } else { format!("{} unfinished tasks", p.open_tasks) };
+    let notices = plural(u64::from(p.lasting_notices), "notice");
+    return match (p.open_tasks, p.lasting_notices) {
+        (_, 0) => tasks,
+        (0, _) => notices,
+        _ => format!("{tasks} and {notices}"),
+    };
+}
+
+/// Dollars from millionths: "$0.062".
+pub fn spend_text(micro_usd: u64) -> String {
+    return format!("${:.3}", micro_usd as f64 / 1_000_000.0);
 }
 
 pub fn level_text(l: LogLevel) -> &'static str {
@@ -572,12 +630,25 @@ mod tests {
     }
 
     #[test]
-    fn streams_are_labelled_by_start_and_contents() {
-        let s = StreamInfo { id: "x".into(), first_ms: 0, last_ms: 1, segments: 1, summaries: 2, commands: 0 };
-        let label = stream_label(&s);
-        assert!(label.ends_with("(1 phrase, 2 summaries, 0 commands)"), "{label}");
-        let u = StreamInfo { id: "unknown".into(), ..s };
-        assert!(stream_label(&u).starts_with("Before the chat was found"));
+    fn sessions_are_named_timed_and_counted() {
+        let mut info = SessionInfo { id: kyoshi_core::SessionId(14), ..SessionInfo::default() };
+        assert_eq!(session_name(&info), "Stream #14");
+        info.title = " Building the mascot ".into();
+        assert_eq!(session_name(&info), "#14 Building the mascot");
+        assert_eq!(session_status_text(&info, 0), "Next stream");
+        info.status = SessionStatus::Live;
+        info.started_at_ms = Some(1_000);
+        assert_eq!(session_status_text(&info, 1_000 + 6_125_000), "LIVE 1:42:05");
+        assert_eq!(duration_text(65_000), "1:05");
+        info.ended_at_ms = Some(1_000 + 3_600_000);
+        assert!(session_when(&info, 0).ends_with(", 1:00:00"), "an ended session's length is fixed");
+
+        let s = SessionSummary { info, messages: 1, tasks_done: 3, tasks_total: 5, segments: 0, summaries: 0, commands: 2, spend_micro_usd: 62_000, recap: None };
+        assert_eq!(session_counts(&s), "1 message, 3/5 tasks, 2 commands");
+        assert_eq!(spend_text(s.spend_micro_usd), "$0.062");
+        let p = PreviousSession { open_tasks: 3, lasting_notices: 1, ..PreviousSession::default() };
+        assert_eq!(carry_over_text(&p), "3 unfinished tasks and 1 notice");
+        assert_eq!(carry_over_text(&PreviousSession { open_tasks: 1, ..PreviousSession::default() }), "1 unfinished task");
     }
 
     #[test]

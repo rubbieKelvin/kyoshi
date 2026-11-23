@@ -35,13 +35,13 @@ describe("visibility", () => {
   it("filters hidden, commands and filtered words; keeps order", () => {
     const s = emptySnapshot();
     s.word_filter = ["spam"];
-    s.chat = [entry("1", "hello"), entry("2", "!cmd"), entry("3", "buy spam", {}), entry("4", "x", { hidden: true }), entry("5", "bye")];
+    s.session.chat = [entry("1", "hello"), entry("2", "!cmd"), entry("3", "buy spam", {}), entry("4", "x", { hidden: true }), entry("5", "bye")];
     expect(visibleEntries(s).map((e) => e.message.id)).toEqual(["1", "5"]);
   });
 
   it("limits to the newest entries", () => {
     const s = emptySnapshot();
-    s.chat = Array.from({ length: MAX_VISIBLE + 5 }, (_, i) => entry(String(i), "m"));
+    s.session.chat = Array.from({ length: MAX_VISIBLE + 5 }, (_, i) => entry(String(i), "m"));
     const v = visibleEntries(s);
     expect(v).toHaveLength(MAX_VISIBLE);
     expect(v[v.length - 1].message.id).toBe(String(MAX_VISIBLE + 4));
@@ -49,16 +49,16 @@ describe("visibility", () => {
 
   it("pinned message is excluded from the list and hidden when hidden or filtered", () => {
     const s = emptySnapshot();
-    s.chat = [entry("1", "hello"), entry("2", "pin me")];
-    s.pinned = "2";
+    s.session.chat = [entry("1", "hello"), entry("2", "pin me")];
+    s.session.pinned = "2";
     expect(visibleEntries(s).map((e) => e.message.id)).toEqual(["1"]);
     expect(pinnedEntry(s)?.message.id).toBe("2");
-    s.chat[1].hidden = true;
+    s.session.chat[1].hidden = true;
     expect(pinnedEntry(s)).toBeUndefined();
-    s.chat[1].hidden = false;
+    s.session.chat[1].hidden = false;
     s.word_filter = ["pin"];
     expect(pinnedEntry(s)).toBeUndefined();
-    s.pinned = "gone";
+    s.session.pinned = "gone";
     expect(pinnedEntry(s)).toBeUndefined();
   });
 

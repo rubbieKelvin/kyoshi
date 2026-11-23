@@ -1,13 +1,11 @@
 use kyoshi_core::{
-    Author, ChatEntry, ChatMessage, MessageKind, Notice, NoticeId, NoticeMode, Platform, StateSnapshot, Task, TaskId,
-    TodoList,
+    Author, ChatEntry, ChatMessage, MessageKind, Notice, NoticeId, NoticeMode, Platform, SessionId, SessionInfo,
+    SessionSource, SessionStatus, Task, TaskId, TodoList,
 };
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 use std::path::Path;
 
-const KEY_ACTIVE_TASK: &str = "active_task";
-const KEY_PINNED: &str = "pinned_message";
 const KEY_WORD_FILTER: &str = "word_filter";
 const KEY_MASCOT: &str = "mascot_enabled";
 
@@ -66,37 +64,194 @@ impl Storage {
         self.pool.close().await;
     }
 
-    pub async fn snapshot(&self, chat_limit: u32) -> Result<StateSnapshot> {
-        return Ok(StateSnapshot {
-            chat: self.recent_chat(chat_limit).await?,
-            pinned: self.pinned().await?,
-            word_filter: self.word_filter().await?,
-            todo: self.todo().await?,
-            notices: self.notices().await?,
-            pomodoro: Default::default(),
-            mascot: Default::default(),
-            quota: Default::default(),
-            obs: Default::default(),
-            youtube: Default::default(),
-            voice: Default::default(),
-            summary: Default::default(),
-            health: Default::default(),
-            theme: Default::default(),
-            info: Default::default(),
-            commands: Vec::new(),
-            settings: Vec::new(),
-            auth: Default::default(),
-            secrets: Default::default(),
-        });
+    // sessions
+
+    const SESSION_COLUMNS: &'static str =
+        "id, title, topic, status, created_at_ms, started_at_ms, ended_at_ms, carried_over, quota_units";
+
+    /// The planned or live session, if there is one. Should there be several, the newest wins.
+    pub async fn open_session(&self) -> Result<Option<SessionInfo>> {
+        let sql = format!("SELECT {} FROM sessions WHERE status != 'ended' ORDER BY id DESC LIMIT 1", Self::SESSION_COLUMNS);
+        let Some(row) = sqlx::query(&sql).fetch_optional(&self.pool).await? else {
+            return Ok(None);
+        };
+        return Ok(Some(self.with_sources(session_row(&row)).await?));
+    }
+
+    pub async fn session(&self, session: SessionId) -> Result<Option<SessionInfo>> {
+        let sql = format!("SELECT {} FROM sessions WHERE id = ?", Self::SESSION_COLUMNS);
+        let Some(row) = sqlx::query(&sql).bind(sid(session)).fetch_optional(&self.pool).await? else {
+            return Ok(None);
+        };
+        return Ok(Some(self.with_sources(session_row(&row)).await?));
+    }
+
+    async fn with_sources(&self, mut info: SessionInfo) -> Result<SessionInfo> {
+        let rows = sqlx::query("SELECT live_chat_id, broadcast_id, title, linked_at_ms FROM session_sources WHERE session_id = ? ORDER BY linked_at_ms")
+            .bind(sid(info.id))
+            .fetch_all(&self.pool)
+            .await?;
+        info.sources = rows
+            .iter()
+            .map(|r| SessionSource {
+                platform: Platform::YouTube,
+                live_chat_id: r.get("live_chat_id"),
+                broadcast_id: r.get("broadcast_id"),
+                title: r.get("title"),
+                linked_at_ms: r.get("linked_at_ms"),
+            })
+            .collect();
+        return Ok(info);
+    }
+
+    pub async fn create_session(&self, now_ms: i64) -> Result<SessionInfo> {
+        let row = sqlx::query("INSERT INTO sessions (status, created_at_ms) VALUES ('planned', ?) RETURNING id").bind(now_ms).fetch_one(&self.pool).await?;
+        let id = SessionId(row.get::<i64, _>("id") as u64);
+        return Ok(SessionInfo { id, created_at_ms: now_ms, ..SessionInfo::default() });
+    }
+
+    /// Moves a session to `status`, stamping when it started or ended the first time it gets there.
+    pub async fn set_session_status(&self, session: SessionId, status: SessionStatus, now_ms: i64) -> Result<()> {
+        sqlx::query(
+            "UPDATE sessions SET status = ?1,
+                 started_at_ms = CASE WHEN ?1 = 'live' THEN COALESCE(started_at_ms, ?2) ELSE started_at_ms END,
+                 ended_at_ms = CASE WHEN ?1 = 'ended' THEN ?2 ELSE ended_at_ms END
+             WHERE id = ?3",
+        )
+        .bind(status.as_str())
+        .bind(now_ms)
+        .bind(sid(session))
+        .execute(&self.pool)
+        .await?;
+        return Ok(());
+    }
+
+    pub async fn update_session(&self, session: SessionId, title: Option<&str>, topic: Option<&str>) -> Result<()> {
+        sqlx::query("UPDATE sessions SET title = COALESCE(?, title), topic = COALESCE(?, topic) WHERE id = ?")
+            .bind(title)
+            .bind(topic)
+            .bind(sid(session))
+            .execute(&self.pool)
+            .await?;
+        return Ok(());
+    }
+
+    /// Links a broadcast to a session; returns false when it already was.
+    pub async fn add_session_source(&self, session: SessionId, source: &SessionSource) -> Result<bool> {
+        let res = sqlx::query(
+            "INSERT OR IGNORE INTO session_sources (session_id, platform, live_chat_id, broadcast_id, title, linked_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(sid(session))
+        .bind(serde_json::to_string(&source.platform)?.trim_matches('"'))
+        .bind(&source.live_chat_id)
+        .bind(&source.broadcast_id)
+        .bind(&source.title)
+        .bind(source.linked_at_ms)
+        .execute(&self.pool)
+        .await?;
+        return Ok(res.rows_affected() > 0);
+    }
+
+    /// Counts quota against whichever session is open.
+    pub async fn add_open_session_quota(&self, units: u32) -> Result<()> {
+        sqlx::query("UPDATE sessions SET quota_units = quota_units + ? WHERE status != 'ended'").bind(i64::from(units)).execute(&self.pool).await?;
+        return Ok(());
+    }
+
+    /// The newest ended session before `session`, with what could be carried over from it.
+    pub async fn previous_session(&self, session: SessionId) -> Result<Option<kyoshi_core::PreviousSession>> {
+        let row = sqlx::query(
+            "SELECT s.id, s.title, s.ended_at_ms,
+                 (SELECT COUNT(*) FROM tasks t WHERE t.session_id = s.id AND t.done = 0) open_tasks,
+                 (SELECT COUNT(*) FROM notices n WHERE n.session_id = s.id AND n.expires_at_ms IS NULL) lasting
+             FROM sessions s WHERE s.status = 'ended' AND s.id < ? ORDER BY s.id DESC LIMIT 1",
+        )
+        .bind(sid(session))
+        .fetch_optional(&self.pool)
+        .await?;
+        return Ok(row.map(|r| kyoshi_core::PreviousSession {
+            id: SessionId(r.get::<i64, _>("id") as u64),
+            title: r.get("title"),
+            ended_at_ms: r.get("ended_at_ms"),
+            open_tasks: r.get::<i64, _>("open_tasks") as u32,
+            lasting_notices: r.get::<i64, _>("lasting") as u32,
+        }));
+    }
+
+    /// Copies `from`'s unfinished tasks (in order, after any already in `to`) and its notices without an
+    /// expiry into `to`, and marks `to` as carried over. Returns how many tasks and notices were copied.
+    pub async fn carry_over(&self, from: SessionId, to: SessionId) -> Result<(u64, u64)> {
+        let mut tx = self.pool.begin().await?;
+        let tasks = sqlx::query(
+            "INSERT INTO tasks (session_id, title, position)
+             SELECT ?2, title, (SELECT COALESCE(MAX(position) + 1, 0) FROM tasks WHERE session_id = ?2) + ROW_NUMBER() OVER (ORDER BY position, id) - 1
+             FROM tasks WHERE session_id = ?1 AND done = 0",
+        )
+        .bind(sid(from))
+        .bind(sid(to))
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        let notices = sqlx::query("INSERT INTO notices (session_id, text, mode) SELECT ?2, text, mode FROM notices WHERE session_id = ?1 AND expires_at_ms IS NULL ORDER BY id")
+            .bind(sid(from))
+            .bind(sid(to))
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        sqlx::query("UPDATE sessions SET carried_over = 1 WHERE id = ?").bind(sid(to)).execute(&mut *tx).await?;
+        tx.commit().await?;
+        return Ok((tasks, notices));
+    }
+
+    /// Deletes a session and, through the foreign keys, everything recorded in it.
+    pub async fn delete_session(&self, session: SessionId) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM sessions WHERE id = ?").bind(sid(session)).execute(&self.pool).await?;
+        return Ok(res.rows_affected() > 0);
+    }
+
+    /// Every session, newest first, with counts of what it holds.
+    pub async fn session_stats(&self) -> Result<Vec<SessionStats>> {
+        let sql = format!(
+            "SELECT {},
+                 (SELECT COUNT(*) FROM chat_messages c WHERE c.session_id = s.id) messages,
+                 (SELECT COUNT(*) FROM tasks t WHERE t.session_id = s.id AND t.done = 1) tasks_done,
+                 (SELECT COUNT(*) FROM tasks t WHERE t.session_id = s.id) tasks_total,
+                 (SELECT COUNT(*) FROM transcript t WHERE t.session_id = s.id) segments,
+                 (SELECT COUNT(*) FROM summaries m WHERE m.session_id = s.id AND m.kind != 'answer') summaries,
+                 (SELECT COUNT(*) FROM command_log l WHERE l.session_id = s.id) commands,
+                 (SELECT COALESCE(SUM(input_hit), 0) FROM summaries m WHERE m.session_id = s.id) hit,
+                 (SELECT COALESCE(SUM(input_miss), 0) FROM summaries m WHERE m.session_id = s.id) miss,
+                 (SELECT COALESCE(SUM(output), 0) FROM summaries m WHERE m.session_id = s.id) out,
+                 (SELECT summary FROM summaries m WHERE m.session_id = s.id AND m.kind = 'stream' ORDER BY at_ms DESC, id DESC LIMIT 1) recap
+             FROM sessions s ORDER BY s.id DESC",
+            Self::SESSION_COLUMNS.split(", ").map(|c| format!("s.{c}")).collect::<Vec<_>>().join(", ")
+        );
+        let rows = sqlx::query(&sql).fetch_all(&self.pool).await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for r in rows {
+            let count = |c: &str| r.get::<i64, _>(c) as u64;
+            out.push(SessionStats {
+                info: self.with_sources(session_row(&r)).await?,
+                messages: count("messages"),
+                tasks_done: count("tasks_done"),
+                tasks_total: count("tasks_total"),
+                segments: count("segments"),
+                summaries: count("summaries"),
+                commands: count("commands"),
+                tokens: (count("hit"), count("miss"), count("out")),
+                recap: r.get("recap"),
+            });
+        }
+        return Ok(out);
     }
 
     // chat
 
     /// Returns false when the message id was already stored.
-    pub async fn insert_message(&self, m: &ChatMessage) -> Result<bool> {
+    pub async fn insert_message(&self, session: SessionId, m: &ChatMessage) -> Result<bool> {
         let res = sqlx::query(
-            "INSERT OR IGNORE INTO chat_messages (id, platform, author_id, author, text, kind, published_at_ms)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR IGNORE INTO chat_messages (id, platform, author_id, author, text, kind, published_at_ms, session_id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&m.id)
         .bind(serde_json::to_string(&m.platform)?.trim_matches('"'))
@@ -105,14 +260,15 @@ impl Storage {
         .bind(&m.text)
         .bind(serde_json::to_string(&m.kind)?)
         .bind(m.published_at_ms)
+        .bind(sid(session))
         .execute(&self.pool)
         .await?;
         return Ok(res.rows_affected() > 0);
     }
 
-    pub async fn add_segment(&self, stream: &str, at_ms: i64, start_s: f64, end_s: f64, text: &str) -> Result<i64> {
-        let res = sqlx::query("INSERT INTO transcript (stream, at_ms, start_s, end_s, text) VALUES (?, ?, ?, ?, ?)")
-            .bind(stream)
+    pub async fn add_segment(&self, session: SessionId, at_ms: i64, start_s: f64, end_s: f64, text: &str) -> Result<i64> {
+        let res = sqlx::query("INSERT INTO transcript (session_id, at_ms, start_s, end_s, text) VALUES (?, ?, ?, ?, ?)")
+            .bind(sid(session))
             .bind(at_ms)
             .bind(start_s)
             .bind(end_s)
@@ -122,10 +278,10 @@ impl Storage {
         return Ok(res.last_insert_rowid());
     }
 
-    /// Segments of a stream whose start time is in `[from_ms, to_ms)`, oldest first.
-    pub async fn transcript_between(&self, stream: &str, from_ms: i64, to_ms: i64) -> Result<Vec<TranscriptSegment>> {
-        let rows = sqlx::query("SELECT id, stream, at_ms, text FROM transcript WHERE stream = ? AND at_ms >= ? AND at_ms < ? ORDER BY at_ms, id")
-            .bind(stream)
+    /// Segments of a session whose start time is in `[from_ms, to_ms)`, oldest first.
+    pub async fn transcript_between(&self, session: SessionId, from_ms: i64, to_ms: i64) -> Result<Vec<TranscriptSegment>> {
+        let rows = sqlx::query("SELECT id, session_id, at_ms, text FROM transcript WHERE session_id = ? AND at_ms >= ? AND at_ms < ? ORDER BY at_ms, id")
+            .bind(sid(session))
             .bind(from_ms)
             .bind(to_ms)
             .fetch_all(&self.pool)
@@ -134,9 +290,9 @@ impl Storage {
     }
 
     /// Segments saved after row `after_id`, oldest first; the newest `limit` if there are more.
-    pub async fn transcript_after(&self, stream: &str, after_id: i64, limit: u32) -> Result<Vec<TranscriptSegment>> {
-        let rows = sqlx::query("SELECT id, stream, at_ms, text FROM (SELECT * FROM transcript WHERE stream = ? AND id > ? ORDER BY id DESC LIMIT ?) ORDER BY id")
-            .bind(stream)
+    pub async fn transcript_after(&self, session: SessionId, after_id: i64, limit: u32) -> Result<Vec<TranscriptSegment>> {
+        let rows = sqlx::query("SELECT id, session_id, at_ms, text FROM (SELECT * FROM transcript WHERE session_id = ? AND id > ? ORDER BY id DESC LIMIT ?) ORDER BY id")
+            .bind(sid(session))
             .bind(after_id)
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
@@ -146,10 +302,10 @@ impl Storage {
 
     pub async fn add_summary(&self, s: &StoredSummary) -> Result<i64> {
         let res = sqlx::query(
-            "INSERT INTO summaries (stream, kind, at_ms, through_id, summary, topics, current_task, input_hit, input_miss, output)
+            "INSERT INTO summaries (session_id, kind, at_ms, through_id, summary, topics, current_task, input_hit, input_miss, output)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind(&s.stream)
+        .bind(sid(s.session))
         .bind(&s.kind)
         .bind(s.at_ms)
         .bind(s.through_id)
@@ -164,39 +320,39 @@ impl Storage {
         return Ok(res.last_insert_rowid());
     }
 
-    /// A stream's summaries of one kind (`rolling` or `stream`), oldest first.
-    pub async fn summaries(&self, stream: &str, kind: &str) -> Result<Vec<StoredSummary>> {
-        let rows = sqlx::query("SELECT * FROM summaries WHERE stream = ? AND kind = ? ORDER BY at_ms, id")
-            .bind(stream)
+    /// A session's summaries of one kind (`rolling` or `stream`), oldest first.
+    pub async fn summaries(&self, session: SessionId, kind: &str) -> Result<Vec<StoredSummary>> {
+        let rows = sqlx::query("SELECT * FROM summaries WHERE session_id = ? AND kind = ? ORDER BY at_ms, id")
+            .bind(sid(session))
             .bind(kind)
             .fetch_all(&self.pool)
             .await?;
         return rows.iter().map(summary_row).collect();
     }
 
-    /// Total tokens spent on a stream's summaries: (cached input, uncached input, output).
-    pub async fn summary_usage(&self, stream: &str) -> Result<(u64, u64, u64)> {
-        let r = sqlx::query("SELECT COALESCE(SUM(input_hit),0) h, COALESCE(SUM(input_miss),0) m, COALESCE(SUM(output),0) o FROM summaries WHERE stream = ?")
-            .bind(stream)
+    /// Total tokens spent on a session's summaries: (cached input, uncached input, output).
+    pub async fn summary_usage(&self, session: SessionId) -> Result<(u64, u64, u64)> {
+        let r = sqlx::query("SELECT COALESCE(SUM(input_hit),0) h, COALESCE(SUM(input_miss),0) m, COALESCE(SUM(output),0) o FROM summaries WHERE session_id = ?")
+            .bind(sid(session))
             .fetch_one(&self.pool)
             .await?;
         return Ok((r.get::<i64, _>("h") as u64, r.get::<i64, _>("m") as u64, r.get::<i64, _>("o") as u64));
     }
 
-    /// The newest `limit` segments of a stream, oldest first.
-    pub async fn transcript_tail(&self, stream: &str, limit: u32) -> Result<Vec<TranscriptSegment>> {
-        let rows = sqlx::query("SELECT id, stream, at_ms, text FROM (SELECT * FROM transcript WHERE stream = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
-            .bind(stream)
+    /// The newest `limit` segments of a session, oldest first.
+    pub async fn transcript_tail(&self, session: SessionId, limit: u32) -> Result<Vec<TranscriptSegment>> {
+        let rows = sqlx::query("SELECT id, session_id, at_ms, text FROM (SELECT * FROM transcript WHERE session_id = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
+            .bind(sid(session))
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
             .await?;
         return Ok(rows.iter().map(segment_row).collect());
     }
 
-    /// Full-text search over every stream (or one), best match first. The words are matched as given,
+    /// Full-text search over every session (or one), best match first. The words are matched as given,
     /// so characters FTS5 treats as syntax can't break the query; matching is stemmed, so "building"
     /// finds "build".
-    pub async fn search_transcript(&self, query: &str, stream: Option<&str>, limit: u32) -> Result<Vec<TranscriptSegment>> {
+    pub async fn search_transcript(&self, query: &str, session: Option<SessionId>, limit: u32) -> Result<Vec<TranscriptSegment>> {
         let terms: Vec<String> = query
             .split_whitespace()
             .map(|w| format!("\"{}\"", w.replace('"', "")))
@@ -206,53 +362,53 @@ impl Storage {
             return Ok(Vec::new());
         }
         let rows = sqlx::query(
-            "SELECT t.id, t.stream, t.at_ms, t.text FROM transcript_fts f JOIN transcript t ON t.id = f.rowid
-             WHERE transcript_fts MATCH ? AND (? IS NULL OR t.stream = ?) ORDER BY f.rank LIMIT ?",
+            "SELECT t.id, t.session_id, t.at_ms, t.text FROM transcript_fts f JOIN transcript t ON t.id = f.rowid
+             WHERE transcript_fts MATCH ? AND (? IS NULL OR t.session_id = ?) ORDER BY f.rank LIMIT ?",
         )
         .bind(terms.join(" "))
-        .bind(stream)
-        .bind(stream)
+        .bind(session.map(sid))
+        .bind(session.map(sid))
         .bind(i64::from(limit))
         .fetch_all(&self.pool)
         .await?;
         return Ok(rows.iter().map(segment_row).collect());
     }
 
-    /// Deletes a stream's transcript and summaries, or all of them; returns how many segments went.
-    pub async fn wipe_transcript(&self, stream: Option<&str>) -> Result<u64> {
-        sqlx::query("DELETE FROM summaries WHERE ? IS NULL OR stream = ?").bind(stream).bind(stream).execute(&self.pool).await?;
-        let res = sqlx::query("DELETE FROM transcript WHERE ? IS NULL OR stream = ?")
-            .bind(stream)
-            .bind(stream)
+    /// Deletes a session's transcript and summaries, or all of them; returns how many segments went.
+    pub async fn wipe_transcript(&self, session: Option<SessionId>) -> Result<u64> {
+        sqlx::query("DELETE FROM summaries WHERE ? IS NULL OR session_id = ?").bind(session.map(sid)).bind(session.map(sid)).execute(&self.pool).await?;
+        let res = sqlx::query("DELETE FROM transcript WHERE ? IS NULL OR session_id = ?")
+            .bind(session.map(sid))
+            .bind(session.map(sid))
             .execute(&self.pool)
             .await?;
         return Ok(res.rows_affected());
     }
 
-    /// The newest `limit` segments of one stream, or of all of them, oldest first.
-    pub async fn transcript_lines(&self, stream: Option<&str>, limit: u32) -> Result<Vec<TranscriptSegment>> {
-        let rows = sqlx::query("SELECT id, stream, at_ms, text FROM (SELECT * FROM transcript WHERE ? IS NULL OR stream = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
-            .bind(stream)
-            .bind(stream)
+    /// The newest `limit` segments of one session, or of all of them, oldest first.
+    pub async fn transcript_lines(&self, session: Option<SessionId>, limit: u32) -> Result<Vec<TranscriptSegment>> {
+        let rows = sqlx::query("SELECT id, session_id, at_ms, text FROM (SELECT * FROM transcript WHERE ? IS NULL OR session_id = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
+            .bind(session.map(sid))
+            .bind(session.map(sid))
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
             .await?;
         return Ok(rows.iter().map(segment_row).collect());
     }
 
-    /// Every summary and answer of one stream, or of all of them, oldest first.
-    pub async fn summary_rows(&self, stream: Option<&str>) -> Result<Vec<StoredSummary>> {
-        let rows = sqlx::query("SELECT * FROM summaries WHERE ? IS NULL OR stream = ? ORDER BY at_ms, id")
-            .bind(stream)
-            .bind(stream)
+    /// Every summary and answer of one session, or of all of them, oldest first.
+    pub async fn summary_rows(&self, session: Option<SessionId>) -> Result<Vec<StoredSummary>> {
+        let rows = sqlx::query("SELECT * FROM summaries WHERE ? IS NULL OR session_id = ? ORDER BY at_ms, id")
+            .bind(session.map(sid))
+            .bind(session.map(sid))
             .fetch_all(&self.pool)
             .await?;
         return rows.iter().map(summary_row).collect();
     }
 
-    pub async fn add_command_log(&self, stream: &str, at_ms: i64, user: &str, text: &str, outcome: &str) -> Result<()> {
-        sqlx::query("INSERT INTO command_log (stream, at_ms, user, text, outcome) VALUES (?, ?, ?, ?, ?)")
-            .bind(stream)
+    pub async fn add_command_log(&self, session: SessionId, at_ms: i64, user: &str, text: &str, outcome: &str) -> Result<()> {
+        sqlx::query("INSERT INTO command_log (session_id, at_ms, user, text, outcome) VALUES (?, ?, ?, ?, ?)")
+            .bind(sid(session))
             .bind(at_ms)
             .bind(user)
             .bind(text)
@@ -262,41 +418,17 @@ impl Storage {
         return Ok(());
     }
 
-    /// The newest `limit` commands of one stream, or of all of them, oldest first.
-    pub async fn command_history(&self, stream: Option<&str>, limit: u32) -> Result<Vec<kyoshi_core::CommandLine>> {
-        let rows = sqlx::query("SELECT stream, at_ms, user, text, outcome FROM (SELECT * FROM command_log WHERE ? IS NULL OR stream = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
-            .bind(stream)
-            .bind(stream)
+    /// The newest `limit` commands of one session, or of all of them, oldest first.
+    pub async fn command_history(&self, session: Option<SessionId>, limit: u32) -> Result<Vec<kyoshi_core::CommandLine>> {
+        let rows = sqlx::query("SELECT session_id, at_ms, user, text, outcome FROM (SELECT * FROM command_log WHERE ? IS NULL OR session_id = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
+            .bind(session.map(sid))
+            .bind(session.map(sid))
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
             .await?;
         return Ok(rows
             .iter()
-            .map(|r| kyoshi_core::CommandLine { at_ms: r.get("at_ms"), stream: r.get("stream"), user: r.get("user"), text: r.get("text"), outcome: r.get("outcome") })
-            .collect());
-    }
-
-    /// Every stream that has anything recorded, newest first.
-    pub async fn streams(&self) -> Result<Vec<kyoshi_core::StreamInfo>> {
-        let rows = sqlx::query(
-            "SELECT stream, MIN(t) first_ms, MAX(t) last_ms, SUM(s) segs, SUM(m) sums, SUM(c) cmds FROM (
-                 SELECT stream, at_ms t, 1 s, 0 m, 0 c FROM transcript
-                 UNION ALL SELECT stream, at_ms, 0, CASE WHEN kind = 'answer' THEN 0 ELSE 1 END, 0 FROM summaries
-                 UNION ALL SELECT stream, at_ms, 0, 0, 1 FROM command_log
-             ) GROUP BY stream ORDER BY last_ms DESC",
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        return Ok(rows
-            .iter()
-            .map(|r| kyoshi_core::StreamInfo {
-                id: r.get("stream"),
-                first_ms: r.get("first_ms"),
-                last_ms: r.get("last_ms"),
-                segments: r.get::<i64, _>("segs") as u64,
-                summaries: r.get::<i64, _>("sums") as u64,
-                commands: r.get::<i64, _>("cmds") as u64,
-            })
+            .map(|r| kyoshi_core::CommandLine { at_ms: r.get("at_ms"), session: session_of(r), user: r.get("user"), text: r.get("text"), outcome: r.get("outcome") })
             .collect());
     }
 
@@ -326,13 +458,14 @@ impl Storage {
         return Ok(res.rows_affected() > 0);
     }
 
-    /// Newest `limit` messages, oldest first.
-    pub async fn recent_chat(&self, limit: u32) -> Result<Vec<ChatEntry>> {
+    /// A session's newest `limit` messages, oldest first.
+    pub async fn recent_chat(&self, session: SessionId, limit: u32) -> Result<Vec<ChatEntry>> {
         let rows = sqlx::query(
             "SELECT id, author, text, kind, published_at_ms, hidden, highlighted FROM (
-                SELECT rowid AS r, * FROM chat_messages ORDER BY rowid DESC LIMIT ?
+                SELECT rowid AS r, * FROM chat_messages WHERE session_id = ? ORDER BY rowid DESC LIMIT ?
              ) ORDER BY r ASC",
         )
+        .bind(sid(session))
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
@@ -358,53 +491,56 @@ impl Storage {
 
     // tasks
 
-    pub async fn add_task(&self, title: &str) -> Result<Task> {
+    pub async fn add_task(&self, session: SessionId, title: &str) -> Result<Task> {
         let row = sqlx::query(
-            "INSERT INTO tasks (title, position) VALUES (?, COALESCE((SELECT MAX(position) + 1 FROM tasks), 0)) RETURNING id",
+            "INSERT INTO tasks (session_id, title, position)
+             VALUES (?1, ?2, COALESCE((SELECT MAX(position) + 1 FROM tasks WHERE session_id = ?1), 0)) RETURNING id",
         )
+        .bind(sid(session))
         .bind(title)
         .fetch_one(&self.pool)
         .await?;
         let id: i64 = row.get("id");
-        return Ok(Task {
-            id: TaskId(id as u64),
-            title: title.to_string(),
-            done: false,
-        });
+        return Ok(Task { id: TaskId(id as u64), title: title.to_string(), done: false });
     }
 
-    pub async fn complete_task(&self, id: TaskId) -> Result<bool> {
-        let res = sqlx::query("UPDATE tasks SET done = 1 WHERE id = ?")
-            .bind(id.0 as i64)
+    /// Only a task of `session` is changed, so an id from another session can't reach across.
+    pub async fn complete_task(&self, session: SessionId, task: TaskId) -> Result<bool> {
+        let res = sqlx::query("UPDATE tasks SET done = 1 WHERE id = ? AND session_id = ?")
+            .bind(task.0 as i64)
+            .bind(sid(session))
             .execute(&self.pool)
             .await?;
         return Ok(res.rows_affected() > 0);
     }
 
-    pub async fn remove_task(&self, id: TaskId) -> Result<bool> {
-        let res = sqlx::query("DELETE FROM tasks WHERE id = ?")
-            .bind(id.0 as i64)
+    pub async fn remove_task(&self, session: SessionId, task: TaskId) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM tasks WHERE id = ? AND session_id = ?")
+            .bind(task.0 as i64)
+            .bind(sid(session))
             .execute(&self.pool)
             .await?;
-        if self.active_task().await? == Some(id) {
-            self.set_active_task(None).await?;
+        if self.active_task(session).await? == Some(task) {
+            self.set_active_task(session, None).await?;
         }
         return Ok(res.rows_affected() > 0);
     }
 
-    /// Positions follow `order`; ids not listed keep their relative order after it.
-    pub async fn reorder_tasks(&self, order: &[TaskId]) -> Result<()> {
+    /// Positions follow `order`; the session's ids not listed keep their relative order after it.
+    pub async fn reorder_tasks(&self, session: SessionId, order: &[TaskId]) -> Result<()> {
         let mut tx = self.pool.begin().await?;
-        for (i, id) in order.iter().enumerate() {
-            sqlx::query("UPDATE tasks SET position = ? WHERE id = ?")
+        for (i, task) in order.iter().enumerate() {
+            sqlx::query("UPDATE tasks SET position = ? WHERE id = ? AND session_id = ?")
                 .bind(i as i64)
-                .bind(id.0 as i64)
+                .bind(task.0 as i64)
+                .bind(sid(session))
                 .execute(&mut *tx)
                 .await?;
         }
         let base = order.len() as i64;
-        sqlx::query("UPDATE tasks SET position = position + ? WHERE id NOT IN (SELECT value FROM json_each(?))")
+        sqlx::query("UPDATE tasks SET position = position + ? WHERE session_id = ? AND id NOT IN (SELECT value FROM json_each(?))")
             .bind(base)
+            .bind(sid(session))
             .bind(serde_json::to_string(&order.iter().map(|i| i.0).collect::<Vec<_>>())?)
             .execute(&mut *tx)
             .await?;
@@ -412,33 +548,30 @@ impl Storage {
         return Ok(());
     }
 
-    pub async fn todo(&self) -> Result<TodoList> {
-        let rows = sqlx::query("SELECT id, title, done FROM tasks ORDER BY position ASC, id ASC")
+    pub async fn todo(&self, session: SessionId) -> Result<TodoList> {
+        let rows = sqlx::query("SELECT id, title, done FROM tasks WHERE session_id = ? ORDER BY position ASC, id ASC")
+            .bind(sid(session))
             .fetch_all(&self.pool)
             .await?;
         let tasks = rows
             .into_iter()
-            .map(|r| Task {
-                id: TaskId(r.get::<i64, _>("id") as u64),
-                title: r.get("title"),
-                done: r.get("done"),
-            })
+            .map(|r| Task { id: TaskId(r.get::<i64, _>("id") as u64), title: r.get("title"), done: r.get("done") })
             .collect();
-        return Ok(TodoList {
-            tasks,
-            active: self.active_task().await?,
-        });
+        return Ok(TodoList { tasks, active: self.active_task(session).await? });
     }
 
-    pub async fn active_task(&self) -> Result<Option<TaskId>> {
-        let v = self.get_state(KEY_ACTIVE_TASK).await?;
-        return Ok(v.and_then(|s| s.parse::<u64>().ok()).map(TaskId));
+    pub async fn active_task(&self, session: SessionId) -> Result<Option<TaskId>> {
+        let row = sqlx::query("SELECT active_task_id FROM sessions WHERE id = ?").bind(sid(session)).fetch_optional(&self.pool).await?;
+        return Ok(row.and_then(|r| r.get::<Option<i64>, _>("active_task_id")).map(|v| TaskId(v as u64)));
     }
 
-    pub async fn set_active_task(&self, id: Option<TaskId>) -> Result<()> {
-        return self
-            .put_state(KEY_ACTIVE_TASK, id.map(|i| i.0.to_string()))
-            .await;
+    pub async fn set_active_task(&self, session: SessionId, task: Option<TaskId>) -> Result<()> {
+        sqlx::query("UPDATE sessions SET active_task_id = ? WHERE id = ?")
+            .bind(task.map(|t| t.0 as i64))
+            .bind(sid(session))
+            .execute(&self.pool)
+            .await?;
+        return Ok(());
     }
 
     // quota
@@ -476,8 +609,9 @@ impl Storage {
 
     // notices
 
-    pub async fn add_notice(&self, text: &str, mode: NoticeMode, expires_at_ms: Option<i64>) -> Result<Notice> {
-        let row = sqlx::query("INSERT INTO notices (text, mode, expires_at_ms) VALUES (?, ?, ?) RETURNING id")
+    pub async fn add_notice(&self, session: SessionId, text: &str, mode: NoticeMode, expires_at_ms: Option<i64>) -> Result<Notice> {
+        let row = sqlx::query("INSERT INTO notices (session_id, text, mode, expires_at_ms) VALUES (?, ?, ?, ?) RETURNING id")
+            .bind(sid(session))
             .bind(text)
             .bind(mode_str(mode))
             .bind(expires_at_ms)
@@ -487,9 +621,10 @@ impl Storage {
         return Ok(Notice { id: NoticeId(id as u64), text: text.to_string(), mode, expires_at_ms });
     }
 
-    /// Oldest first.
-    pub async fn notices(&self) -> Result<Vec<Notice>> {
-        let rows = sqlx::query("SELECT id, text, mode, expires_at_ms FROM notices ORDER BY id ASC")
+    /// A session's notices, oldest first.
+    pub async fn notices(&self, session: SessionId) -> Result<Vec<Notice>> {
+        let rows = sqlx::query("SELECT id, text, mode, expires_at_ms FROM notices WHERE session_id = ? ORDER BY id ASC")
+            .bind(sid(session))
             .fetch_all(&self.pool)
             .await?;
         return Ok(rows
@@ -503,20 +638,25 @@ impl Storage {
             .collect());
     }
 
-    pub async fn remove_notice(&self, id: NoticeId) -> Result<bool> {
-        let res = sqlx::query("DELETE FROM notices WHERE id = ?").bind(id.0 as i64).execute(&self.pool).await?;
+    pub async fn remove_notice(&self, session: SessionId, notice: NoticeId) -> Result<bool> {
+        let res = sqlx::query("DELETE FROM notices WHERE id = ? AND session_id = ?")
+            .bind(notice.0 as i64)
+            .bind(sid(session))
+            .execute(&self.pool)
+            .await?;
         return Ok(res.rows_affected() > 0);
     }
 
-    /// Deletes every notice and returns their ids.
-    pub async fn clear_notices(&self) -> Result<Vec<NoticeId>> {
-        let rows = sqlx::query("DELETE FROM notices RETURNING id").fetch_all(&self.pool).await?;
+    /// Deletes every notice of a session and returns their ids.
+    pub async fn clear_notices(&self, session: SessionId) -> Result<Vec<NoticeId>> {
+        let rows = sqlx::query("DELETE FROM notices WHERE session_id = ? RETURNING id").bind(sid(session)).fetch_all(&self.pool).await?;
         return Ok(rows.into_iter().map(|r| NoticeId(r.get::<i64, _>("id") as u64)).collect());
     }
 
-    /// Deletes notices whose expiry is at or before `now_ms` and returns their ids.
-    pub async fn take_expired_notices(&self, now_ms: i64) -> Result<Vec<NoticeId>> {
-        let rows = sqlx::query("DELETE FROM notices WHERE expires_at_ms IS NOT NULL AND expires_at_ms <= ? RETURNING id")
+    /// Deletes a session's notices whose expiry is at or before `now_ms` and returns their ids.
+    pub async fn take_expired_notices(&self, session: SessionId, now_ms: i64) -> Result<Vec<NoticeId>> {
+        let rows = sqlx::query("DELETE FROM notices WHERE session_id = ? AND expires_at_ms IS NOT NULL AND expires_at_ms <= ? RETURNING id")
+            .bind(sid(session))
             .bind(now_ms)
             .fetch_all(&self.pool)
             .await?;
@@ -525,12 +665,24 @@ impl Storage {
 
     // overlay settings
 
-    pub async fn pinned(&self) -> Result<Option<String>> {
-        return self.get_state(KEY_PINNED).await;
+    pub async fn pinned(&self, session: SessionId) -> Result<Option<String>> {
+        let row = sqlx::query("SELECT pinned_message_id FROM sessions WHERE id = ?").bind(sid(session)).fetch_optional(&self.pool).await?;
+        return Ok(row.and_then(|r| r.get("pinned_message_id")));
     }
 
-    pub async fn set_pinned(&self, id: Option<&str>) -> Result<()> {
-        return self.put_state(KEY_PINNED, id.map(str::to_string)).await;
+    pub async fn set_pinned(&self, session: SessionId, message: Option<&str>) -> Result<()> {
+        sqlx::query("UPDATE sessions SET pinned_message_id = ? WHERE id = ?").bind(message).bind(sid(session)).execute(&self.pool).await?;
+        return Ok(());
+    }
+
+    /// Whether a message belongs to the session, for moderation that must stay within it.
+    pub async fn message_in_session(&self, session: SessionId, message: &str) -> Result<bool> {
+        let row = sqlx::query("SELECT 1 FROM chat_messages WHERE id = ? AND session_id = ?")
+            .bind(message)
+            .bind(sid(session))
+            .fetch_optional(&self.pool)
+            .await?;
+        return Ok(row.is_some());
     }
 
     pub async fn word_filter(&self) -> Result<Vec<String>> {
@@ -590,11 +742,40 @@ impl Storage {
     }
 }
 
+/// A session and what was recorded in it. `tokens` are (cached input, uncached input, output).
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionStats {
+    pub info: SessionInfo,
+    pub messages: u64,
+    pub tasks_done: u64,
+    pub tasks_total: u64,
+    pub segments: u64,
+    pub summaries: u64,
+    pub commands: u64,
+    pub tokens: (u64, u64, u64),
+    pub recap: Option<String>,
+}
+
+fn session_row(r: &sqlx::sqlite::SqliteRow) -> SessionInfo {
+    return SessionInfo {
+        id: SessionId(r.get::<i64, _>("id") as u64),
+        title: r.get("title"),
+        topic: r.get("topic"),
+        status: SessionStatus::parse(r.get("status")),
+        created_at_ms: r.get("created_at_ms"),
+        started_at_ms: r.get("started_at_ms"),
+        ended_at_ms: r.get("ended_at_ms"),
+        sources: Vec::new(),
+        carried_over: r.get("carried_over"),
+        quota_units: r.get::<i64, _>("quota_units") as u32,
+    };
+}
+
 /// One stored phrase of the voice log.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TranscriptSegment {
     pub id: i64,
-    pub stream: String,
+    pub session: SessionId,
     pub at_ms: i64,
     pub text: String,
 }
@@ -602,7 +783,7 @@ pub struct TranscriptSegment {
 /// A summary row. `kind` is `rolling` or `stream`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StoredSummary {
-    pub stream: String,
+    pub session: SessionId,
     pub kind: String,
     pub at_ms: i64,
     pub through_id: i64,
@@ -616,7 +797,7 @@ pub struct StoredSummary {
 
 fn summary_row(r: &sqlx::sqlite::SqliteRow) -> Result<StoredSummary> {
     return Ok(StoredSummary {
-        stream: r.get("stream"),
+        session: session_of(r),
         kind: r.get("kind"),
         at_ms: r.get("at_ms"),
         through_id: r.get("through_id"),
@@ -630,7 +811,15 @@ fn summary_row(r: &sqlx::sqlite::SqliteRow) -> Result<StoredSummary> {
 }
 
 fn segment_row(r: &sqlx::sqlite::SqliteRow) -> TranscriptSegment {
-    return TranscriptSegment { id: r.get("id"), stream: r.get("stream"), at_ms: r.get("at_ms"), text: r.get("text") };
+    return TranscriptSegment { id: r.get("id"), session: session_of(r), at_ms: r.get("at_ms"), text: r.get("text") };
+}
+
+fn sid(s: SessionId) -> i64 {
+    return s.0 as i64;
+}
+
+fn session_of(r: &sqlx::sqlite::SqliteRow) -> SessionId {
+    return SessionId(r.get::<Option<i64>, _>("session_id").unwrap_or(0) as u64);
 }
 
 fn mode_str(m: NoticeMode) -> &'static str {
@@ -644,6 +833,9 @@ fn mode_str(m: NoticeMode) -> &'static str {
 mod tests {
     use super::*;
     use kyoshi_core::Badges;
+
+    /// The planned session a fresh database opens with.
+    const A: SessionId = SessionId(1);
 
     fn msg(id: &str, at: i64) -> ChatMessage {
         return ChatMessage {
@@ -672,15 +864,15 @@ mod tests {
     #[tokio::test]
     async fn chat_dedupes_and_returns_recent_in_order() {
         let s = Storage::open_memory().await.unwrap();
-        assert!(s.insert_message(&msg("a", 1)).await.unwrap());
-        assert!(!s.insert_message(&msg("a", 1)).await.unwrap());
-        s.insert_message(&msg("b", 2)).await.unwrap();
-        s.insert_message(&msg("c", 3)).await.unwrap();
+        assert!(s.insert_message(A, &msg("a", 1)).await.unwrap());
+        assert!(!s.insert_message(A, &msg("a", 1)).await.unwrap());
+        s.insert_message(A, &msg("b", 2)).await.unwrap();
+        s.insert_message(A, &msg("c", 3)).await.unwrap();
         assert!(s.set_hidden("b", true).await.unwrap());
         assert!(s.set_highlighted("c", true).await.unwrap());
         assert!(!s.set_hidden("zzz", true).await.unwrap());
 
-        let recent = s.recent_chat(2).await.unwrap();
+        let recent = s.recent_chat(A, 2).await.unwrap();
         assert_eq!(
             recent
                 .iter()
@@ -696,14 +888,14 @@ mod tests {
     #[tokio::test]
     async fn tasks_order_complete_remove_and_active() {
         let s = Storage::open_memory().await.unwrap();
-        let a = s.add_task("a").await.unwrap();
-        let b = s.add_task("b").await.unwrap();
-        let c = s.add_task("c").await.unwrap();
-        s.set_active_task(Some(b.id)).await.unwrap();
-        s.complete_task(a.id).await.unwrap();
-        s.reorder_tasks(&[c.id, a.id]).await.unwrap();
+        let a = s.add_task(A, "a").await.unwrap();
+        let b = s.add_task(A, "b").await.unwrap();
+        let c = s.add_task(A, "c").await.unwrap();
+        s.set_active_task(A, Some(b.id)).await.unwrap();
+        s.complete_task(A, a.id).await.unwrap();
+        s.reorder_tasks(A, &[c.id, a.id]).await.unwrap();
 
-        let list = s.todo().await.unwrap();
+        let list = s.todo(A).await.unwrap();
         assert_eq!(
             list.tasks
                 .iter()
@@ -714,19 +906,19 @@ mod tests {
         assert!(list.tasks[1].done);
         assert_eq!(list.active, Some(b.id));
 
-        assert!(s.remove_task(b.id).await.unwrap());
-        assert_eq!(s.todo().await.unwrap().active, None);
-        assert!(!s.remove_task(b.id).await.unwrap());
+        assert!(s.remove_task(A, b.id).await.unwrap());
+        assert_eq!(s.todo(A).await.unwrap().active, None);
+        assert!(!s.remove_task(A, b.id).await.unwrap());
     }
 
     #[tokio::test]
     async fn settings_roundtrip() {
         let s = Storage::open_memory().await.unwrap();
-        assert_eq!(s.pinned().await.unwrap(), None);
-        s.set_pinned(Some("m1")).await.unwrap();
-        assert_eq!(s.pinned().await.unwrap().as_deref(), Some("m1"));
-        s.set_pinned(None).await.unwrap();
-        assert_eq!(s.pinned().await.unwrap(), None);
+        assert_eq!(s.pinned(A).await.unwrap(), None);
+        s.set_pinned(A, Some("m1")).await.unwrap();
+        assert_eq!(s.pinned(A).await.unwrap().as_deref(), Some("m1"));
+        s.set_pinned(A, None).await.unwrap();
+        assert_eq!(s.pinned(A).await.unwrap(), None);
         assert!(s.word_filter().await.unwrap().is_empty());
         s.set_word_filter(&["bad".into(), "worse".into()])
             .await
@@ -738,32 +930,32 @@ mod tests {
     async fn survives_restart() {
         let dir = tempfile::tempdir().unwrap();
         let s = Storage::open(dir.path()).await.unwrap();
-        s.insert_message(&msg("a", 1)).await.unwrap();
-        let t = s.add_task("keep me").await.unwrap();
-        s.set_active_task(Some(t.id)).await.unwrap();
+        s.insert_message(A, &msg("a", 1)).await.unwrap();
+        let t = s.add_task(A, "keep me").await.unwrap();
+        s.set_active_task(A, Some(t.id)).await.unwrap();
         s.close().await;
 
         let s = Storage::open(dir.path()).await.unwrap();
-        assert_eq!(s.recent_chat(10).await.unwrap().len(), 1);
-        let list = s.todo().await.unwrap();
+        assert_eq!(s.recent_chat(A, 10).await.unwrap().len(), 1);
+        let list = s.todo(A).await.unwrap();
         assert_eq!(list.tasks[0].title, "keep me");
         assert_eq!(list.active, Some(t.id));
-        assert!(!s.insert_message(&msg("a", 1)).await.unwrap());
+        assert!(!s.insert_message(A, &msg("a", 1)).await.unwrap());
     }
 
     #[tokio::test]
     async fn notices_persist_expire_and_clear() {
         let s = Storage::open_memory().await.unwrap();
-        let a = s.add_notice("back in 5", NoticeMode::Static, Some(1_000)).await.unwrap();
-        let b = s.add_notice("repo in description", NoticeMode::Scroll, None).await.unwrap();
-        let c = s.add_notice("later", NoticeMode::Scroll, Some(5_000)).await.unwrap();
-        assert_eq!(s.notices().await.unwrap(), [a.clone(), b.clone(), c.clone()]);
-        assert!(s.take_expired_notices(999).await.unwrap().is_empty());
-        assert_eq!(s.take_expired_notices(1_000).await.unwrap(), [a.id]);
-        assert!(!s.remove_notice(a.id).await.unwrap());
-        assert!(s.remove_notice(c.id).await.unwrap());
-        assert_eq!(s.clear_notices().await.unwrap(), [b.id]);
-        assert!(s.notices().await.unwrap().is_empty());
+        let a = s.add_notice(A, "back in 5", NoticeMode::Static, Some(1_000)).await.unwrap();
+        let b = s.add_notice(A, "repo in description", NoticeMode::Scroll, None).await.unwrap();
+        let c = s.add_notice(A, "later", NoticeMode::Scroll, Some(5_000)).await.unwrap();
+        assert_eq!(s.notices(A).await.unwrap(), [a.clone(), b.clone(), c.clone()]);
+        assert!(s.take_expired_notices(A, 999).await.unwrap().is_empty());
+        assert_eq!(s.take_expired_notices(A, 1_000).await.unwrap(), [a.id]);
+        assert!(!s.remove_notice(A, a.id).await.unwrap());
+        assert!(s.remove_notice(A, c.id).await.unwrap());
+        assert_eq!(s.clear_notices(A).await.unwrap(), [b.id]);
+        assert!(s.notices(A).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -790,34 +982,69 @@ mod tests {
     #[tokio::test]
     async fn transcript_is_stored_ranged_searched_and_wiped() {
         let s = Storage::open_memory().await.unwrap();
-        s.add_segment("a", 1_000, 0.0, 2.0, "we are building the overlay today").await.unwrap();
-        s.add_segment("a", 5_000, 2.0, 4.0, "the Pomodoro timer is next").await.unwrap();
-        s.add_segment("b", 9_000, 0.0, 1.0, "another stream builds a mascot").await.unwrap();
+        let b = s.create_session(0).await.unwrap().id;
+        s.add_segment(A, 1_000, 0.0, 2.0, "we are building the overlay today").await.unwrap();
+        s.add_segment(A, 5_000, 2.0, 4.0, "the Pomodoro timer is next").await.unwrap();
+        s.add_segment(b, 9_000, 0.0, 1.0, "another stream builds a mascot").await.unwrap();
 
-        let span = s.transcript_between("a", 0, 5_000).await.unwrap();
+        let span = s.transcript_between(A, 0, 5_000).await.unwrap();
         assert_eq!(span.len(), 1, "the end of the range is exclusive");
-        assert_eq!(s.transcript_tail("a", 1).await.unwrap()[0].at_ms, 5_000);
+        assert_eq!(s.transcript_tail(A, 1).await.unwrap()[0].at_ms, 5_000);
 
         let hits = s.search_transcript("build overlay", None, 10).await.unwrap();
         assert_eq!(hits.len(), 1, "every word must match, and building stems to build");
         assert_eq!(s.search_transcript("build", None, 10).await.unwrap().len(), 2);
-        assert_eq!(s.search_transcript("build", Some("b"), 10).await.unwrap().len(), 1);
+        assert_eq!(s.search_transcript("build", Some(b), 10).await.unwrap().len(), 1);
         assert!(s.search_transcript("pomodoro", None, 10).await.unwrap().len() == 1, "case-insensitive");
         for hostile in ["\"", "AND OR", "foo*", "a:b", "(", "-x NEAR"] {
             s.search_transcript(hostile, None, 10).await.expect("FTS syntax in the query must not error");
         }
         assert!(s.search_transcript("   ", None, 10).await.unwrap().is_empty());
 
-        let stored = StoredSummary { stream: "a".into(), kind: "rolling".into(), at_ms: 9, through_id: 2, summary: "x".into(), topics: vec!["t".into()], current_task: None, input_hit: 1, input_miss: 2, output: 3 };
+        let stored = StoredSummary { session: A, kind: "rolling".into(), at_ms: 9, through_id: 2, summary: "x".into(), topics: vec!["t".into()], current_task: None, input_hit: 1, input_miss: 2, output: 3 };
         s.add_summary(&stored).await.unwrap();
-        assert_eq!(s.summaries("a", "rolling").await.unwrap(), [stored]);
-        assert_eq!(s.summary_usage("a").await.unwrap(), (1, 2, 3));
-        assert_eq!(s.transcript_after("a", 1, 10).await.unwrap().len(), 1, "only rows after the given id");
+        assert_eq!(s.summaries(A, "rolling").await.unwrap(), [stored]);
+        assert_eq!(s.summary_usage(A).await.unwrap(), (1, 2, 3));
+        assert_eq!(s.transcript_after(A, 1, 10).await.unwrap().len(), 1, "only rows after the given id");
 
-        assert_eq!(s.wipe_transcript(Some("a")).await.unwrap(), 2);
-        assert!(s.summaries("a", "rolling").await.unwrap().is_empty(), "summaries go with the transcript");
+        assert_eq!(s.wipe_transcript(Some(A)).await.unwrap(), 2);
+        assert!(s.summaries(A, "rolling").await.unwrap().is_empty(), "summaries go with the transcript");
         assert!(s.search_transcript("overlay", None, 10).await.unwrap().is_empty(), "the search index is wiped too");
         assert_eq!(s.search_transcript("mascot", None, 10).await.unwrap().len(), 1);
         assert_eq!(s.wipe_transcript(None).await.unwrap(), 1);
+    }
+}
+
+#[cfg(test)]
+mod session_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn sessions_move_through_their_lifecycle_and_scope_their_records() {
+        let s = Storage::open_memory().await.unwrap();
+        let first = s.open_session().await.unwrap().unwrap();
+        assert_eq!((first.id, first.status), (SessionId(1), SessionStatus::Planned));
+
+        s.set_session_status(first.id, SessionStatus::Live, 100).await.unwrap();
+        s.set_session_status(first.id, SessionStatus::Live, 200).await.unwrap();
+        let src = SessionSource { platform: Platform::YouTube, live_chat_id: "c".into(), broadcast_id: Some("b".into()), title: Some("T".into()), linked_at_ms: 100 };
+        assert!(s.add_session_source(first.id, &src).await.unwrap());
+        assert!(!s.add_session_source(first.id, &src).await.unwrap(), "linked once");
+        s.add_open_session_quota(5).await.unwrap();
+        let live = s.session(first.id).await.unwrap().unwrap();
+        assert_eq!((live.started_at_ms, live.sources, live.quota_units), (Some(100), vec![src], 5), "the first start counts");
+
+        let task = s.add_task(first.id, "mine").await.unwrap();
+        s.set_session_status(first.id, SessionStatus::Ended, 300).await.unwrap();
+        assert!(s.open_session().await.unwrap().is_none());
+        let next = s.create_session(400).await.unwrap();
+        assert_eq!(s.open_session().await.unwrap().unwrap().id, next.id);
+        assert!(!s.complete_task(next.id, task.id).await.unwrap(), "a task can't be reached from another session");
+        assert!(s.todo(next.id).await.unwrap().tasks.is_empty());
+
+        let prev = s.previous_session(next.id).await.unwrap().unwrap();
+        assert_eq!((prev.id, prev.open_tasks, prev.ended_at_ms), (first.id, 1, Some(300)));
+        let stats = s.session_stats().await.unwrap();
+        assert_eq!(stats.iter().map(|x| (x.info.id, x.tasks_total)).collect::<Vec<_>>(), [(next.id, 0), (first.id, 1)]);
     }
 }

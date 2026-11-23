@@ -1,5 +1,5 @@
 // Mirrors kyoshi-core's serde output. Keep in sync with crates/kyoshi-core and bump PROTOCOL_VERSION there.
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export type Role = "everyone" | "member" | "moderator" | "owner";
 
@@ -90,18 +90,35 @@ export interface Answer {
 
 export type MascotAction = "jump" | "wave" | "dance" | "spin" | "sleep";
 
-export interface StateSnapshot {
+export type SessionStatus = "planned" | "live" | "ended";
+
+/** The parts of a session the overlays use; the daemon sends more. */
+export interface SessionInfo {
+  id: number;
+  title: string;
+  status: SessionStatus;
+}
+
+/** Everything that belongs to the open session. Replaced whole when a new session opens. */
+export interface SessionState {
+  info: SessionInfo;
   chat: ChatEntry[];
   pinned: string | null;
-  word_filter: string[];
   todo: TodoList;
   notices: Notice[];
+}
+
+export interface StateSnapshot {
+  session: SessionState;
+  word_filter: string[];
   pomodoro: PomodoroState;
   mascot: { enabled: boolean };
   theme: Theme;
 }
 
 export type KyoshiEvent =
+  | { type: "session_opened"; state: SessionState }
+  | { type: "session_changed"; info: SessionInfo }
   | { type: "chat_message"; message: ChatMessage }
   | { type: "message_hidden"; id: string; hidden: boolean }
   | { type: "message_highlighted"; id: string; highlighted: boolean }

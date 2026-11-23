@@ -33,25 +33,41 @@ pub fn ensure_daemon(socket: &Path) -> Launch {
     if std::env::var_os("KYOSHI_NO_AUTOSTART").is_some() {
         return Launch::Unavailable("automatic start is turned off".into());
     }
+
     if running(socket) {
         return Launch::AlreadyRunning;
     }
+
     let Some(exe) = daemon_exe() else {
         return Launch::Unavailable("kyoshid was not found next to the app".into());
     };
+
     let log = kyoshi_core::paths::daemon_log_path();
     if let Some(dir) = log.parent() {
         let _ = std::fs::create_dir_all(dir);
     }
-    let out = match std::fs::OpenOptions::new().create(true).append(true).open(&log) {
+
+    let out = match std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&log)
+    {
         Ok(f) => f,
         Err(e) => return Launch::Unavailable(format!("can't open {}: {e}", log.display())),
     };
+
     let err = match out.try_clone() {
         Ok(f) => f,
         Err(e) => return Launch::Unavailable(e.to_string()),
     };
-    return match Command::new(exe).stdin(Stdio::null()).stdout(out).stderr(err).process_group(0).spawn() {
+
+    return match Command::new(exe)
+        .stdin(Stdio::null())
+        .stdout(out)
+        .stderr(err)
+        .process_group(0)
+        .spawn()
+    {
         Ok(_) => Launch::Started,
         Err(e) => Launch::Unavailable(format!("couldn't start kyoshid: {e}")),
     };
@@ -98,15 +114,24 @@ mod tests {
 
     #[test]
     fn dialog_answers_become_choices() {
-        assert_eq!(parse_choice("button returned:Quit and stop kyoshid\n"), QuitChoice::StopDaemon);
-        assert_eq!(parse_choice("button returned:Quit, keep kyoshid running"), QuitChoice::KeepDaemon);
+        assert_eq!(
+            parse_choice("button returned:Quit and stop kyoshid\n"),
+            QuitChoice::StopDaemon
+        );
+        assert_eq!(
+            parse_choice("button returned:Quit, keep kyoshid running"),
+            QuitChoice::KeepDaemon
+        );
         assert_eq!(parse_choice(""), QuitChoice::Cancel);
         assert_eq!(parse_choice("button returned:Cancel"), QuitChoice::Cancel);
     }
 
     #[test]
     fn a_running_daemon_is_left_alone_and_a_missing_one_is_reported() {
-        let dir = tempfile::Builder::new().prefix("kl").tempdir_in("/tmp").unwrap();
+        let dir = tempfile::Builder::new()
+            .prefix("kl")
+            .tempdir_in("/tmp")
+            .unwrap();
         let sock = dir.path().join("k.sock");
         let _listener = UnixListener::bind(&sock).unwrap();
         assert_eq!(ensure_daemon(&sock), Launch::AlreadyRunning);

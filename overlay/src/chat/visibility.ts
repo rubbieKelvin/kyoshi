@@ -28,13 +28,15 @@ function shown(e: ChatEntry, words: string[]): boolean {
   return !e.hidden && !isCommand(e.message) && !matchesFilter(e.message.text, words);
 }
 
-export function pinnedEntry(s: StateSnapshot): ChatEntry | undefined {
+export function pinnedEntry(snap: StateSnapshot): ChatEntry | undefined {
+  const s = snap.session;
   if (!s.pinned) return undefined;
   const e = s.chat.find((c) => c.message.id === s.pinned);
-  return e && shown(e, s.word_filter) ? e : undefined;
+  return e && shown(e, snap.word_filter) ? e : undefined;
 }
 
 /** Newest entries for the scrolling list; the pinned message is shown separately. */
-export function visibleEntries(s: StateSnapshot, limit = MAX_VISIBLE): ChatEntry[] {
-  return s.chat.filter((e) => e.message.id !== s.pinned && shown(e, s.word_filter)).slice(-limit);
+export function visibleEntries(snap: StateSnapshot, limit = MAX_VISIBLE): ChatEntry[] {
+  const s = snap.session;
+  return s.chat.filter((e) => e.message.id !== s.pinned && shown(e, snap.word_filter)).slice(-limit);
 }

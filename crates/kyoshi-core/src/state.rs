@@ -1,17 +1,15 @@
 use crate::accounts::{AuthState, SecretsState};
 use crate::chat::ChatEntry;
 use crate::commands::CommandInfo;
+use crate::session::SessionState;
 use crate::event::Event;
 use crate::health::HealthState;
 use crate::mascot::MascotState;
-use crate::notice::Notice;
 use crate::obs::ObsState;
 use crate::pomodoro::PomodoroState;
 use crate::quota::QuotaState;
 use crate::settings::SettingInfo;
-use crate::summary::SummaryState;
 use crate::theme::Theme;
-use crate::todo::TodoList;
 use crate::voice::VoiceState;
 use crate::youtube::YoutubeState;
 use serde::{Deserialize, Serialize};
@@ -46,21 +44,18 @@ impl Default for DaemonInfo {
     }
 }
 
-/// Full state sent on connect so a reloaded client catches up at once.
+/// Full state sent on connect so a reloaded client catches up at once. `session` is everything that
+/// belongs to the open session; every other field is shared across sessions.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StateSnapshot {
-    pub chat: Vec<ChatEntry>,
-    pub pinned: Option<String>,
+    pub session: SessionState,
     pub word_filter: Vec<String>,
-    pub todo: TodoList,
-    pub notices: Vec<Notice>,
     pub pomodoro: PomodoroState,
     pub mascot: MascotState,
     pub quota: QuotaState,
     pub obs: ObsState,
     pub youtube: YoutubeState,
     pub voice: VoiceState,
-    pub summary: SummaryState,
     pub health: HealthState,
     pub theme: Theme,
     pub info: DaemonInfo,
@@ -78,69 +73,76 @@ impl StateSnapshot {
     /// client may receive an event that the snapshot it connected with already reflects. The match is
     /// exhaustive on purpose: a new event type must decide whether it changes mirrored state.
     pub fn apply(&mut self, event: &Event) {
+        let session = &mut self.session;
         match event {
+            Event::SessionOpened { state } => self.session = (**state).clone(),
+            Event::SessionChanged { info } => {
+                if session.info.id == info.id {
+                    session.info = info.clone();
+                }
+            }
             Event::ChatMessage { message } => {
-                if self.chat.iter().any(|c| c.message.id == message.id) {
+                if session.chat.iter().any(|c| c.message.id == message.id) {
                     return;
                 }
-                self.chat.push(ChatEntry { message: message.clone(), hidden: false, highlighted: false });
-                if self.chat.len() > MAX_CHAT_ENTRIES {
-                    let excess = self.chat.len() - MAX_CHAT_ENTRIES;
-                    self.chat.drain(..excess);
+                session.chat.push(ChatEntry { message: message.clone(), hidden: false, highlighted: false });
+                if session.chat.len() > MAX_CHAT_ENTRIES {
+                    let excess = session.chat.len() - MAX_CHAT_ENTRIES;
+                    session.chat.drain(..excess);
                 }
             }
             Event::MessageHidden { id, hidden } => {
-                if let Some(c) = self.chat.iter_mut().find(|c| &c.message.id == id) {
+                if let Some(c) = session.chat.iter_mut().find(|c| &c.message.id == id) {
                     c.hidden = *hidden;
                 }
             }
             Event::MessageHighlighted { id, highlighted } => {
-                if let Some(c) = self.chat.iter_mut().find(|c| &c.message.id == id) {
+                if let Some(c) = session.chat.iter_mut().find(|c| &c.message.id == id) {
                     c.highlighted = *highlighted;
                 }
             }
-            Event::MessagePinned { id } => self.pinned = id.clone(),
+            Event::MessagePinned { id } => session.pinned = id.clone(),
             Event::WordFilterChanged { words } => self.word_filter = words.clone(),
             Event::TaskAdded { task } => {
-                if !self.todo.tasks.iter().any(|t| t.id == task.id) {
-                    self.todo.tasks.push(task.clone());
+                if !session.todo.tasks.iter().any(|t| t.id == task.id) {
+                    session.todo.tasks.push(task.clone());
                 }
             }
             Event::TaskDone { id } => {
-                if let Some(t) = self.todo.tasks.iter_mut().find(|t| t.id == *id) {
+                if let Some(t) = session.todo.tasks.iter_mut().find(|t| t.id == *id) {
                     t.done = true;
                 }
             }
             Event::TaskRemoved { id } => {
-                self.todo.tasks.retain(|t| t.id != *id);
-                if self.todo.active == Some(*id) {
-                    self.todo.active = None;
+                session.todo.tasks.retain(|t| t.id != *id);
+                if session.todo.active == Some(*id) {
+                    session.todo.active = None;
                 }
             }
-            Event::TaskActivated { id } => self.todo.active = *id,
+            Event::TaskActivated { id } => session.todo.active = *id,
             Event::TasksReordered { order } => {
                 let rank = |id| order.iter().position(|o| *o == id);
-                let mut keyed: Vec<_> = std::mem::take(&mut self.todo.tasks)
+                let mut keyed: Vec<_> = std::mem::take(&mut session.todo.tasks)
                     .into_iter()
                     .enumerate()
                     .map(|(i, t)| (rank(t.id).unwrap_or(order.len() + i), t))
                     .collect();
                 keyed.sort_by_key(|(k, _)| *k);
-                self.todo.tasks = keyed.into_iter().map(|(_, t)| t).collect();
+                session.todo.tasks = keyed.into_iter().map(|(_, t)| t).collect();
             }
             Event::NoticeAdded { notice } => {
-                if !self.notices.iter().any(|n| n.id == notice.id) {
-                    self.notices.push(notice.clone());
+                if !session.notices.iter().any(|n| n.id == notice.id) {
+                    session.notices.push(notice.clone());
                 }
             }
-            Event::NoticeRemoved { id } => self.notices.retain(|n| n.id != *id),
+            Event::NoticeRemoved { id } => session.notices.retain(|n| n.id != *id),
+            Event::SummaryChanged { state } => session.summary = state.clone(),
             Event::PomodoroChanged { state } => self.pomodoro = *state,
             Event::MascotEnabledChanged { enabled } => self.mascot.enabled = *enabled,
             Event::QuotaChanged { state } => self.quota = *state,
             Event::ObsChanged { state } => self.obs = state.clone(),
             Event::YoutubeChanged { state } => self.youtube = state.clone(),
             Event::VoiceChanged { state } => self.voice = state.clone(),
-            Event::SummaryChanged { state } => self.summary = state.clone(),
             Event::HealthChanged { state } => self.health = state.clone(),
             Event::ThemeChanged { theme } => self.theme = theme.clone(),
             Event::CommandsChanged { commands } => self.commands = commands.clone(),
@@ -188,18 +190,18 @@ mod tests {
         let mut s = StateSnapshot::default();
         s.apply(&Event::ChatMessage { message: msg("a") });
         s.apply(&Event::ChatMessage { message: msg("a") });
-        assert_eq!(s.chat.len(), 1);
+        assert_eq!(s.session.chat.len(), 1);
         s.apply(&Event::MessageHidden { id: "a".into(), hidden: true });
         s.apply(&Event::MessageHighlighted { id: "a".into(), highlighted: true });
         s.apply(&Event::MessageHidden { id: "missing".into(), hidden: true });
-        assert!(s.chat[0].hidden && s.chat[0].highlighted);
+        assert!(s.session.chat[0].hidden && s.session.chat[0].highlighted);
         s.apply(&Event::MessagePinned { id: Some("a".into()) });
-        assert_eq!(s.pinned.as_deref(), Some("a"));
+        assert_eq!(s.session.pinned.as_deref(), Some("a"));
         for i in 0..MAX_CHAT_ENTRIES + 5 {
             s.apply(&Event::ChatMessage { message: msg(&format!("m{i}")) });
         }
-        assert_eq!(s.chat.len(), MAX_CHAT_ENTRIES);
-        assert_eq!(s.chat.last().unwrap().message.id, format!("m{}", MAX_CHAT_ENTRIES + 4));
+        assert_eq!(s.session.chat.len(), MAX_CHAT_ENTRIES);
+        assert_eq!(s.session.chat.last().unwrap().message.id, format!("m{}", MAX_CHAT_ENTRIES + 4));
     }
 
     #[test]
@@ -209,14 +211,14 @@ mod tests {
             s.apply(&Event::TaskAdded { task: task(id) });
         }
         s.apply(&Event::TaskAdded { task: task(1) });
-        assert_eq!(s.todo.tasks.len(), 3);
+        assert_eq!(s.session.todo.tasks.len(), 3);
         s.apply(&Event::TaskActivated { id: Some(TaskId(1)) });
         s.apply(&Event::TaskDone { id: TaskId(1) });
-        assert!(s.todo.tasks[0].done);
+        assert!(s.session.todo.tasks[0].done);
         s.apply(&Event::TaskRemoved { id: TaskId(1) });
-        assert_eq!(s.todo.active, None, "removing the active task clears it");
+        assert_eq!(s.session.todo.active, None, "removing the active task clears it");
         s.apply(&Event::TasksReordered { order: vec![TaskId(3)] });
-        assert_eq!(s.todo.tasks.iter().map(|t| t.id.0).collect::<Vec<_>>(), [3, 2], "unlisted tasks keep their order after the listed ones");
+        assert_eq!(s.session.todo.tasks.iter().map(|t| t.id.0).collect::<Vec<_>>(), [3, 2], "unlisted tasks keep their order after the listed ones");
     }
 
     #[test]
@@ -225,9 +227,9 @@ mod tests {
         let n = Notice { id: NoticeId(1), text: "x".into(), mode: NoticeMode::Static, expires_at_ms: None };
         s.apply(&Event::NoticeAdded { notice: n.clone() });
         s.apply(&Event::NoticeAdded { notice: n });
-        assert_eq!(s.notices.len(), 1);
+        assert_eq!(s.session.notices.len(), 1);
         s.apply(&Event::NoticeRemoved { id: NoticeId(1) });
-        assert!(s.notices.is_empty());
+        assert!(s.session.notices.is_empty());
 
         s.apply(&Event::MascotEnabledChanged { enabled: false });
         assert!(!s.mascot.enabled);
@@ -243,6 +245,26 @@ mod tests {
         let p = PomodoroState { round: 3, ..PomodoroState::default() };
         s.apply(&Event::PomodoroChanged { state: p });
         assert_eq!(s.pomodoro.round, 3);
+    }
+
+    #[test]
+    fn a_new_session_replaces_everything_session_scoped_and_nothing_else() {
+        use crate::session::{SessionId, SessionInfo, SessionState, SessionStatus};
+        let mut s = StateSnapshot::default();
+        s.apply(&Event::ChatMessage { message: msg("a") });
+        s.apply(&Event::TaskAdded { task: task(1) });
+        s.apply(&Event::WordFilterChanged { words: vec!["x".into()] });
+        let next = SessionInfo { id: SessionId(2), ..SessionInfo::default() };
+        s.apply(&Event::SessionOpened { state: Box::new(SessionState { info: next.clone(), ..SessionState::default() }) });
+        assert!(s.session.chat.is_empty() && s.session.todo.tasks.is_empty());
+        assert_eq!(s.word_filter, ["x"], "shared state stays");
+
+        let stale = SessionInfo { id: SessionId(1), status: SessionStatus::Ended, ..SessionInfo::default() };
+        s.apply(&Event::SessionChanged { info: stale });
+        assert_eq!(s.session.info, next, "a change to another session is ignored");
+        let live = SessionInfo { status: SessionStatus::Live, ..next };
+        s.apply(&Event::SessionChanged { info: live.clone() });
+        assert_eq!(s.session.info, live);
     }
 
     #[test]

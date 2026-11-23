@@ -25,6 +25,7 @@ pub struct Config {
     pub bot: BotConfig,
     pub obs: ObsConfig,
     pub voice: VoiceConfig,
+    pub sessions: SessionsConfig,
     pub summary: SummaryConfig,
     pub theme: ThemeConfig,
     pub hotkeys: HotkeyBindings,
@@ -92,6 +93,22 @@ impl Default for VoiceConfig {
     }
 }
 
+/// How streams start and end. With `auto`, reading a live broadcast's chat takes the planned session
+/// live, and the session ends once no broadcast has been read for `rejoin_minutes`; a broadcast found
+/// within that window joins the same session. Without it, the app's Start and End buttons do both.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct SessionsConfig {
+    pub auto: bool,
+    pub rejoin_minutes: f64,
+}
+
+impl Default for SessionsConfig {
+    fn default() -> Self {
+        return Self { auto: true, rejoin_minutes: 10.0 };
+    }
+}
+
 /// How the overlays look: a `preset` (dark, light or contrast) and any overrides on top of it.
 /// Values that aren't safe CSS fall back to the preset, so a typo in the file can't break the overlays.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -142,8 +159,6 @@ pub struct SummaryConfig {
     pub interval_minutes: f64,
     /// How long an answer to `!whatsup` or `!about` stays on screen.
     pub answer_seconds: u32,
-    /// What the stream is about, given to the summariser as context.
-    pub stream_title: String,
     pub rate_input_hit: f64,
     pub rate_input_miss: f64,
     pub rate_output: f64,
@@ -157,7 +172,6 @@ impl Default for SummaryConfig {
             timeout_secs: 30,
             interval_minutes: 5.0,
             answer_seconds: 12,
-            stream_title: String::new(),
             rate_input_hit: 0.006,
             rate_input_miss: 0.30,
             rate_output: 1.20,
@@ -277,7 +291,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), voice: VoiceConfig::default(), summary: SummaryConfig::default(), theme: ThemeConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), voice: VoiceConfig::default(), sessions: SessionsConfig::default(), summary: SummaryConfig::default(), theme: ThemeConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 

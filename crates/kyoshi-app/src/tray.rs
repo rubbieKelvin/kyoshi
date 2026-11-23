@@ -37,7 +37,8 @@ fn clip(title: &str) -> String {
 }
 
 pub fn labels(s: &StateSnapshot) -> Labels {
-    let active = s.todo.active.and_then(|id| s.todo.tasks.iter().find(|t| t.id == id && !t.done));
+    let todo = &s.session.todo;
+    let active = todo.active.and_then(|id| todo.tasks.iter().find(|t| t.id == id && !t.done));
     let (task, task_enabled) = match active {
         Some(t) => (format!("Done: {}", clip(&t.title)), true),
         None => ("Tick off the active task".to_string(), false),
@@ -180,8 +181,8 @@ mod tests {
     fn snapshot(active_title: Option<&str>, status: PomodoroStatus) -> StateSnapshot {
         let mut s = StateSnapshot::default();
         if let Some(t) = active_title {
-            s.todo.tasks.push(Task { id: TaskId(1), title: t.into(), done: false });
-            s.todo.active = Some(TaskId(1));
+            s.session.todo.tasks.push(Task { id: TaskId(1), title: t.into(), done: false });
+            s.session.todo.active = Some(TaskId(1));
         }
         s.pomodoro = PomodoroState { status, ..PomodoroState::default() };
         return s;
@@ -197,7 +198,7 @@ mod tests {
         assert!(long.task.chars().count() <= "Done: ".len() + MAX_TITLE_CHARS && long.task.ends_with('…'), "{}", long.task);
 
         let mut done = snapshot(Some("x"), PomodoroStatus::Idle);
-        done.todo.tasks[0].done = true;
+        done.session.todo.tasks[0].done = true;
         assert!(!labels(&done).task_enabled, "a finished task can't be ticked again");
     }
 

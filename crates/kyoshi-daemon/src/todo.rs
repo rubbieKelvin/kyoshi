@@ -1,5 +1,5 @@
 use crate::storage::Storage;
-use kyoshi_core::{CommandError, Event, TaskId, TodoList};
+use kyoshi_core::{CommandError, Event, SessionId, TaskId, TodoList};
 
 pub const MAX_TITLE_CHARS: usize = 120;
 
@@ -26,72 +26,72 @@ fn next_pending(list: &TodoList, id: TaskId) -> Option<TaskId> {
 }
 
 /// Appends a task; it becomes active when nothing else is.
-pub async fn add(s: &Storage, title: &str) -> Result {
+pub async fn add(s: &Storage, session: SessionId, title: &str) -> Result {
     let title = clean_title(title)?;
-    let task = s.add_task(&title).await?;
+    let task = s.add_task(session, &title).await?;
     let mut events = vec![Event::TaskAdded { task: task.clone() }];
-    if s.active_task().await?.is_none() {
-        s.set_active_task(Some(task.id)).await?;
+    if s.active_task(session).await?.is_none() {
+        s.set_active_task(session, Some(task.id)).await?;
         events.push(Event::TaskActivated { id: Some(task.id) });
     }
     return Ok(events);
 }
 
 /// Ticks a task off. If it was active, the next pending task takes over.
-pub async fn complete(s: &Storage, id: TaskId) -> Result {
-    let list = s.todo().await?;
+pub async fn complete(s: &Storage, session: SessionId, id: TaskId) -> Result {
+    let list = s.todo(session).await?;
     if !list.tasks.iter().any(|t| t.id == id) {
         return Err(CommandError::NotFound);
     }
-    s.complete_task(id).await?;
+    s.complete_task(session, id).await?;
     let mut events = vec![Event::TaskDone { id }];
     if list.active == Some(id) {
-        events.push(promote(s, &list, id).await?);
+        events.push(promote(s, session, &list, id).await?);
     }
     return Ok(events);
 }
 
-pub async fn complete_active(s: &Storage) -> Result {
-    return match s.active_task().await? {
-        Some(id) => complete(s, id).await,
+pub async fn complete_active(s: &Storage, session: SessionId) -> Result {
+    return match s.active_task(session).await? {
+        Some(id) => complete(s, session, id).await,
         None => Err(CommandError::NotFound),
     };
 }
 
-pub async fn remove(s: &Storage, id: TaskId) -> Result {
-    let list = s.todo().await?;
-    if !s.remove_task(id).await? {
+pub async fn remove(s: &Storage, session: SessionId, id: TaskId) -> Result {
+    let list = s.todo(session).await?;
+    if !s.remove_task(session, id).await? {
         return Err(CommandError::NotFound);
     }
     let mut events = vec![Event::TaskRemoved { id }];
     if list.active == Some(id) {
-        events.push(promote(s, &list, id).await?);
+        events.push(promote(s, session, &list, id).await?);
     }
     return Ok(events);
 }
 
-async fn promote(s: &Storage, list: &TodoList, leaving: TaskId) -> std::result::Result<Event, CommandError> {
+async fn promote(s: &Storage, session: SessionId, list: &TodoList, leaving: TaskId) -> std::result::Result<Event, CommandError> {
     let next = next_pending(list, leaving);
-    s.set_active_task(next).await?;
+    s.set_active_task(session, next).await?;
     return Ok(Event::TaskActivated { id: next });
 }
 
-pub async fn set_active(s: &Storage, id: Option<TaskId>) -> Result {
+pub async fn set_active(s: &Storage, session: SessionId, id: Option<TaskId>) -> Result {
     if let Some(id) = id {
-        match s.todo().await?.tasks.iter().find(|t| t.id == id) {
+        match s.todo(session).await?.tasks.iter().find(|t| t.id == id) {
             None => return Err(CommandError::NotFound),
             Some(t) if t.done => return Err(invalid("task is already done")),
             Some(_) => {}
         }
     }
-    s.set_active_task(id).await?;
+    s.set_active_task(session, id).await?;
     return Ok(vec![Event::TaskActivated { id }]);
 }
 
 /// Publishes the resulting full order, so unlisted tasks are accounted for.
-pub async fn reorder(s: &Storage, order: &[TaskId]) -> Result {
-    s.reorder_tasks(order).await?;
-    let order = s.todo().await?.tasks.into_iter().map(|t| t.id).collect();
+pub async fn reorder(s: &Storage, session: SessionId, order: &[TaskId]) -> Result {
+    s.reorder_tasks(session, order).await?;
+    let order = s.todo(session).await?.tasks.into_iter().map(|t| t.id).collect();
     return Ok(vec![Event::TasksReordered { order }]);
 }
 
@@ -99,6 +99,9 @@ pub async fn reorder(s: &Storage, order: &[TaskId]) -> Result {
 mod tests {
     use super::*;
 
+    const S: SessionId = SessionId(1);
+
+    /// A fresh database opens with a planned session, #1.
     async fn store() -> Storage {
         return Storage::open_memory().await.unwrap();
     }
@@ -110,12 +113,12 @@ mod tests {
     #[tokio::test]
     async fn first_added_task_becomes_active_later_ones_do_not() {
         let s = store().await;
-        let e1 = add(&s, "  one ").await.unwrap();
-        let e2 = add(&s, "two").await.unwrap();
+        let e1 = add(&s, S, "  one ").await.unwrap();
+        let e2 = add(&s, S, "two").await.unwrap();
         assert_eq!(e1.len(), 2);
         assert!(matches!(e1[1], Event::TaskActivated { id: Some(_) }));
         assert_eq!(e2.len(), 1);
-        let l = s.todo().await.unwrap();
+        let l = s.todo(S).await.unwrap();
         assert_eq!(titles(&l), ["one", "two"]);
         assert_eq!(l.active, Some(l.tasks[0].id));
     }
@@ -123,75 +126,75 @@ mod tests {
     #[tokio::test]
     async fn titles_are_validated_and_truncated() {
         let s = store().await;
-        assert!(add(&s, "   ").await.is_err());
-        add(&s, &"x".repeat(500)).await.unwrap();
-        assert_eq!(s.todo().await.unwrap().tasks[0].title.chars().count(), MAX_TITLE_CHARS);
+        assert!(add(&s, S, "   ").await.is_err());
+        add(&s, S, &"x".repeat(500)).await.unwrap();
+        assert_eq!(s.todo(S).await.unwrap().tasks[0].title.chars().count(), MAX_TITLE_CHARS);
     }
 
     #[tokio::test]
     async fn completing_the_active_task_promotes_the_next_pending() {
         let s = store().await;
         for t in ["a", "b", "c"] {
-            add(&s, t).await.unwrap();
+            add(&s, S, t).await.unwrap();
         }
-        let ids: Vec<_> = s.todo().await.unwrap().tasks.iter().map(|t| t.id).collect();
-        let ev = complete_active(&s).await.unwrap();
+        let ids: Vec<_> = s.todo(S).await.unwrap().tasks.iter().map(|t| t.id).collect();
+        let ev = complete_active(&s, S).await.unwrap();
         assert_eq!(ev, [Event::TaskDone { id: ids[0] }, Event::TaskActivated { id: Some(ids[1]) }]);
         // Completing a non-active task leaves the active one alone.
-        let ev = complete(&s, ids[2]).await.unwrap();
+        let ev = complete(&s, S, ids[2]).await.unwrap();
         assert_eq!(ev, [Event::TaskDone { id: ids[2] }]);
         // Last pending task: nothing left to promote.
-        let ev = complete_active(&s).await.unwrap();
+        let ev = complete_active(&s, S).await.unwrap();
         assert_eq!(ev, [Event::TaskDone { id: ids[1] }, Event::TaskActivated { id: None }]);
-        assert_eq!(s.todo().await.unwrap().active, None);
-        assert_eq!(complete_active(&s).await, Err(CommandError::NotFound));
+        assert_eq!(s.todo(S).await.unwrap().active, None);
+        assert_eq!(complete_active(&s, S).await, Err(CommandError::NotFound));
     }
 
     #[tokio::test]
     async fn promotion_prefers_later_tasks_then_wraps() {
         let s = store().await;
         for t in ["a", "b", "c"] {
-            add(&s, t).await.unwrap();
+            add(&s, S, t).await.unwrap();
         }
-        let ids: Vec<_> = s.todo().await.unwrap().tasks.iter().map(|t| t.id).collect();
-        set_active(&s, Some(ids[1])).await.unwrap();
-        let ev = complete_active(&s).await.unwrap();
+        let ids: Vec<_> = s.todo(S).await.unwrap().tasks.iter().map(|t| t.id).collect();
+        set_active(&s, S, Some(ids[1])).await.unwrap();
+        let ev = complete_active(&s, S).await.unwrap();
         assert_eq!(ev[1], Event::TaskActivated { id: Some(ids[2]) });
-        let ev = complete_active(&s).await.unwrap();
+        let ev = complete_active(&s, S).await.unwrap();
         assert_eq!(ev[1], Event::TaskActivated { id: Some(ids[0]) });
     }
 
     #[tokio::test]
     async fn removing_the_active_task_promotes_too() {
         let s = store().await;
-        add(&s, "a").await.unwrap();
-        add(&s, "b").await.unwrap();
-        let ids: Vec<_> = s.todo().await.unwrap().tasks.iter().map(|t| t.id).collect();
-        let ev = remove(&s, ids[0]).await.unwrap();
+        add(&s, S, "a").await.unwrap();
+        add(&s, S, "b").await.unwrap();
+        let ids: Vec<_> = s.todo(S).await.unwrap().tasks.iter().map(|t| t.id).collect();
+        let ev = remove(&s, S, ids[0]).await.unwrap();
         assert_eq!(ev, [Event::TaskRemoved { id: ids[0] }, Event::TaskActivated { id: Some(ids[1]) }]);
-        assert_eq!(remove(&s, ids[0]).await, Err(CommandError::NotFound));
+        assert_eq!(remove(&s, S, ids[0]).await, Err(CommandError::NotFound));
     }
 
     #[tokio::test]
     async fn set_active_rejects_missing_and_done_tasks() {
         let s = store().await;
-        add(&s, "a").await.unwrap();
-        add(&s, "b").await.unwrap();
-        let ids: Vec<_> = s.todo().await.unwrap().tasks.iter().map(|t| t.id).collect();
-        assert_eq!(set_active(&s, Some(TaskId(999))).await, Err(CommandError::NotFound));
-        complete(&s, ids[1]).await.unwrap();
-        assert!(matches!(set_active(&s, Some(ids[1])).await, Err(CommandError::Invalid { .. })));
-        assert_eq!(set_active(&s, None).await.unwrap(), [Event::TaskActivated { id: None }]);
+        add(&s, S, "a").await.unwrap();
+        add(&s, S, "b").await.unwrap();
+        let ids: Vec<_> = s.todo(S).await.unwrap().tasks.iter().map(|t| t.id).collect();
+        assert_eq!(set_active(&s, S, Some(TaskId(999))).await, Err(CommandError::NotFound));
+        complete(&s, S, ids[1]).await.unwrap();
+        assert!(matches!(set_active(&s, S, Some(ids[1])).await, Err(CommandError::Invalid { .. })));
+        assert_eq!(set_active(&s, S, None).await.unwrap(), [Event::TaskActivated { id: None }]);
     }
 
     #[tokio::test]
     async fn reorder_reports_the_full_resulting_order() {
         let s = store().await;
         for t in ["a", "b", "c"] {
-            add(&s, t).await.unwrap();
+            add(&s, S, t).await.unwrap();
         }
-        let ids: Vec<_> = s.todo().await.unwrap().tasks.iter().map(|t| t.id).collect();
-        let ev = reorder(&s, &[ids[2]]).await.unwrap();
+        let ids: Vec<_> = s.todo(S).await.unwrap().tasks.iter().map(|t| t.id).collect();
+        let ev = reorder(&s, S, &[ids[2]]).await.unwrap();
         assert_eq!(ev, [Event::TasksReordered { order: vec![ids[2], ids[0], ids[1]] }]);
     }
 }

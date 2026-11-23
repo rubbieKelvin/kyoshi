@@ -62,7 +62,7 @@ fn message_row(e: &ChatEntry, pinned: bool, state: &Entity<AppState>) -> impl In
 /// Newest messages first, so the feed never needs to scroll to follow the stream.
 pub fn chat_page(state: &Entity<AppState>, cx: &App) -> impl IntoElement {
     let s = state.read(cx);
-    let snapshot = &s.snapshot;
+    let snapshot = &s.snapshot.session;
     let pinned_text = snapshot
         .pinned
         .as_ref()
@@ -78,7 +78,8 @@ pub fn chat_page(state: &Entity<AppState>, cx: &App) -> impl IntoElement {
         rows = rows.child(Label::new("No chat yet. Messages appear here as they arrive.").secondary(""));
     }
 
-    let mut page = v_flex().w_full().h_full().gap_2().p_6().child(Label::new("Chat"));
+    let header = super::session_header("Chat", &snapshot.info, crate::shell::now_ms());
+    let mut page = v_flex().w_full().h_full().gap_2().p_6().child(header);
     if let Some(text) = pinned_text {
         page = page.child(Tag::warning().child(text));
     }

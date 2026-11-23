@@ -13,22 +13,30 @@ impl From<StorageError> for CommandError {
     }
 }
 
-/// Deletes the current stream's voice log and what was made from it, here and in the caches.
-async fn wipe_voice_log(rt: &Runtime) -> Result<(), CommandError> {
-    let stream = rt.live_chat.get().unwrap_or_else(|| crate::voice::UNKNOWN_STREAM.to_string());
-    let mut gone = rt.storage.wipe_transcript(Some(&stream)).await?;
-    if stream != crate::voice::UNKNOWN_STREAM {
-        gone += rt.storage.wipe_transcript(Some(crate::voice::UNKNOWN_STREAM)).await?;
+/// Deletes a session's voice log and what was made from it; for the open session, the caches too.
+async fn wipe_voice_log(rt: &Runtime, session: Option<kyoshi_core::SessionId>) -> Result<(), CommandError> {
+    let open = rt.sessions.id().await?;
+    let session = session.unwrap_or(open);
+    if rt.storage.session(session).await?.is_none() {
+        return Err(CommandError::NotFound);
     }
-    rt.answers.clear();
-    rt.digest.reset();
-    tracing::info!(segments = gone, "voice log wiped");
+    let gone = rt.storage.wipe_transcript(Some(session)).await?;
+    if session == open {
+        rt.answers.clear();
+        rt.digest.reset();
+    }
+    tracing::info!(%session, segments = gone, "voice log wiped");
     return Ok(());
 }
 
 /// Executes a client command: persists the change, then publishes the resulting event.
 pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError> {
     match command {
+        Command::StartSession => return crate::sessions::start(rt).await,
+        Command::EndSession => return crate::sessions::end(rt).await,
+        Command::UpdateSession { title, topic } => return rt.sessions.update(title, topic).await,
+        Command::CarryOver => return crate::sessions::carry_over(rt).await,
+        Command::DeleteSession { id } => return crate::sessions::delete(rt, id).await,
         Command::Moderate { message_id, action } => return moderate(rt, message_id, action).await,
         Command::SetWordFilter { words } => {
             let words = clean_words(words);
@@ -38,11 +46,12 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         }
         Command::SimulateChat { name, role, text, kind } => return simulate_chat(rt, name, role, text, kind).await,
         Command::AddNotice { text, mode, duration_secs } => {
-            let events = notices::add(&rt.storage, &rt.cfg().notices, &text, mode, duration_secs, notices::now_ms()).await?;
+            let session = rt.sessions.id().await?;
+            let events = notices::add(&rt.storage, session, &rt.cfg().notices, &text, mode, duration_secs, notices::now_ms()).await?;
             return publish(rt, events);
         }
-        Command::RemoveNotice { id } => return publish(rt, notices::remove(&rt.storage, id).await?),
-        Command::ClearNotices => return publish(rt, notices::clear(&rt.storage).await?),
+        Command::RemoveNotice { id } => return publish(rt, notices::remove(&rt.storage, rt.sessions.id().await?, id).await?),
+        Command::ClearNotices => return publish(rt, notices::clear(&rt.storage, rt.sessions.id().await?).await?),
         Command::Pomodoro { action } => return publish(rt, rt.pomodoro.apply(action, notices::now_ms())),
         Command::PlayMascot { action } => {
             return publish(rt, rt.mascot.submit(action, crate::mascot::Source::Test, std::time::Instant::now()));
@@ -96,7 +105,7 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             rt.voice.toggle_paused();
             return Ok(());
         }
-        Command::WipeVoiceLog => return wipe_voice_log(rt).await,
+        Command::WipeVoiceLog { session } => return wipe_voice_log(rt, session).await,
         Command::StopDaemon => {
             rt.request_stop();
             return Ok(());
@@ -106,12 +115,12 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             return Ok(());
         }
         Command::GetSnapshot => return Ok(()),
-        Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, &title).await?),
-        Command::CompleteActiveTask => return publish(rt, todo::complete_active(&rt.storage).await?),
-        Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, id).await?),
-        Command::RemoveTask { id } => return publish(rt, todo::remove(&rt.storage, id).await?),
-        Command::SetActiveTask { id } => return publish(rt, todo::set_active(&rt.storage, id).await?),
-        Command::ReorderTasks { order } => return publish(rt, todo::reorder(&rt.storage, &order).await?),
+        Command::AddTask { title } => return publish(rt, todo::add(&rt.storage, rt.sessions.id().await?, &title).await?),
+        Command::CompleteActiveTask => return publish(rt, todo::complete_active(&rt.storage, rt.sessions.id().await?).await?),
+        Command::CompleteTask { id } => return publish(rt, todo::complete(&rt.storage, rt.sessions.id().await?, id).await?),
+        Command::RemoveTask { id } => return publish(rt, todo::remove(&rt.storage, rt.sessions.id().await?, id).await?),
+        Command::SetActiveTask { id } => return publish(rt, todo::set_active(&rt.storage, rt.sessions.id().await?, id).await?),
+        Command::ReorderTasks { order } => return publish(rt, todo::reorder(&rt.storage, rt.sessions.id().await?, &order).await?),
     }
 }
 
@@ -154,8 +163,12 @@ fn publish(rt: &Runtime, events: Vec<Event>) -> Result<(), CommandError> {
     return Ok(());
 }
 
+/// Moderation only reaches messages of the open session, which is all the overlays show.
 async fn moderate(rt: &Runtime, id: String, action: ModerationAction) -> Result<(), CommandError> {
+    let session = rt.sessions.id().await?;
+    let in_session = rt.storage.message_in_session(session, &id).await?;
     let found = match action {
+        _ if !in_session && action != ModerationAction::Unpin => false,
         ModerationAction::Hide | ModerationAction::Unhide => {
             rt.storage.set_hidden(&id, action == ModerationAction::Hide).await?
         }
@@ -163,15 +176,12 @@ async fn moderate(rt: &Runtime, id: String, action: ModerationAction) -> Result<
             rt.storage.set_highlighted(&id, action == ModerationAction::Highlight).await?
         }
         ModerationAction::Pin => {
-            let exists = rt.storage.message_exists(&id).await?;
-            if exists {
-                rt.storage.set_pinned(Some(&id)).await?;
-            }
-            exists
+            rt.storage.set_pinned(session, Some(&id)).await?;
+            true
         }
         ModerationAction::Unpin => {
-            if rt.storage.pinned().await?.as_deref() == Some(id.as_str()) {
-                rt.storage.set_pinned(None).await?;
+            if rt.storage.pinned(session).await?.as_deref() == Some(id.as_str()) {
+                rt.storage.set_pinned(session, None).await?;
             }
             true
         }
@@ -211,6 +221,7 @@ mod tests {
 
     async fn rt_with_message() -> Runtime {
         let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
+        let session = rt.sessions.id().await.unwrap();
         let m = ChatMessage {
             id: "m1".into(),
             platform: Platform::YouTube,
@@ -219,8 +230,12 @@ mod tests {
             kind: MessageKind::Text,
             published_at_ms: 1,
         };
-        rt.storage.insert_message(&m).await.unwrap();
+        rt.storage.insert_message(session, &m).await.unwrap();
         return rt;
+    }
+
+    async fn sid(rt: &Runtime) -> kyoshi_core::SessionId {
+        return rt.sessions.id().await.unwrap();
     }
 
     fn moderate_cmd(action: ModerationAction, id: &str) -> Command {
@@ -235,21 +250,30 @@ mod tests {
         execute(&rt, moderate_cmd(ModerationAction::Highlight, "m1")).await.unwrap();
         assert_eq!(sub.try_recv().unwrap(), Event::MessageHidden { id: "m1".into(), hidden: true });
         assert_eq!(sub.try_recv().unwrap(), Event::MessageHighlighted { id: "m1".into(), highlighted: true });
-        let chat = rt.storage.recent_chat(10).await.unwrap();
+        let chat = rt.storage.recent_chat(sid(&rt).await, 10).await.unwrap();
         assert!(chat[0].hidden && chat[0].highlighted);
         execute(&rt, moderate_cmd(ModerationAction::Unhide, "m1")).await.unwrap();
-        assert!(!rt.storage.recent_chat(10).await.unwrap()[0].hidden);
+        assert!(!rt.storage.recent_chat(sid(&rt).await, 10).await.unwrap()[0].hidden);
     }
 
     #[tokio::test]
     async fn pin_replaces_and_unpin_only_clears_matching() {
         let rt = rt_with_message().await;
         execute(&rt, moderate_cmd(ModerationAction::Pin, "m1")).await.unwrap();
-        assert_eq!(rt.storage.pinned().await.unwrap().as_deref(), Some("m1"));
+        assert_eq!(rt.storage.pinned(sid(&rt).await).await.unwrap().as_deref(), Some("m1"));
         execute(&rt, moderate_cmd(ModerationAction::Unpin, "other")).await.unwrap();
-        assert_eq!(rt.storage.pinned().await.unwrap().as_deref(), Some("m1"));
+        assert_eq!(rt.storage.pinned(sid(&rt).await).await.unwrap().as_deref(), Some("m1"));
         execute(&rt, moderate_cmd(ModerationAction::Unpin, "m1")).await.unwrap();
-        assert_eq!(rt.storage.pinned().await.unwrap(), None);
+        assert_eq!(rt.storage.pinned(sid(&rt).await).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn moderation_stays_within_the_open_session() {
+        let rt = rt_with_message().await;
+        execute(&rt, Command::StartSession).await.unwrap();
+        execute(&rt, Command::EndSession).await.unwrap();
+        assert_eq!(execute(&rt, moderate_cmd(ModerationAction::Pin, "m1")).await, Err(CommandError::NotFound), "m1 belongs to the ended session");
+        assert_eq!(execute(&rt, moderate_cmd(ModerationAction::Hide, "m1")).await, Err(CommandError::NotFound));
     }
 
     #[tokio::test]
@@ -260,7 +284,7 @@ mod tests {
             assert_eq!(execute(&rt, moderate_cmd(action, "nope")).await, Err(CommandError::NotFound));
         }
         assert!(sub.try_recv().is_err());
-        assert_eq!(rt.storage.pinned().await.unwrap(), None);
+        assert_eq!(rt.storage.pinned(sid(&rt).await).await.unwrap(), None);
     }
 
     #[tokio::test]
@@ -356,7 +380,7 @@ mod tests {
         execute(&rt, Command::CompleteActiveTask).await.unwrap();
         assert!(matches!(sub.try_recv().unwrap(), Event::TaskDone { .. }));
         assert!(matches!(sub.try_recv().unwrap(), Event::TaskActivated { id: Some(_) }));
-        let todo = rt.storage.todo().await.unwrap();
+        let todo = rt.storage.todo(sid(&rt).await).await.unwrap();
         assert!(todo.tasks[0].done && todo.active == Some(todo.tasks[1].id));
     }
 
@@ -369,14 +393,19 @@ mod tests {
         execute(&rt, Command::ToggleVoicePaused).await.unwrap();
         assert!(!rt.voice.paused());
 
-        rt.live_chat.set("now".into());
-        rt.storage.add_segment("now", 1, 0.0, 1.0, "private thought").await.unwrap();
-        rt.storage.add_segment("unknown", 1, 0.0, 1.0, "before the chat id").await.unwrap();
-        rt.storage.add_segment("earlier", 1, 0.0, 1.0, "an older stream").await.unwrap();
-        execute(&rt, Command::WipeVoiceLog).await.unwrap();
-        assert!(rt.storage.search_transcript("private", None, 5).await.unwrap().is_empty());
-        assert!(rt.storage.search_transcript("chat id", None, 5).await.unwrap().is_empty());
-        assert_eq!(rt.storage.search_transcript("older", None, 5).await.unwrap().len(), 1, "other streams are kept");
+        let now = sid(&rt).await;
+        rt.storage.add_segment(now, 1, 0.0, 1.0, "private thought").await.unwrap();
+        execute(&rt, Command::StartSession).await.unwrap();
+        execute(&rt, Command::EndSession).await.unwrap();
+        let next = sid(&rt).await;
+        rt.storage.add_segment(next, 1, 0.0, 1.0, "a newer stream").await.unwrap();
+        execute(&rt, Command::WipeVoiceLog { session: None }).await.unwrap();
+        assert!(rt.storage.search_transcript("newer", None, 5).await.unwrap().is_empty(), "None is the open session");
+        assert_eq!(rt.storage.search_transcript("private", None, 5).await.unwrap().len(), 1, "other sessions are kept");
+        execute(&rt, Command::WipeVoiceLog { session: Some(now) }).await.unwrap();
+        assert!(rt.storage.search_transcript("private", None, 5).await.unwrap().is_empty(), "an ended session can be wiped too");
+        let missing = Command::WipeVoiceLog { session: Some(kyoshi_core::SessionId(999)) };
+        assert_eq!(execute(&rt, missing).await, Err(CommandError::NotFound));
         assert_eq!(rt.digest.state(), kyoshi_core::SummaryState::default());
     }
 

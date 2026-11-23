@@ -171,15 +171,15 @@ mod tests {
     async fn questions_are_answered_alongside_commands() {
         let dir = short_dir();
         let (rt, path) = start(dir.path()).await;
-        rt.storage.add_segment("s", 5, 0.0, 1.0, "hello there").await.unwrap();
+        rt.storage.add_segment(rt.sessions.id().await.unwrap(), 5, 0.0, 1.0, "hello there").await.unwrap();
         let found = blocking(move || {
             let mut c = Client::connect(&path).unwrap();
-            let streams = c.ask(kyoshi_core::LogQuery::Streams).unwrap();
-            let search = c.ask(kyoshi_core::LogQuery::Transcript { stream: None, search: Some("hello".into()), limit: 5 }).unwrap();
+            let streams = c.ask(kyoshi_core::LogQuery::Sessions).unwrap();
+            let search = c.ask(kyoshi_core::LogQuery::Transcript { session: None, search: Some("hello".into()), limit: 5 }).unwrap();
             (streams, search)
         })
         .await;
-        let (kyoshi_core::LogResult::Streams { streams }, kyoshi_core::LogResult::Transcript { lines }) = found else { panic!() };
+        let (kyoshi_core::LogResult::Sessions { sessions: streams }, kyoshi_core::LogResult::Transcript { lines }) = found else { panic!() };
         assert_eq!((streams.len(), lines.len()), (1, 1));
         rt.shutdown.cancel();
     }
@@ -188,12 +188,12 @@ mod tests {
     async fn handshake_snapshot_command_and_event_stream() {
         let dir = short_dir();
         let (rt, path) = start(dir.path()).await;
-        rt.storage.add_task("existing").await.unwrap();
+        rt.storage.add_task(rt.sessions.id().await.unwrap(), "existing").await.unwrap();
 
         blocking(move || {
             let mut c = Client::connect(&path).unwrap();
             let ServerMessage::Snapshot { snapshot } = c.next_message().unwrap() else { panic!("snapshot first") };
-            assert_eq!(snapshot.todo.tasks[0].title, "existing");
+            assert_eq!(snapshot.session.todo.tasks[0].title, "existing");
 
             c.call(Command::AddTask { title: "from client".into() }).unwrap();
             // The response came back first; the events it caused are still delivered.
@@ -209,8 +209,8 @@ mod tests {
                 c.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
                 c.next_message()
             } {
-                if let ServerMessage::Snapshot { snapshot: StateSnapshot { todo, .. } } = m {
-                    assert_eq!(todo.tasks.len(), 2);
+                if let ServerMessage::Snapshot { snapshot: StateSnapshot { session, .. } } = m {
+                    assert_eq!(session.todo.tasks.len(), 2);
                     snaps += 1;
                 }
             }

@@ -1,3 +1,6 @@
+use crate::chat::ChatEntry;
+use crate::session::{SessionId, SessionSummary};
+use crate::todo::TodoList;
 use serde::{Deserialize, Serialize};
 
 /// Most severe first, so a level filter keeps everything up to and including the chosen one.
@@ -11,41 +14,34 @@ pub enum LogLevel {
     Trace,
 }
 
-/// A read-only question about what kyoshid has recorded. `stream` is a stream id from `Streams`; None means all.
+/// A read-only question about what kyoshid has recorded. `session` None means every session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LogQuery {
-    Streams,
+    /// Every session, newest first, with what was recorded in it.
+    Sessions,
+    /// A session's chat, oldest first: the newest `limit` messages.
+    Chat { session: SessionId, limit: u32 },
+    Tasks { session: SessionId },
     /// Searches the voice log when `search` is set, else lists it, oldest first.
-    Transcript { stream: Option<String>, search: Option<String>, limit: u32 },
-    Summaries { stream: Option<String> },
-    CommandHistory { stream: Option<String>, limit: u32 },
+    Transcript { session: Option<SessionId>, search: Option<String>, limit: u32 },
+    Summaries { session: Option<SessionId> },
+    CommandHistory { session: Option<SessionId>, limit: u32 },
     /// The newest lines of kyoshid's own log, oldest first.
     DaemonLog { from_ms: Option<i64>, to_ms: Option<i64>, min_level: LogLevel, limit: u32 },
-}
-
-/// One broadcast's records. Its id is the live chat id, or `unknown` for things recorded before it was known.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct StreamInfo {
-    pub id: String,
-    pub first_ms: i64,
-    pub last_ms: i64,
-    pub segments: u64,
-    pub summaries: u64,
-    pub commands: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TranscriptLine {
     pub at_ms: i64,
-    pub stream: String,
+    pub session: SessionId,
     pub text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SummaryLine {
     pub at_ms: i64,
-    pub stream: String,
+    pub session: SessionId,
     /// `rolling`, `stream` or `answer`.
     pub kind: String,
     pub text: String,
@@ -55,7 +51,7 @@ pub struct SummaryLine {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandLine {
     pub at_ms: i64,
-    pub stream: String,
+    pub session: SessionId,
     pub user: String,
     pub text: String,
     /// `ran`, `queued`, `denied`, `cooldown` or `queue full`.
@@ -72,7 +68,9 @@ pub struct DaemonLine {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LogResult {
-    Streams { streams: Vec<StreamInfo> },
+    Sessions { sessions: Vec<SessionSummary> },
+    Chat { session: SessionId, entries: Vec<ChatEntry> },
+    Tasks { session: SessionId, todo: TodoList },
     Transcript { lines: Vec<TranscriptLine> },
     Summaries { lines: Vec<SummaryLine> },
     CommandHistory { lines: Vec<CommandLine> },

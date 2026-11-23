@@ -51,9 +51,16 @@ pub fn spawn<I: ChatIngest>(rt: &Runtime, source: I) {
     rt.clone().tasks.spawn(async move { run(&rt, source, rt.shutdown.clone()).await });
 }
 
-/// Stores a message and publishes it unless it was already stored.
+/// Stores a message in the open session and publishes it unless it was already stored.
 pub async fn accept(rt: &Runtime, message: ChatMessage) {
-    match rt.storage.insert_message(&message).await {
+    let session = match rt.sessions.id().await {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::error!("reading the session for chat message {}: {e}", message.id);
+            return;
+        }
+    };
+    match rt.storage.insert_message(session, &message).await {
         Ok(true) => rt.bus.publish(Event::ChatMessage { message }),
         Ok(false) => {}
         Err(e) => tracing::error!("storing chat message {}: {e}", message.id),
@@ -102,6 +109,6 @@ mod tests {
             ids.push(message.id);
         }
         assert_eq!(ids, ["a", "b", "c"]);
-        assert_eq!(rt.storage.recent_chat(10).await.unwrap().len(), 3);
+        assert_eq!(rt.storage.recent_chat(rt.sessions.id().await.unwrap(), 10).await.unwrap().len(), 3);
     }
 }

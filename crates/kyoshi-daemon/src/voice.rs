@@ -209,10 +209,7 @@ pub fn spawn(rt: &Runtime) {
     rt.tasks.spawn(record(rt.clone()));
 }
 
-/// The transcript is filed under the live chat of the broadcast being read.
-pub const UNKNOWN_STREAM: &str = "unknown";
-
-/// Saves every segment the helper produces.
+/// Saves every segment the helper produces, into the open session.
 async fn record(rt: Runtime) {
     let mut segments = rt.voice.segments.subscribe();
     loop {
@@ -222,8 +219,11 @@ async fn record(rt: Runtime) {
         };
         match segment {
             Ok(seg) => {
-                let stream = rt.live_chat.get().unwrap_or_else(|| UNKNOWN_STREAM.to_string());
-                if let Err(e) = rt.storage.add_segment(&stream, seg.at_ms, seg.start, seg.end, &seg.text).await {
+                let saved = match rt.sessions.id().await {
+                    Ok(session) => rt.storage.add_segment(session, seg.at_ms, seg.start, seg.end, &seg.text).await.map(|_| ()),
+                    Err(e) => Err(e),
+                };
+                if let Err(e) = saved {
                     tracing::error!("saving transcript segment: {e}");
                 }
             }
@@ -460,7 +460,6 @@ done
         let seg = tokio::time::timeout(Duration::from_secs(2), segments.recv()).await.unwrap().unwrap();
         assert_eq!((seg.text.as_str(), seg.at_ms), ("hello world", 5));
 
-        rt.live_chat.set("chat-1".into());
         rt.voice.set_paused(true);
         assert!(wait_for(&rt, VoiceStatus::Paused).await);
         rt.voice.set_paused(false);
@@ -473,8 +472,8 @@ done
             }
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-        assert!(saved.iter().any(|s| s.stream == UNKNOWN_STREAM), "saved before the chat id was known");
-        assert!(saved.iter().any(|s| s.stream == "chat-1" && s.at_ms == 5));
+        let session = rt.sessions.id().await.unwrap();
+        assert!(saved.iter().all(|s| s.session == session), "every phrase is filed under the open session");
         assert_eq!(starts(dir.path()), 2, "pausing stops the helper; resuming starts a new one");
 
         rt.youtube.set_status(YoutubeStatus::Ended, None);

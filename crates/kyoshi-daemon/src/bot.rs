@@ -388,7 +388,7 @@ mod tests {
             kind: MessageKind::Text,
             published_at_ms: 1,
         };
-        rt.storage.insert_message(&message).await.unwrap();
+        rt.storage.insert_message(rt.sessions.id().await.unwrap(), &message).await.unwrap();
         let mut sub = rt.bus.subscribe();
         let tx = start(&rt, &base, Duration::ZERO);
         tx.send(BotJob::Delete("msg-1".into())).await.unwrap();
@@ -397,7 +397,7 @@ mod tests {
         let (_, body, auth) = seen.lock().unwrap()[0].clone();
         assert_eq!((body["delete"].as_str(), auth.as_str()), (Some("msg-1"), "Bearer bot-token"));
         assert_eq!(rt.quota.state(crate::notices::now_ms()).await.unwrap().used, 20);
-        assert!(rt.storage.recent_chat(5).await.unwrap()[0].hidden);
+        assert!(rt.storage.recent_chat(rt.sessions.id().await.unwrap(), 5).await.unwrap()[0].hidden);
         let mut events = Vec::new();
         while let Ok(e) = sub.try_recv() {
             events.push(e);

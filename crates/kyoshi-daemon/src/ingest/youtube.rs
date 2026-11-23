@@ -1,7 +1,7 @@
 use super::{ChatIngest, IngestError};
 use crate::auth::TokenSource;
 use crate::quota::{COST_LIST, COST_STREAM_LIST, Quota};
-use crate::runtime::{LiveChat, YoutubeHandle};
+use crate::runtime::{Broadcast, LiveChat, YoutubeHandle};
 use kyoshi_core::{Author, Badges, ChatMessage, MessageKind, Platform, YoutubeStatus};
 use std::time::Duration;
 use time::OffsetDateTime;
@@ -159,24 +159,29 @@ impl<T: TokenSource> YouTubeIngest<T> {
         };
     }
 
-    async fn resolve_chat_id(&self) -> Result<String, IngestError> {
+    async fn resolve_chat(&self) -> Result<Broadcast, IngestError> {
         if let Some(id) = &self.live_chat_id {
-            return Ok(id.clone());
+            return Ok(Broadcast { live_chat_id: id.clone(), broadcast_id: None, title: None });
         }
         let token = self
             .tokens
             .access_token()
             .await
             .map_err(|e| IngestError::Auth(e.to_string()))?;
-        let found = active_chat_id(&token).await;
+        let found = active_broadcast(&token).await;
         self.quota.record(COST_LIST, crate::notices::now_ms()).await;
         return found;
     }
 }
 
-/// The live chat of the account's active broadcast (1 quota unit). `broadcastType=all` includes
-/// the persistent "Stream now" broadcast, which the API's default (`event`) leaves out.
+/// The live chat id of the account's active broadcast (1 quota unit).
 pub async fn active_chat_id(token: &str) -> Result<String, IngestError> {
+    return active_broadcast(token).await.map(|b| b.live_chat_id);
+}
+
+/// The account's active broadcast with a live chat (1 quota unit). `broadcastType=all` includes the
+/// persistent "Stream now" broadcast, which the API's default (`event`) leaves out.
+pub async fn active_broadcast(token: &str) -> Result<Broadcast, IngestError> {
     let res = reqwest::Client::new()
         .get("https://www.googleapis.com/youtube/v3/liveBroadcasts?part=snippet&broadcastStatus=active&broadcastType=all&maxResults=50")
         .bearer_auth(token)
@@ -193,8 +198,13 @@ pub async fn active_chat_id(token: &str) -> Result<String, IngestError> {
         return Err(IngestError::Unavailable(format!("YouTube refused the broadcast lookup ({status}): {msg}")));
     }
     let items = v["items"].as_array().cloned().unwrap_or_default();
-    if let Some(id) = items.iter().find_map(|i| i["snippet"]["liveChatId"].as_str()) {
-        return Ok(id.to_string());
+    let found = items.iter().find_map(|i| {
+        let chat = i["snippet"]["liveChatId"].as_str()?;
+        let title = i["snippet"]["title"].as_str().map(str::to_string).filter(|t| !t.trim().is_empty());
+        Some(Broadcast { live_chat_id: chat.to_string(), broadcast_id: i["id"].as_str().map(str::to_string), title })
+    });
+    if let Some(b) = found {
+        return Ok(b);
     }
     let channel = crate::auth::own_channel(token)
         .await
@@ -231,8 +241,9 @@ impl<T: TokenSource> YouTubeIngest<T> {
         out: mpsc::Sender<ChatMessage>,
         shutdown: CancellationToken,
     ) -> Result<(), IngestError> {
-        let chat_id = self.resolve_chat_id().await?;
-        self.live_chat.set(chat_id.clone());
+        let broadcast = self.resolve_chat().await?;
+        let chat_id = broadcast.live_chat_id.clone();
+        self.live_chat.set_broadcast(broadcast);
         tracing::info!(%chat_id, "youtube chat ingest starting");
 
         let channel = Channel::from_static(ENDPOINT)

@@ -206,12 +206,19 @@ pub fn help_text(router: &Router<Builtin>) -> String {
 
 pub async fn effects(rt: &Runtime, help: &str, run: &Run<Builtin>) -> Vec<Effect> {
     let storage = &rt.storage;
+    let session = match rt.sessions.id().await {
+        Ok(s) => s,
+        Err(e) => {
+            tracing::error!("reading the session: {e}");
+            return vec![];
+        }
+    };
     let notices = rt.cfg().notices.clone();
     let cfg = &notices;
     match run.action {
         Builtin::Help => return vec![Effect::Reply(help.to_string())],
         Builtin::Task => {
-            return match storage.active_task().await {
+            return match storage.active_task(session).await {
                 Ok(Some(id)) => vec![Effect::Event(Event::TaskHighlighted { id })],
                 Ok(None) => vec![],
                 Err(e) => {
@@ -221,14 +228,14 @@ pub async fn effects(rt: &Runtime, help: &str, run: &Run<Builtin>) -> Vec<Effect
             };
         }
         Builtin::Todo => return vec![Effect::Event(Event::TodoExpanded { seconds: TODO_EXPAND_SECONDS })],
-        Builtin::TodoAdd => return todo_effects(todo::add(storage, &run.args).await, "!todo add"),
-        Builtin::TodoDone => return todo_effects(todo::complete_active(storage).await, "!todo done"),
+        Builtin::TodoAdd => return todo_effects(todo::add(storage, session, &run.args).await, "!todo add"),
+        Builtin::TodoDone => return todo_effects(todo::complete_active(storage, session).await, "!todo done"),
         Builtin::Notice => {
             let secs = (cfg.default_secs > 0).then_some(cfg.default_secs);
-            let result = notices::add(storage, cfg, &run.args, cfg.default_mode, secs, notices::now_ms()).await;
+            let result = notices::add(storage, session, cfg, &run.args, cfg.default_mode, secs, notices::now_ms()).await;
             return todo_effects(result, "!notice");
         }
-        Builtin::NoticeClear => return todo_effects(notices::clear(storage).await, "!notice clear"),
+        Builtin::NoticeClear => return todo_effects(notices::clear(storage, session).await, "!notice clear"),
         Builtin::Pomo => return vec![Effect::Event(Event::PomodoroHighlighted)],
         Builtin::Whatsup => {
             crate::answer::ask(rt, AnswerKind::Whatsup);
@@ -307,9 +314,12 @@ async fn record(rt: &Runtime, user: &str, text: &str, outcome: &Outcome<Builtin>
         // Not one of ours: other bots' commands and ordinary "!" messages.
         Outcome::Unknown => return,
     };
-    let stream = rt.live_chat.get().unwrap_or_else(|| crate::voice::UNKNOWN_STREAM.to_string());
     let text: String = text.chars().take(200).collect();
-    if let Err(e) = rt.storage.add_command_log(&stream, notices::now_ms(), user, &text, outcome).await {
+    let logged = match rt.sessions.id().await {
+        Ok(session) => rt.storage.add_command_log(session, notices::now_ms(), user, &text, outcome).await,
+        Err(e) => Err(e),
+    };
+    if let Err(e) = logged {
         tracing::error!("recording a command: {e}");
     }
 }
@@ -411,7 +421,7 @@ mod tests {
         record(&rt, "Other", "!nobotcommand", &Outcome::Unknown).await;
         let history = rt.storage.command_history(None, 10).await.unwrap();
         assert_eq!(history.iter().map(|l| l.outcome.as_str()).collect::<Vec<_>>(), ["ran", "cooldown"]);
-        assert_eq!((history[0].user.as_str(), history[0].stream.as_str()), ("Viewer", crate::voice::UNKNOWN_STREAM));
+        assert_eq!((history[0].user.as_str(), history[0].session), ("Viewer", rt.sessions.id().await.unwrap()), "filed under the open session");
     }
 
     #[test]
@@ -495,12 +505,13 @@ mod tests {
     async fn effects_for_each_builtin() {
         let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
         let s = rt.storage.clone();
+        let session = rt.sessions.id().await.unwrap();
         let run = |action| Run { name: "x".into(), action, args: String::new(), user: "u".into() };
 
         assert_eq!(effects(&rt, "Commands: !x", &run(Builtin::Help)).await, [Effect::Reply("Commands: !x".into())]);
         assert!(effects(&rt, "", &run(Builtin::Task)).await.is_empty());
-        let t = s.add_task("a").await.unwrap();
-        s.set_active_task(Some(t.id)).await.unwrap();
+        let t = s.add_task(session, "a").await.unwrap();
+        s.set_active_task(session, Some(t.id)).await.unwrap();
         assert_eq!(effects(&rt, "", &run(Builtin::Task)).await, [Effect::Event(Event::TaskHighlighted { id: t.id })]);
         assert_eq!(effects(&rt, "", &run(Builtin::Todo)).await, [Effect::Event(Event::TodoExpanded { seconds: 10 })]);
         assert_eq!(effects(&rt, "", &run(Builtin::Pomo)).await, [Effect::Event(Event::PomodoroHighlighted)]);
@@ -516,7 +527,7 @@ mod tests {
         add.args = "  ship it ".into();
         let ev = effects(&rt, "", &add).await;
         assert!(matches!(ev[0], Effect::Event(Event::TaskAdded { .. })));
-        assert_eq!(s.todo().await.unwrap().tasks.last().unwrap().title, "ship it");
+        assert_eq!(s.todo(session).await.unwrap().tasks.last().unwrap().title, "ship it");
         add.args = "  ".into();
         assert!(effects(&rt, "", &add).await.is_empty());
         let ev = effects(&rt, "", &run(Builtin::TodoDone)).await;
@@ -601,7 +612,8 @@ mod tests {
     #[tokio::test]
     async fn service_runs_commands_from_the_bus_and_respects_cooldowns() {
         let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
-        rt.storage.set_active_task(Some(rt.storage.add_task("a").await.unwrap().id)).await.unwrap();
+        let session = rt.sessions.id().await.unwrap();
+        rt.storage.set_active_task(session, Some(rt.storage.add_task(session, "a").await.unwrap().id)).await.unwrap();
         spawn(&rt).unwrap();
         let mut sub = rt.bus.subscribe();
 

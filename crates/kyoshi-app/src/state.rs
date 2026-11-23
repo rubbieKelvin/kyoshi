@@ -1,55 +1,78 @@
 use crate::daemon::{Connection, DaemonLink, Update};
 use crate::hotkeys::{HotkeyStatus, Hotkeys};
 use crate::tray::{Tray, TrayAction, command_for};
-use kyoshi_core::{Command, LogLevel, LogQuery, LogResult, StateSnapshot, StreamInfo};
+use kyoshi_core::{Command, LogLevel, LogQuery, LogResult, SessionId, SessionSummary, StateSnapshot};
 
+/// What one session's page shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LogTab {
+pub enum SessionTab {
+    Overview,
+    Chat,
+    Tasks,
     Transcript,
     Summaries,
     Commands,
-    Daemon,
 }
 
-impl LogTab {
-    pub const ALL: [LogTab; 4] = [LogTab::Transcript, LogTab::Summaries, LogTab::Commands, LogTab::Daemon];
+impl SessionTab {
+    pub const ALL: [SessionTab; 6] = [SessionTab::Overview, SessionTab::Chat, SessionTab::Tasks, SessionTab::Transcript, SessionTab::Summaries, SessionTab::Commands];
 
     pub fn title(self) -> &'static str {
         return match self {
-            LogTab::Transcript => "Transcript",
-            LogTab::Summaries => "Summaries",
-            LogTab::Commands => "Commands",
-            LogTab::Daemon => "Daemon log",
+            SessionTab::Overview => "Overview",
+            SessionTab::Chat => "Chat",
+            SessionTab::Tasks => "Tasks",
+            SessionTab::Transcript => "Transcript",
+            SessionTab::Summaries => "Summaries",
+            SessionTab::Commands => "Commands",
         };
     }
 }
 
-/// What the Logs page shows: the daemon's answers to the questions the page asked.
-pub struct LogsView {
-    pub tab: LogTab,
-    /// The stream being looked at; None is all of them.
-    pub stream: Option<String>,
-    pub search: String,
-    pub streams: Vec<StreamInfo>,
-    pub data: Option<LogResult>,
-    pub error: Option<String>,
-    /// Whether the Logs page is the one on screen.
-    pub active: bool,
+/// The history pages, which ask the daemon for what they show while they are on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HistoryPage {
+    Sessions,
+    Diagnostics,
 }
 
-impl Default for LogsView {
+/// What the Sessions page shows: every session, and the daemon's answers about the selected one.
+pub struct SessionsView {
+    pub sessions: Vec<SessionSummary>,
+    /// None follows the open session.
+    pub selected: Option<SessionId>,
+    pub tab: SessionTab,
+    pub search: String,
+    pub data: Option<LogResult>,
+    pub error: Option<String>,
+    /// The delete button has been pressed once and waits for a second press.
+    pub delete_armed: bool,
+    /// Likewise for wiping the shown session's voice log.
+    pub wipe_armed: bool,
+}
+
+impl Default for SessionsView {
     fn default() -> Self {
-        return Self { tab: LogTab::Transcript, stream: None, search: String::new(), streams: Vec::new(), data: None, error: None, active: false };
+        return Self { sessions: Vec::new(), selected: None, tab: SessionTab::Overview, search: String::new(), data: None, error: None, delete_armed: false, wipe_armed: false };
     }
 }
 
-fn tab_of(result: &LogResult) -> Option<LogTab> {
-    return match result {
-        LogResult::Streams { .. } => None,
-        LogResult::Transcript { .. } => Some(LogTab::Transcript),
-        LogResult::Summaries { .. } => Some(LogTab::Summaries),
-        LogResult::CommandHistory { .. } => Some(LogTab::Commands),
-        LogResult::DaemonLog { .. } => Some(LogTab::Daemon),
+impl SessionsView {
+    pub fn selected_summary(&self, open: SessionId) -> Option<&SessionSummary> {
+        let id = self.selected.unwrap_or(open);
+        return self.sessions.iter().find(|s| s.info.id == id);
+    }
+}
+
+/// Whether a result answers what `tab` asks for the session being shown.
+fn answers(result: &LogResult, tab: SessionTab, session: SessionId) -> bool {
+    return match (result, tab) {
+        (LogResult::Chat { session: s, .. }, SessionTab::Chat) | (LogResult::Tasks { session: s, .. }, SessionTab::Tasks) => *s == session,
+        // These carry their session on every line, so an empty answer can't be told apart; the newest one wins.
+        (LogResult::Transcript { lines }, SessionTab::Transcript) => lines.iter().all(|l| l.session == session),
+        (LogResult::Summaries { lines }, SessionTab::Summaries) => lines.iter().all(|l| l.session == session),
+        (LogResult::CommandHistory { lines }, SessionTab::Commands) => lines.iter().all(|l| l.session == session),
+        _ => false,
     };
 }
 
@@ -71,7 +94,13 @@ pub struct AppState {
     pub tray_error: Option<String>,
     /// The wipe-log button has been pressed once and waits for a second press.
     pub wipe_armed: bool,
-    pub logs: LogsView,
+    /// The End stream button has been pressed once and waits for a second press.
+    pub end_armed: bool,
+    pub sessions: SessionsView,
+    /// The daemon's own log, for the Diagnostics page.
+    pub daemon_log: Option<LogResult>,
+    /// Which history page is on screen, if any.
+    pub history: Option<HistoryPage>,
     /// A fresh connection should ask the daemon to run its readiness checks when its snapshot arrives.
     health_pending: bool,
 }
@@ -89,7 +118,10 @@ impl AppState {
             hotkey_error: None,
             tray_error: None,
             wipe_armed: false,
-            logs: LogsView::default(),
+            end_armed: false,
+            sessions: SessionsView::default(),
+            daemon_log: None,
+            history: None,
             health_pending: true,
         };
     }
@@ -162,11 +194,14 @@ impl AppState {
                 if std::mem::take(&mut self.health_pending) {
                     self.send(Command::CheckHealth);
                 }
-                if self.logs.active {
-                    self.refresh_logs();
-                }
+                self.refresh_history();
             }
             Update::Event(e) => {
+                if matches!(e, kyoshi_core::Event::SessionOpened { .. }) {
+                    // A stream ended: the list gains a row and the open session is a new one.
+                    self.end_armed = false;
+                    self.refresh_history();
+                }
                 self.snapshot.apply(&e);
                 // The hotkey bindings are a setting, so they can change while the app runs.
                 if let (kyoshi_core::Event::SettingsChanged { .. }, Some(h)) = (&e, self.hotkeys.as_mut()) {
@@ -179,81 +214,122 @@ impl AppState {
         self.sync_tray();
     }
 
-    /// The wipe-log button: the first press arms it, the second deletes the log.
+    /// The wipe-log button: the first press arms it, the second deletes the open session's log.
     pub fn press_wipe(&mut self) {
         if self.wipe_armed {
             self.wipe_armed = false;
-            self.send(Command::WipeVoiceLog);
+            self.send(Command::WipeVoiceLog { session: None });
         } else {
             self.wipe_armed = true;
         }
     }
 
-    fn log_query(&self) -> LogQuery {
-        let l = &self.logs;
-        return match l.tab {
-            LogTab::Transcript => LogQuery::Transcript { stream: l.stream.clone(), search: Some(l.search.clone()).filter(|s| !s.trim().is_empty()), limit: 300 },
-            LogTab::Summaries => LogQuery::Summaries { stream: l.stream.clone() },
-            LogTab::Commands => LogQuery::CommandHistory { stream: l.stream.clone(), limit: 300 },
-            LogTab::Daemon => {
-                // A stream's own part of the daemon log: from when it began to a minute after its last record.
-                let range = l.stream.as_ref().and_then(|id| l.streams.iter().find(|s| &s.id == id));
-                LogQuery::DaemonLog { from_ms: range.map(|s| s.first_ms), to_ms: range.map(|s| s.last_ms + 60_000), min_level: LogLevel::Info, limit: 500 }
+    /// End stream: the first press arms it, the second ends the live session.
+    pub fn press_end(&mut self) {
+        if self.end_armed {
+            self.end_armed = false;
+            self.send(Command::EndSession);
+        } else {
+            self.end_armed = true;
+        }
+    }
+
+    /// The session the Sessions page is showing.
+    pub fn shown_session(&self) -> SessionId {
+        return self.sessions.selected.unwrap_or(self.snapshot.session.info.id);
+    }
+
+    fn session_query(&self) -> Option<LogQuery> {
+        let (v, session) = (&self.sessions, self.shown_session());
+        return match v.tab {
+            SessionTab::Overview => None,
+            SessionTab::Chat => Some(LogQuery::Chat { session, limit: 500 }),
+            SessionTab::Tasks => Some(LogQuery::Tasks { session }),
+            SessionTab::Transcript => {
+                Some(LogQuery::Transcript { session: Some(session), search: Some(v.search.clone()).filter(|s| !s.trim().is_empty()), limit: 300 })
             }
+            SessionTab::Summaries => Some(LogQuery::Summaries { session: Some(session) }),
+            SessionTab::Commands => Some(LogQuery::CommandHistory { session: Some(session), limit: 300 }),
         };
     }
 
-    /// Asks the daemon for the streams and for what the current tab shows.
-    pub fn refresh_logs(&mut self) {
-        let asks = [LogQuery::Streams, self.log_query()];
-        for q in asks {
+    fn ask(&mut self, queries: impl IntoIterator<Item = LogQuery>) {
+        for q in queries {
             if let Err(e) = self.link.query(q) {
-                self.logs.error = Some(e);
+                self.sessions.error = Some(e);
                 return;
             }
         }
-        self.logs.error = None;
+        self.sessions.error = None;
     }
 
-    /// Called when the Logs page comes on or off screen.
-    pub fn set_logs_active(&mut self, active: bool) {
-        self.logs.active = active;
-        if active {
-            self.refresh_logs();
+    /// Asks the daemon for what the history page on screen shows.
+    pub fn refresh_history(&mut self) {
+        match self.history {
+            Some(HistoryPage::Sessions) => {
+                let asks: Vec<LogQuery> = std::iter::once(LogQuery::Sessions).chain(self.session_query()).collect();
+                self.ask(asks);
+            }
+            Some(HistoryPage::Diagnostics) => {
+                self.ask([LogQuery::DaemonLog { from_ms: None, to_ms: None, min_level: LogLevel::Info, limit: 500 }]);
+            }
+            None => {}
         }
     }
 
-    pub fn show_log_tab(&mut self, tab: LogTab) {
-        self.logs.tab = tab;
-        self.logs.data = None;
-        self.refresh_logs();
+    /// Called when the page on screen changes.
+    pub fn set_history_page(&mut self, page: Option<HistoryPage>) {
+        self.history = page;
+        self.refresh_history();
     }
 
-    pub fn show_log_stream(&mut self, stream: Option<String>) {
-        self.logs.stream = stream;
-        self.logs.data = None;
-        self.refresh_logs();
+    pub fn show_session(&mut self, session: Option<SessionId>) {
+        self.sessions.selected = session;
+        self.sessions.delete_armed = false;
+        self.sessions.wipe_armed = false;
+        self.sessions.data = None;
+        self.refresh_history();
     }
 
-    pub fn search_logs(&mut self, text: String) {
-        self.logs.search = text;
-        self.logs.tab = LogTab::Transcript;
-        self.logs.data = None;
-        self.refresh_logs();
+    pub fn show_session_tab(&mut self, tab: SessionTab) {
+        self.sessions.tab = tab;
+        self.sessions.data = None;
+        self.refresh_history();
+    }
+
+    pub fn search_transcript(&mut self, text: String) {
+        self.sessions.search = text;
+        self.sessions.tab = SessionTab::Transcript;
+        self.sessions.data = None;
+        self.refresh_history();
+    }
+
+    /// Delete on the Sessions page: the first press arms it, the second deletes the shown session.
+    pub fn press_delete_session(&mut self) {
+        if !self.sessions.delete_armed {
+            self.sessions.delete_armed = true;
+            return;
+        }
+        let id = self.shown_session();
+        self.sessions.delete_armed = false;
+        self.sessions.selected = None;
+        self.send(Command::DeleteSession { id });
+        self.refresh_history();
     }
 
     fn on_query_result(&mut self, result: Result<LogResult, String>) {
         match result {
-            Ok(LogResult::Streams { streams }) => {
-                if self.logs.stream.as_ref().is_some_and(|id| !streams.iter().any(|s| &s.id == id)) {
-                    self.logs.stream = None;
+            Ok(LogResult::Sessions { sessions }) => {
+                if self.sessions.selected.is_some_and(|id| !sessions.iter().any(|s| s.info.id == id)) {
+                    self.sessions.selected = None;
                 }
-                self.logs.streams = streams;
+                self.sessions.sessions = sessions;
             }
-            // An answer to an earlier tab's question is out of date by now.
-            Ok(data) if tab_of(&data) == Some(self.logs.tab) => self.logs.data = Some(data),
+            Ok(data @ LogResult::DaemonLog { .. }) => self.daemon_log = Some(data),
+            // An answer to an earlier tab's or session's question is out of date by now.
+            Ok(data) if answers(&data, self.sessions.tab, self.shown_session()) => self.sessions.data = Some(data),
             Ok(_) => {}
-            Err(e) => self.logs.error = Some(e),
+            Err(e) => self.sessions.error = Some(e),
         }
     }
 
@@ -283,16 +359,16 @@ mod tests {
         let mut s = state();
         assert!(!s.has_snapshot);
         let mut snap = StateSnapshot::default();
-        snap.todo.tasks.push(kyoshi_core::Task { id: TaskId(1), title: "a".into(), done: false });
+        snap.session.todo.tasks.push(kyoshi_core::Task { id: TaskId(1), title: "a".into(), done: false });
         s.apply(Update::Snapshot(snap));
         assert!(s.has_snapshot);
         s.apply(Update::Event(Event::TaskDone { id: TaskId(1) }));
-        assert!(s.snapshot.todo.tasks[0].done);
+        assert!(s.snapshot.session.todo.tasks[0].done);
 
         s.apply(Update::Connection(Connection::Disconnected { reason: "gone".into() }));
-        assert!(s.snapshot.todo.tasks[0].done, "the last known state stays visible while disconnected");
+        assert!(s.snapshot.session.todo.tasks[0].done, "the last known state stays visible while disconnected");
         s.apply(Update::Snapshot(StateSnapshot::default()));
-        assert!(s.snapshot.todo.tasks.is_empty(), "a fresh snapshot replaces everything");
+        assert!(s.snapshot.session.todo.tasks.is_empty(), "a fresh snapshot replaces everything");
     }
 
     #[test]
@@ -302,6 +378,31 @@ mod tests {
         assert_eq!(s.last_error.as_deref(), Some("not connected to kyoshid"));
         s.apply(Update::CommandFailed { id: 1, error: "not found".into() });
         assert_eq!(s.last_error.as_deref(), Some("not found"));
+    }
+
+    #[test]
+    fn ending_the_stream_takes_two_presses_and_a_new_session_disarms_it() {
+        let mut s = state();
+        s.press_end();
+        assert!(s.end_armed);
+        s.apply(Update::Event(kyoshi_core::Event::SessionOpened { state: Default::default() }));
+        assert!(!s.end_armed, "the stream already ended elsewhere");
+    }
+
+    #[test]
+    fn stale_answers_for_another_session_or_tab_are_dropped() {
+        let mut s = state();
+        s.show_session(Some(SessionId(3)));
+        s.show_session_tab(SessionTab::Tasks);
+        let other = LogResult::Tasks { session: SessionId(4), todo: Default::default() };
+        s.apply(Update::QueryResult(Ok(other)));
+        assert!(s.sessions.data.is_none());
+        let chat = LogResult::Chat { session: SessionId(3), entries: vec![] };
+        s.apply(Update::QueryResult(Ok(chat)));
+        assert!(s.sessions.data.is_none(), "the tab moved on");
+        let mine = LogResult::Tasks { session: SessionId(3), todo: Default::default() };
+        s.apply(Update::QueryResult(Ok(mine)));
+        assert!(s.sessions.data.is_some());
     }
 
     #[test]

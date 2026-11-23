@@ -1,15 +1,16 @@
 import { DEFAULT_THEME } from "./theme";
-import type { KyoshiEvent, StateSnapshot } from "./types";
+import type { KyoshiEvent, SessionState, StateSnapshot } from "./types";
 
 export const MAX_CHAT = 200;
 
+export function emptySession(): SessionState {
+  return { info: { id: 0, title: "", status: "planned" }, chat: [], pinned: null, todo: { tasks: [], active: null }, notices: [] };
+}
+
 export function emptySnapshot(): StateSnapshot {
   return {
-    chat: [],
-    pinned: null,
+    session: emptySession(),
     word_filter: [],
-    todo: { tasks: [], active: null },
-    notices: [],
     pomodoro: { phase: "focus", status: "idle", round: 1, rounds_before_long: 4, duration_secs: 1500, remaining_secs: 1500, ends_at_ms: null },
     mascot: { enabled: true },
     theme: { ...DEFAULT_THEME },
@@ -17,8 +18,15 @@ export function emptySnapshot(): StateSnapshot {
 }
 
 // Events can repeat what a snapshot already contains (see gateway.rs), so every case is idempotent.
-export function applyEvent(s: StateSnapshot, e: KyoshiEvent): void {
+export function applyEvent(snap: StateSnapshot, e: KyoshiEvent): void {
+  const s = snap.session;
   switch (e.type) {
+    case "session_opened":
+      snap.session = e.state;
+      return;
+    case "session_changed":
+      if (s.info.id === e.info.id) s.info = e.info;
+      return;
     case "chat_message":
       if (s.chat.some((c) => c.message.id === e.message.id)) return;
       s.chat.push({ message: e.message, hidden: false, highlighted: false });
@@ -38,7 +46,7 @@ export function applyEvent(s: StateSnapshot, e: KyoshiEvent): void {
       s.pinned = e.id;
       return;
     case "word_filter_changed":
-      s.word_filter = e.words;
+      snap.word_filter = e.words;
       return;
     case "task_added":
       if (!s.todo.tasks.some((t) => t.id === e.task.id)) s.todo.tasks.push(e.task);
@@ -71,13 +79,13 @@ export function applyEvent(s: StateSnapshot, e: KyoshiEvent): void {
       s.notices = s.notices.filter((n) => n.id !== e.id);
       return;
     case "pomodoro_changed":
-      s.pomodoro = e.state;
+      snap.pomodoro = e.state;
       return;
     case "theme_changed":
-      s.theme = e.theme;
+      snap.theme = e.theme;
       return;
     case "mascot_enabled_changed":
-      s.mascot.enabled = e.enabled;
+      snap.mascot.enabled = e.enabled;
       return;
     // Transient effects: pages that animate them listen separately.
     case "task_highlighted":

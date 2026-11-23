@@ -124,6 +124,9 @@ impl Quota {
             Ok(_) => self.publish(now_ms).await,
             Err(e) => tracing::error!("recording quota use: {e}"),
         }
+        if let Err(e) = self.storage.add_open_session_quota(units).await {
+            tracing::error!("recording the session's quota use: {e}");
+        }
     }
 
     /// The API said the quota is gone, whatever our own count says.

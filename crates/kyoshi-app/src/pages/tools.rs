@@ -14,6 +14,8 @@ use kyoshi_core::{Command, MascotAction, NoticeMode, PomodoroAction};
 #[derive(Clone)]
 pub struct Inputs {
     pub task: Entity<InputState>,
+    pub session_title: Entity<InputState>,
+    pub session_topic: Entity<InputState>,
     pub notice: Entity<InputState>,
     pub minutes: Entity<InputState>,
 }
@@ -22,6 +24,8 @@ impl Inputs {
     pub fn new<T: 'static>(window: &mut Window, cx: &mut Context<T>) -> Self {
         return Self {
             task: cx.new(|cx| InputState::new(window, cx).placeholder("Add a task and press Enter")),
+            session_title: cx.new(|cx| InputState::new(window, cx).placeholder("What's this stream called?")),
+            session_topic: cx.new(|cx| InputState::new(window, cx).placeholder("What it's about; the summaries use this")),
             notice: cx.new(|cx| InputState::new(window, cx).placeholder("Notice text")),
             minutes: cx.new(|cx| InputState::new(window, cx).placeholder("Minutes to show it (blank: until removed)")),
         };
@@ -71,7 +75,7 @@ pub fn add_notice(state: &Entity<AppState>, inputs: &Inputs, mode: NoticeMode, w
 
 fn todo_section(state: &Entity<AppState>, inputs: &Inputs, cx: &App) -> impl IntoElement {
     let s = state.read(cx);
-    let todo = &s.snapshot.todo;
+    let todo = &s.snapshot.session.todo;
     let add = {
         let (st, inputs) = (state.clone(), inputs.clone());
         Button::new("add-task").label("Add").primary().on_click(move |_, window, cx| add_task(&st, &inputs, window, cx))
@@ -112,7 +116,7 @@ fn notices_section(state: &Entity<AppState>, inputs: &Inputs, cx: &App, now_ms: 
         Button::new(id).label(label).on_click(move |_, window, cx| add_notice(&st, &inputs, mode, window, cx))
     };
     let mut rows = v_flex().w_full().gap_1();
-    for n in &s.snapshot.notices {
+    for n in &s.snapshot.session.notices {
         let mode = if n.mode == NoticeMode::Scroll { "scroll" } else { "static" };
         rows = rows.child(
             h_flex()
@@ -125,7 +129,7 @@ fn notices_section(state: &Entity<AppState>, inputs: &Inputs, cx: &App, now_ms: 
                 .child(command_button(state, SharedString::from(format!("rm-notice-{}", n.id.0)), "Remove", Command::RemoveNotice { id: n.id })),
         );
     }
-    if s.snapshot.notices.is_empty() {
+    if s.snapshot.session.notices.is_empty() {
         rows = rows.child(Label::new("No notices on the ticker.").secondary(""));
     }
     return v_flex()
@@ -195,7 +199,7 @@ pub fn tools_page(state: &Entity<AppState>, inputs: &Inputs, cx: &App, now_ms: i
         .overflow_y_scroll()
         .gap_6()
         .p_6()
-        .child(Label::new("Stream tools"))
+        .child(super::session_header("Stream tools", &state.read(cx).snapshot.session.info, now_ms))
         .child(todo_section(state, inputs, cx))
         .child(notices_section(state, inputs, cx, now_ms))
         .child(pomodoro_section(state, cx, now_ms))

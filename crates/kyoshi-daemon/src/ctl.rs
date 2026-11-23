@@ -19,7 +19,12 @@ const USAGE: &str = "usage: kyoshid ctl <command>
   notice clear
   pomo <start|pause|skip|reset>
   health check                    run the readiness checks (results: `status`, health)
-  logs streams|transcript [words...]|summaries|commands|daemon [level]   what kyoshid has recorded, as JSON
+  session                         the open session
+  session start | end             go live now, or end the live stream
+  session title|topic <text...>   name the open session or say what it is about
+  session carry                   copy the last session's unfinished tasks and lasting notices
+  session rm <id>                 delete an ended session and everything in it
+  logs sessions|transcript [words...]|summaries|commands|daemon [level]   what kyoshid has recorded, as JSON
   settings                        every setting, its value and whether it needs a restart
   set <key> <value...>            change a setting (keys as shown by `settings`)
   reset <key>                     back to the default
@@ -92,10 +97,10 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
     match a.as_slice() {
         ["logs", what, rest @ ..] => {
             let query = match *what {
-                "streams" => LogQuery::Streams,
-                "transcript" => LogQuery::Transcript { stream: None, search: (!rest.is_empty()).then(|| rest.join(" ")), limit: 200 },
-                "summaries" => LogQuery::Summaries { stream: None },
-                "commands" => LogQuery::CommandHistory { stream: None, limit: 200 },
+                "sessions" => LogQuery::Sessions,
+                "transcript" => LogQuery::Transcript { session: None, search: (!rest.is_empty()).then(|| rest.join(" ")), limit: 200 },
+                "summaries" => LogQuery::Summaries { session: None },
+                "commands" => LogQuery::CommandHistory { session: None, limit: 200 },
                 "daemon" => {
                     let min_level = match rest.first().copied() {
                         Some("error") => LogLevel::Error,
@@ -108,6 +113,16 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
                 _ => fail(USAGE),
             };
             println!("{}", serde_json::to_string_pretty(&client.ask(query)?)?);
+        }
+        ["session"] => println!("{}", serde_json::to_string_pretty(&snapshot(&mut client)?.session.info)?),
+        ["session", "start"] => client.call(Command::StartSession)?,
+        ["session", "end"] => client.call(Command::EndSession)?,
+        ["session", "carry"] => client.call(Command::CarryOver)?,
+        ["session", "title", text @ ..] => client.call(Command::UpdateSession { title: Some(text.join(" ")), topic: None })?,
+        ["session", "topic", text @ ..] => client.call(Command::UpdateSession { title: None, topic: Some(text.join(" ")) })?,
+        ["session", "rm", id] => {
+            let id = id.trim_start_matches('#').parse().unwrap_or_else(|_| fail("session id must be a number"));
+            client.call(Command::DeleteSession { id: kyoshi_core::SessionId(id) })?;
         }
         ["status"] => println!("{}", serde_json::to_string_pretty(&snapshot(&mut client)?)?),
         ["watch"] => loop {
@@ -242,7 +257,7 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
         ["voice", "pause"] => client.call(Command::SetVoicePaused { paused: true })?,
         ["health", "check"] => client.call(Command::CheckHealth)?,
         ["voice", "toggle"] => client.call(Command::ToggleVoicePaused)?,
-        ["voice", "wipe"] => client.call(Command::WipeVoiceLog)?,
+        ["voice", "wipe"] => client.call(Command::WipeVoiceLog { session: None })?,
         ["voice", "resume"] => client.call(Command::SetVoicePaused { paused: false })?,
         ["stop"] => client.call(Command::StopDaemon)?,
         ["restart"] => client.call(Command::RestartDaemon)?,
@@ -296,7 +311,7 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
             client.call(Command::Pomodoro { action })?;
         }
         ["todo", "list"] => {
-            let todo = snapshot(&mut client)?.todo;
+            let todo = snapshot(&mut client)?.session.todo;
             for t in &todo.tasks {
                 let mark = if t.done { "x" } else if todo.active == Some(t.id) { ">" } else { " " };
                 println!("[{mark}] {:>3}  {}", t.id.0, t.title);
@@ -304,7 +319,7 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
         }
         ["todo", "add", text @ ..] if !text.is_empty() => client.call(Command::AddTask { title: text.join(" ") })?,
         ["todo", "done"] => {
-            let Some(id) = snapshot(&mut client)?.todo.active else { fail("no active task") };
+            let Some(id) = snapshot(&mut client)?.session.todo.active else { fail("no active task") };
             client.call(Command::CompleteTask { id })?;
         }
         ["todo", "done", id] => client.call(Command::CompleteTask { id: parse_id(Some(&id.to_string())) })?,

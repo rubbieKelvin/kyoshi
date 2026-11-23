@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyEvent, emptySnapshot, MAX_CHAT } from "./reducer";
+import { applyEvent, emptySession, emptySnapshot, MAX_CHAT } from "./reducer";
 import type { ChatMessage } from "./types";
 
 const msg = (id: string): ChatMessage => ({
@@ -12,13 +12,29 @@ const msg = (id: string): ChatMessage => ({
 });
 
 describe("applyEvent", () => {
+  it("a new session replaces everything session-scoped", () => {
+    const s = emptySnapshot();
+    applyEvent(s, { type: "chat_message", message: msg("a") });
+    applyEvent(s, { type: "task_added", task: { id: 1, title: "x", done: false } });
+    applyEvent(s, { type: "word_filter_changed", words: ["w"] });
+    const next = { ...emptySession(), info: { id: 2, title: "", status: "planned" as const } };
+    applyEvent(s, { type: "session_opened", state: next });
+    expect(s.session.chat).toHaveLength(0);
+    expect(s.session.todo.tasks).toHaveLength(0);
+    expect(s.word_filter).toEqual(["w"]);
+    applyEvent(s, { type: "session_changed", info: { id: 1, title: "old", status: "ended" } });
+    expect(s.session.info.id).toBe(2);
+    applyEvent(s, { type: "session_changed", info: { id: 2, title: "Live now", status: "live" } });
+    expect(s.session.info.title).toBe("Live now");
+  });
+
   it("ignores duplicate chat messages and caps history", () => {
     const s = emptySnapshot();
     applyEvent(s, { type: "chat_message", message: msg("a") });
     applyEvent(s, { type: "chat_message", message: msg("a") });
-    expect(s.chat).toHaveLength(1);
+    expect(s.session.chat).toHaveLength(1);
     for (let i = 0; i < MAX_CHAT + 5; i++) applyEvent(s, { type: "chat_message", message: msg(`m${i}`) });
-    expect(s.chat).toHaveLength(MAX_CHAT);
+    expect(s.session.chat).toHaveLength(MAX_CHAT);
   });
 
   it("moderation flags and pin", () => {
@@ -27,8 +43,8 @@ describe("applyEvent", () => {
     applyEvent(s, { type: "message_hidden", id: "a", hidden: true });
     applyEvent(s, { type: "message_highlighted", id: "a", highlighted: true });
     applyEvent(s, { type: "message_pinned", id: "a" });
-    expect(s.chat[0]).toMatchObject({ hidden: true, highlighted: true });
-    expect(s.pinned).toBe("a");
+    expect(s.session.chat[0]).toMatchObject({ hidden: true, highlighted: true });
+    expect(s.session.pinned).toBe("a");
   });
 
   it("task lifecycle is idempotent and clears the active task on removal", () => {
@@ -39,18 +55,18 @@ describe("applyEvent", () => {
     applyEvent(s, { type: "task_added", task: { id: 2, title: "y", done: false } });
     applyEvent(s, { type: "task_activated", id: 1 });
     applyEvent(s, { type: "task_done", id: 1 });
-    expect(s.todo.tasks).toHaveLength(2);
-    expect(s.todo.tasks[0].done).toBe(true);
+    expect(s.session.todo.tasks).toHaveLength(2);
+    expect(s.session.todo.tasks[0].done).toBe(true);
     applyEvent(s, { type: "task_removed", id: 1 });
-    expect(s.todo.active).toBeNull();
-    expect(s.todo.tasks.map((x) => x.id)).toEqual([2]);
+    expect(s.session.todo.active).toBeNull();
+    expect(s.session.todo.tasks.map((x) => x.id)).toEqual([2]);
   });
 
   it("reorders, keeping unlisted tasks after the listed ones", () => {
     const s = emptySnapshot();
     for (const id of [1, 2, 3]) applyEvent(s, { type: "task_added", task: { id, title: String(id), done: false } });
     applyEvent(s, { type: "tasks_reordered", order: [3, 1] });
-    expect(s.todo.tasks.map((x) => x.id)).toEqual([3, 1, 2]);
+    expect(s.session.todo.tasks.map((x) => x.id)).toEqual([3, 1, 2]);
   });
 
   it("notices are added idempotently and removed by id", () => {
@@ -59,9 +75,9 @@ describe("applyEvent", () => {
     applyEvent(s, { type: "notice_added", notice: n });
     applyEvent(s, { type: "notice_added", notice: n });
     applyEvent(s, { type: "notice_added", notice: { ...n, id: 2 } });
-    expect(s.notices.map((x) => x.id)).toEqual([1, 2]);
+    expect(s.session.notices.map((x) => x.id)).toEqual([1, 2]);
     applyEvent(s, { type: "notice_removed", id: 1 });
-    expect(s.notices.map((x) => x.id)).toEqual([2]);
+    expect(s.session.notices.map((x) => x.id)).toEqual([2]);
   });
 
   it("pomodoro changes replace the timer state", () => {

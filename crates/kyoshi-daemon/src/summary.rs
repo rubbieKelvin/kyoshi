@@ -27,6 +27,8 @@ pub struct SummaryRequest {
     pub kind: SummaryKind,
     pub text: String,
     pub stream_title: Option<String>,
+    /// What the streamer says the stream is about.
+    pub stream_topic: Option<String>,
     pub active_task: Option<String>,
     /// The summary this one continues from, if any.
     pub previous: Option<String>,
@@ -112,6 +114,9 @@ pub fn user_message(r: &SummaryRequest) -> String {
     let mut out = format!("Kind: {kind}\n");
     if let Some(t) = r.stream_title.as_deref().filter(|t| !t.trim().is_empty()) {
         out.push_str(&format!("Stream title: {t}\n"));
+    }
+    if let Some(t) = r.stream_topic.as_deref().filter(|t| !t.trim().is_empty()) {
+        out.push_str(&format!("Stream topic: {t}\n"));
     }
     if let Some(t) = r.active_task.as_deref().filter(|t| !t.trim().is_empty()) {
         out.push_str(&format!("Streamer's active to-do item: {t}\n"));
@@ -333,6 +338,7 @@ mod tests {
             kind,
             text: "we are wiring up the overlay".into(),
             stream_title: Some("Building Kyoshi".into()),
+            stream_topic: None,
             active_task: Some("Voice log".into()),
             previous: None,
         };

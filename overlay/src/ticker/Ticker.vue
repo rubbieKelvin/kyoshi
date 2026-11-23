@@ -8,7 +8,7 @@ const now = ref(Date.now());
 const timer = setInterval(() => (now.value = Date.now()), 1000);
 onBeforeUnmount(() => clearInterval(timer));
 
-const lanes = computed(() => splitNotices(state.notices, now.value));
+const lanes = computed(() => splitNotices(state.session.notices, now.value));
 const text = computed(() => (lanes.value.scroll.length ? marqueeText(lanes.value.scroll) : ""));
 const current = computed(() => lanes.value.static[rotationIndex(now.value, lanes.value.static.length)]);
 </script>

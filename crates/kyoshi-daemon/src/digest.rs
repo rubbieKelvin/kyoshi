@@ -6,8 +6,7 @@ use crate::bus::EventBus;
 use crate::runtime::Runtime;
 use crate::storage::StoredSummary;
 use crate::summary::{DeepSeek, Latest, Summariser, SummaryKind, SummaryRequest, Summaries, Usage};
-use crate::voice::UNKNOWN_STREAM;
-use kyoshi_core::{Event, SummaryInfo, SummaryState};
+use kyoshi_core::{Event, SessionId, SummaryInfo, SummaryState};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -77,13 +76,19 @@ fn keep_tail(text: String, max_chars: usize) -> String {
     return text.chars().skip(count - max_chars).collect();
 }
 
-/// One cycle for the stream being read.
+/// One cycle for the open session.
 pub async fn tick(rt: &Runtime, summariser: &impl Summariser, now_ms: i64) -> Tick {
-    let stream = rt.live_chat.get().unwrap_or_else(|| UNKNOWN_STREAM.to_string());
-    let cfg = rt.cfg();
+    let session = match rt.sessions.current().await {
+        Ok(info) => info,
+        Err(e) => {
+            tracing::error!("reading the session: {e}");
+            return Tick::Failed;
+        }
+    };
+    let (stream, title, topic) = (session.id, Some(session.title.clone()), Some(session.topic.clone()));
     let store = &rt.storage;
 
-    let prior = match store.summaries(&stream, "rolling").await {
+    let prior = match store.summaries(stream, "rolling").await {
         Ok(all) => all.into_iter().last(),
         Err(e) => {
             tracing::error!("reading summaries: {e}");
@@ -91,7 +96,7 @@ pub async fn tick(rt: &Runtime, summariser: &impl Summariser, now_ms: i64) -> Ti
         }
     };
     let through = prior.as_ref().map_or(0, |p| p.through_id);
-    let segments = match store.transcript_after(&stream, through, MAX_SEGMENTS).await {
+    let segments = match store.transcript_after(stream, through, MAX_SEGMENTS).await {
         Ok(s) => s,
         Err(e) => {
             tracing::error!("reading transcript: {e}");
@@ -104,8 +109,7 @@ pub async fn tick(rt: &Runtime, summariser: &impl Summariser, now_ms: i64) -> Ti
     }
     let through_id = segments.last().map_or(through, |s| s.id);
 
-    let title = Some(cfg.summary.stream_title.clone()).filter(|t| !t.trim().is_empty());
-    let active_task = match store.todo().await {
+    let active_task = match store.todo(stream).await {
         Ok(todo) => todo.active.and_then(|id| todo.tasks.iter().find(|t| t.id == id)).map(|t| t.title.clone()),
         Err(_) => None,
     };
@@ -113,6 +117,7 @@ pub async fn tick(rt: &Runtime, summariser: &impl Summariser, now_ms: i64) -> Ti
         kind: SummaryKind::Rolling,
         text: keep_tail(text, MAX_WINDOW_CHARS),
         stream_title: title.clone(),
+        stream_topic: topic.clone(),
         active_task,
         previous: prior.map(|p| p.summary),
     };
@@ -120,13 +125,13 @@ pub async fn tick(rt: &Runtime, summariser: &impl Summariser, now_ms: i64) -> Ti
     let rolling = match rt.digest.summaries.run(summariser, &request, now_ms).await {
         Ok(done) => done,
         Err(_) => {
-            publish(rt, &stream).await;
+            publish(rt, stream).await;
             return Tick::Failed;
         }
     };
     let usage = rolling.usage;
     let stored = StoredSummary {
-        stream: stream.clone(),
+        session: stream,
         kind: "rolling".into(),
         at_ms: now_ms,
         through_id,
@@ -142,14 +147,14 @@ pub async fn tick(rt: &Runtime, summariser: &impl Summariser, now_ms: i64) -> Ti
     }
 
     // The stream summary is built from every rolling summary, so it covers the whole broadcast.
-    let rollings = store.summaries(&stream, "rolling").await.unwrap_or_default();
+    let rollings = store.summaries(stream, "rolling").await.unwrap_or_default();
     let skip = rollings.len().saturating_sub(MAX_ROLLING_IN_STREAM);
     let material = rollings.iter().skip(skip).enumerate().map(|(i, r)| format!("{}. {}", i + 1, r.summary)).collect::<Vec<_>>().join("\n");
-    let previous = store.summaries(&stream, "stream").await.unwrap_or_default().into_iter().last().map(|s| s.summary);
-    let request = SummaryRequest { kind: SummaryKind::Stream, text: material, stream_title: title, active_task: None, previous };
+    let previous = store.summaries(stream, "stream").await.unwrap_or_default().into_iter().last().map(|s| s.summary);
+    let request = SummaryRequest { kind: SummaryKind::Stream, text: material, stream_title: title, stream_topic: topic, active_task: None, previous };
     if let Ok(done) = rt.digest.summaries.run(summariser, &request, now_ms).await {
         let stored = StoredSummary {
-            stream: stream.clone(),
+            session: stream,
             kind: "stream".into(),
             at_ms: now_ms,
             through_id: 0,
@@ -164,13 +169,13 @@ pub async fn tick(rt: &Runtime, summariser: &impl Summariser, now_ms: i64) -> Ti
             tracing::error!("saving stream summary: {e}");
         }
     }
-    publish(rt, &stream).await;
+    publish(rt, stream).await;
     return Tick::Summarised;
 }
 
-/// Sends the current summaries and the stream's spend to clients.
-pub async fn publish(rt: &Runtime, stream: &str) {
-    let (hit, miss, out) = rt.storage.summary_usage(stream).await.unwrap_or_default();
+/// Sends the current summaries and the session's spend to clients.
+pub async fn publish(rt: &Runtime, session: SessionId) {
+    let (hit, miss, out) = rt.storage.summary_usage(session).await.unwrap_or_default();
     let spend = Usage { input_hit: hit, input_miss: miss, output: out }.cost_usd(&rt.cfg().summary);
     rt.digest.publish((spend * 1_000_000.0).round() as u64);
 }
@@ -228,21 +233,21 @@ mod tests {
     }
 
     async fn rt() -> Runtime {
-        let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
-        rt.live_chat.set("chat".into());
-        return rt;
+        return Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
     }
 
     async fn say(rt: &Runtime, text: &str) {
-        rt.storage.add_segment("chat", 1, 0.0, 1.0, text).await.unwrap();
+        rt.storage.add_segment(rt.sessions.id().await.unwrap(), 1, 0.0, 1.0, text).await.unwrap();
     }
 
     #[tokio::test]
     async fn summarises_only_what_is_new_and_chains_from_the_previous_summary() {
         let rt = rt().await;
         let fake = Fake::new();
-        let task = rt.storage.add_task("Wire up the voice log").await.unwrap();
-        rt.storage.set_active_task(Some(task.id)).await.unwrap();
+        let session = rt.sessions.id().await.unwrap();
+        rt.sessions.update(Some("Building Kyoshi".into()), Some("the voice log".into())).await.unwrap();
+        let task = rt.storage.add_task(session, "Wire up the voice log").await.unwrap();
+        rt.storage.set_active_task(session, Some(task.id)).await.unwrap();
 
         say(&rt, "too short").await;
         assert_eq!(tick(&rt, &fake, 1_000).await, Tick::Skipped("nothing new was said"));
@@ -256,6 +261,7 @@ mod tests {
             assert_eq!(seen[0].kind, SummaryKind::Rolling);
             assert!(seen[0].text.contains("too short") && seen[0].text.contains("speech helper"));
             assert_eq!(seen[0].active_task.as_deref(), Some("Wire up the voice log"));
+            assert_eq!((seen[0].stream_title.as_deref(), seen[0].stream_topic.as_deref()), (Some("Building Kyoshi"), Some("the voice log")), "the session's own title and topic");
             assert_eq!(seen[1].kind, SummaryKind::Stream);
             assert!(seen[1].text.starts_with("1. summary 1"));
         }
@@ -276,7 +282,7 @@ mod tests {
         assert_eq!(state.rolling.unwrap().at_ms, 4_000);
         assert!(state.stream.is_some() && state.error.is_none());
         assert_eq!(state.spend_micro_usd, 1_200_000, "four calls of a million uncached tokens at $0.30");
-        assert_eq!(rt.storage.summaries("chat", "rolling").await.unwrap().len(), 2);
+        assert_eq!(rt.storage.summaries(session, "rolling").await.unwrap().len(), 2);
     }
 
     #[tokio::test]

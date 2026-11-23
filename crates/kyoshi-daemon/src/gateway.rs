@@ -143,14 +143,14 @@ mod tests {
     #[tokio::test]
     async fn ws_sends_welcome_snapshot_then_events() {
         let (rt, port) = start().await;
-        rt.storage.add_task("write tests").await.unwrap();
+        rt.storage.add_task(rt.sessions.id().await.unwrap(), "write tests").await.unwrap();
 
         let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/ws")).await.unwrap();
         assert_eq!(next(&mut ws).await, ServerMessage::Welcome { protocol_version: PROTOCOL_VERSION });
         let ServerMessage::Snapshot { snapshot } = next(&mut ws).await else {
             panic!("expected snapshot");
         };
-        assert_eq!(snapshot.todo.tasks[0].title, "write tests");
+        assert_eq!(snapshot.session.todo.tasks[0].title, "write tests");
 
         rt.bus.publish(Event::TaskDone { id: TaskId(1) });
         assert_eq!(next(&mut ws).await, ServerMessage::Event { event: Event::TaskDone { id: TaskId(1) } });
