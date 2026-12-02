@@ -67,7 +67,7 @@ fn client_credentials(config: &Config) -> (String, String) {
     };
     let secret = match std::env::var("KYOSHI_CLIENT_SECRET") {
         Ok(s) => s,
-        Err(_) => match auth::Keychain.get(auth::SECRET_CLIENT) {
+        Err(_) => match auth::Keychain::new().get(auth::SECRET_CLIENT) {
             Ok(Some(s)) => s,
             _ => {
                 eprintln!("set KYOSHI_CLIENT_SECRET (it is stored in the Keychain after sign-in)");
@@ -85,7 +85,7 @@ async fn run_auth(config: &Config) {
             eprintln!("set KYOSHI_OBS_PASSWORD to the password from OBS > Tools > WebSocket Server Settings");
             std::process::exit(1);
         };
-        match auth::Keychain.set(auth::SECRET_OBS, &password) {
+        match auth::Keychain::new().set(auth::SECRET_OBS, &password) {
             Ok(()) => println!("OBS password stored in the macOS Keychain. Set [obs] enabled = true in the config."),
             Err(e) => {
                 eprintln!("could not store the password: {e}");
@@ -103,14 +103,15 @@ async fn run_auth(config: &Config) {
         }
     };
     let (client_id, secret) = client_credentials(config);
-    if let Err(e) = auth::login(&auth::Keychain, &client_id, &secret, account).await {
+    let keychain = auth::Keychain::new();
+    if let Err(e) = auth::login(&keychain, &client_id, &secret, account).await {
         eprintln!("sign-in failed: {e}");
         std::process::exit(1);
     }
     println!("Signed in. Tokens are in the macOS Keychain.");
     if account == auth::Account::Bot {
         let described = async {
-            let token = auth::KeychainTokenSource::load(&auth::Keychain, &client_id, account)?.access_token().await?;
+            let token = auth::KeychainTokenSource::load(&keychain, &client_id, account)?.access_token().await?;
             return auth::own_channel(&token).await;
         };
         let described: std::pin::Pin<Box<dyn std::future::Future<Output = Result<(String, String), auth::AuthError>>>> =
@@ -133,8 +134,9 @@ async fn run_bot_setup(config: &Config) {
     }
     let (client_id, _) = client_credentials(config);
     let result = async {
-        let bot = auth::KeychainTokenSource::load(&auth::Keychain, &client_id, auth::Account::Bot)?;
-        let streamer = auth::KeychainTokenSource::load(&auth::Keychain, &client_id, auth::Account::Streamer)?;
+        let keychain = auth::Keychain::new();
+        let bot = auth::KeychainTokenSource::load(&keychain, &client_id, auth::Account::Bot)?;
+        let streamer = auth::KeychainTokenSource::load(&keychain, &client_id, auth::Account::Streamer)?;
         let (bot_channel, title) = auth::own_channel(&bot.access_token().await?).await?;
         let streamer_token = streamer.access_token().await?;
         let chat_id = ingest::youtube::active_chat_id(&streamer_token).await.map_err(|e| auth::AuthError::OAuth(e.to_string()))?;
@@ -196,7 +198,7 @@ async fn main() {
         tracing::warn!("KYOSHI_SECRETS=memory: secrets are kept in memory and lost on exit");
         rt.secrets = std::sync::Arc::new(auth::MemoryStore::default());
     } else {
-        rt.secrets = std::sync::Arc::new(auth::Keychain);
+        rt.secrets = std::sync::Arc::new(auth::Keychain::new());
     }
     match api::bind(&rt.config.socket_path).await {
         Ok(listener) => api::spawn(&rt, listener, rt.config.socket_path.clone()),

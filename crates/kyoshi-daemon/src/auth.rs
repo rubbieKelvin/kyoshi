@@ -9,11 +9,13 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 const SERVICE: &str = "kyoshi";
+const SECRETS_ENTRY: &str = "secrets";
 const ACCOUNT_REFRESH: &str = "youtube-refresh-token";
 const ACCOUNT_BOT_REFRESH: &str = "youtube-bot-refresh-token";
 pub const SECRET_CLIENT: &str = "google-client-secret";
 pub const SECRET_OBS: &str = "obs-websocket-password";
 pub const SECRET_DEEPSEEK: &str = "deepseek-api-key";
+const LEGACY_KEYS: [&str; 5] = [SECRET_CLIENT, SECRET_OBS, SECRET_DEEPSEEK, ACCOUNT_REFRESH, ACCOUNT_BOT_REFRESH];
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const YOUTUBE_SCOPE: &str = "https://www.googleapis.com/auth/youtube";
@@ -39,7 +41,59 @@ pub trait SecretStore: Send + Sync + 'static {
     fn delete(&self, name: &str) -> Result<(), AuthError>;
 }
 
-pub struct Keychain;
+/// Stores all secrets in a single Keychain item (JSON) and caches them in memory so macOS
+/// does not prompt repeatedly on reads or right after writes.
+#[derive(Default)]
+pub struct Keychain {
+    cache: std::sync::Mutex<Option<HashMap<String, String>>>,
+}
+
+impl Keychain {
+    pub fn new() -> Self {
+        return Self::default();
+    }
+
+    fn load_map(&self) -> Result<HashMap<String, String>, AuthError> {
+        let mut guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(map) = guard.as_ref() {
+            return Ok(map.clone());
+        }
+        let map = match entry(SECRETS_ENTRY)?.get_password() {
+            Ok(json) => serde_json::from_str::<HashMap<String, String>>(&json).unwrap_or_default(),
+            Err(keyring::Error::NoEntry) => {
+                let mut migrated = HashMap::new();
+                for key in LEGACY_KEYS {
+                    if let Ok(val) = entry(key)?.get_password() {
+                        migrated.insert(key.to_string(), val);
+                    }
+                }
+                if !migrated.is_empty() {
+                    if let Ok(json) = serde_json::to_string(&migrated) {
+                        let _ = entry(SECRETS_ENTRY)?.set_password(&json);
+                    }
+                }
+                migrated
+            }
+            Err(e) => return Err(e.into()),
+        };
+        *guard = Some(map.clone());
+        return Ok(map);
+    }
+
+    fn save_map(&self, guard: &mut Option<HashMap<String, String>>, map: HashMap<String, String>) -> Result<(), AuthError> {
+        if map.is_empty() {
+            match entry(SECRETS_ENTRY)?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => {}
+                Err(e) => return Err(e.into()),
+            }
+        } else {
+            let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_string());
+            entry(SECRETS_ENTRY)?.set_password(&json)?;
+        }
+        *guard = Some(map);
+        return Ok(());
+    }
+}
 
 fn entry(name: &str) -> Result<keyring::Entry, AuthError> {
     return Ok(keyring::Entry::new(SERVICE, name)?);
@@ -47,22 +101,22 @@ fn entry(name: &str) -> Result<keyring::Entry, AuthError> {
 
 impl SecretStore for Keychain {
     fn get(&self, name: &str) -> Result<Option<String>, AuthError> {
-        return match entry(name)?.get_password() {
-            Ok(v) => Ok(Some(v)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e.into()),
-        };
+        let map = self.load_map()?;
+        return Ok(map.get(name).cloned());
     }
 
     fn set(&self, name: &str, value: &str) -> Result<(), AuthError> {
-        return Ok(entry(name)?.set_password(value)?);
+        let mut map = self.load_map()?;
+        map.insert(name.to_string(), value.to_string());
+        let mut guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        return self.save_map(&mut guard, map);
     }
 
     fn delete(&self, name: &str) -> Result<(), AuthError> {
-        return match entry(name)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(e.into()),
-        };
+        let mut map = self.load_map()?;
+        map.remove(name);
+        let mut guard = self.cache.lock().unwrap_or_else(|e| e.into_inner());
+        return self.save_map(&mut guard, map);
     }
 }
 
