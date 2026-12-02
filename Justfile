@@ -5,60 +5,48 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 default:
     @just --list
 
-# Everything the tests cover: Rust workspace and overlays.
-test: test-rust test-overlay
+# Everything the tests cover: Rust workspace and web/overlays.
+test: test-rust test-web
 
 test-rust:
     cargo test --workspace
 
-test-overlay:
-    cd overlay && pnpm test
+test-web:
+    cd web && pnpm test
 
-# Lints for the whole workspace, including the GPUI app.
+# Lints for the whole workspace.
 lint:
     cargo clippy --workspace
 
-# Build the overlay pages. kyoshid embeds them, so run this before building the daemon for release.
-overlay:
-    cd overlay && pnpm install --frozen-lockfile && pnpm build
+# Build the web dashboard and overlay pages. kyoshid embeds them, so run this before building the daemon for release.
+web:
+    cd web && pnpm install --frozen-lockfile && pnpm build
 
-# Overlay dev server with hot reload (proxies /ws to a running kyoshid on 7878).
-overlay-dev:
-    cd overlay && pnpm dev
+# Web dev server with hot reload (proxies /ws to a running kyoshid on 7878).
+web-dev:
+    cd web && pnpm dev
 
-# Rebuild the mascot sprite sheet from overlay/scripts/mascot-sheet.mjs.
+# Rebuild the mascot sprite sheet from web/scripts/mascot-sheet.mjs.
 mascot:
-    cd overlay && pnpm mascot
+    cd web && pnpm mascot
 
 # Build the speech helper.
 stt:
     cd kyoshi-stt && swift build
 
-# Build everything for development, including the GPUI app.
-build: overlay stt
+# Build everything for development.
+build: web stt
     cargo build --workspace
 
-# Run the daemon.
+# Run the daemon (serves the web dashboard at http://127.0.0.1:7878/).
 daemon:
     cargo run -p kyoshi-daemon
-
-# Run the desktop app (starts kyoshid itself if it isn't running).
-app:
-    cargo run -p kyoshi-app
 
 # Talk to a running daemon, e.g. `just ctl status`, `just ctl say Ada member "hello"`.
 ctl *args:
     cargo run -q -p kyoshi-daemon -- ctl {{ args }}
 
-# Build dist/Kyoshi.app (release; about four minutes the first time). See docs/PACKAGING.md.
-bundle:
-    scripts/bundle.sh
-
-# Open the built bundle the way a user would, from Finder.
-open-bundle:
-    open dist/Kyoshi.app
-
-# Remove build output and the bundle.
+# Remove build output.
 clean:
     cargo clean
-    rm -rf dist overlay/dist kyoshi-stt/.build
+    rm -rf web/dist kyoshi-stt/.build

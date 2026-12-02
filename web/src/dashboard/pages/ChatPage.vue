@@ -1,0 +1,197 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { Eye, EyeOff, Pin, PinOff, Send, Sparkles, Trash2, X } from "lucide-vue-next";
+import { useDashboard } from "@/shared/socket";
+import type { ChatEntry, ModerationAction, Role } from "@/shared/types";
+import Badge from "@/components/ui/Badge.vue";
+import Button from "@/components/ui/Button.vue";
+import Card from "@/components/ui/Card.vue";
+import CardContent from "@/components/ui/CardContent.vue";
+import CardDescription from "@/components/ui/CardDescription.vue";
+import CardHeader from "@/components/ui/CardHeader.vue";
+import CardTitle from "@/components/ui/CardTitle.vue";
+import Input from "@/components/ui/Input.vue";
+import Select from "@/components/ui/Select.vue";
+
+const { state, sendCommand } = useDashboard();
+
+const newWord = ref("");
+const simName = ref("Ada");
+const simRole = ref<Role>("member");
+const simText = ref("");
+
+const moderate = (message_id: string, action: ModerationAction) =>
+  sendCommand({ type: "moderate", message_id, action });
+
+const isPinned = (entry: ChatEntry) => state.session.pinned === entry.message.id;
+
+const addWord = async () => {
+  const w = newWord.value.trim();
+  if (!w) return;
+  if (!state.word_filter.includes(w)) {
+    await sendCommand({ type: "set_word_filter", words: [...state.word_filter, w] });
+  }
+  newWord.value = "";
+};
+
+const removeWord = (word: string) =>
+  sendCommand({
+    type: "set_word_filter",
+    words: state.word_filter.filter((w) => w !== word),
+  });
+
+const simulate = async () => {
+  const text = simText.value.trim();
+  if (!text) return;
+  await sendCommand({
+    type: "simulate_chat",
+    name: simName.value.trim() || "Viewer",
+    role: simRole.value,
+    text,
+  });
+  simText.value = "";
+};
+
+const formatTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+</script>
+
+<template>
+  <div class="grid gap-6 lg:grid-cols-3">
+    <!-- Live Chat Feed -->
+    <Card class="lg:col-span-2 flex flex-col">
+      <CardHeader class="flex flex-row items-center justify-between">
+        <div>
+          <CardTitle>Live Chat</CardTitle>
+          <CardDescription>Highlight, pin, hide, or delete messages in real time</CardDescription>
+        </div>
+        <Badge variant="secondary">{{ state.session.chat.length }} messages</Badge>
+      </CardHeader>
+
+      <CardContent class="flex-1 space-y-2 max-h-[68vh] overflow-y-auto">
+        <div v-if="state.session.chat.length === 0" class="py-12 text-center text-sm text-muted-foreground">
+          No chat messages yet. Simulate a message on the right to preview your overlay.
+        </div>
+
+        <div
+          v-for="entry in state.session.chat"
+          :key="entry.message.id"
+          :class="[
+            'group flex items-start justify-between gap-3 rounded-lg border p-3 transition-colors',
+            entry.hidden ? 'opacity-45 bg-muted/30' : 'bg-background/50',
+            entry.highlighted ? 'border-amber-500/50 bg-amber-500/10' : '',
+            isPinned(entry) ? 'border-emerald-500/50 bg-emerald-500/10' : '',
+          ]"
+        >
+          <div class="min-w-0 space-y-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-xs text-muted-foreground tabular-nums">
+                {{ formatTime(entry.message.published_at_ms) }}
+              </span>
+              <span class="text-sm font-semibold">{{ entry.message.author.name }}</span>
+              <Badge v-if="entry.message.author.badges.owner" variant="destructive">Owner</Badge>
+              <Badge v-else-if="entry.message.author.badges.moderator" variant="default">Mod</Badge>
+              <Badge v-else-if="entry.message.author.badges.member" variant="success">Member</Badge>
+              <Badge v-if="isPinned(entry)" variant="success">Pinned</Badge>
+              <Badge v-if="entry.highlighted" variant="warning">Highlighted</Badge>
+            </div>
+            <p class="text-sm break-words">{{ entry.message.text }}</p>
+          </div>
+
+          <div class="flex items-center gap-1 shrink-0 opacity-80 group-hover:opacity-100">
+            <Button
+              size="icon"
+              variant="ghost"
+              class="h-8 w-8"
+              :title="entry.highlighted ? 'Unhighlight' : 'Highlight'"
+              @click="moderate(entry.message.id, entry.highlighted ? 'unhighlight' : 'highlight')"
+            >
+              <Sparkles class="size-3.5" :class="{ 'text-amber-400': entry.highlighted }" />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              class="h-8 w-8"
+              :title="isPinned(entry) ? 'Unpin' : 'Pin'"
+              @click="moderate(entry.message.id, isPinned(entry) ? 'unpin' : 'pin')"
+            >
+              <PinOff v-if="isPinned(entry)" class="size-3.5 text-emerald-400" />
+              <Pin v-else class="size-3.5" />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              class="h-8 w-8"
+              :title="entry.hidden ? 'Unhide' : 'Hide from overlay'"
+              @click="moderate(entry.message.id, entry.hidden ? 'unhide' : 'hide')"
+            >
+              <EyeOff v-if="entry.hidden" class="size-3.5" />
+              <Eye v-else class="size-3.5" />
+            </Button>
+            <Button
+              size="icon"
+              variant="ghost"
+              class="h-8 w-8 text-red-400 hover:text-red-300"
+              title="Delete on YouTube"
+              @click="sendCommand({ type: 'delete_message', message_id: entry.message.id })"
+            >
+              <Trash2 class="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+
+    <!-- Moderation & Simulator -->
+    <div class="space-y-6">
+      <Card>
+        <CardHeader>
+          <CardTitle>Word Filter</CardTitle>
+          <CardDescription>Messages matching these words are hidden automatically</CardDescription>
+        </CardHeader>
+        <CardContent class="space-y-3">
+          <form class="flex gap-2" @submit.prevent="addWord">
+            <Input v-model="newWord" placeholder="Add blocked word…" />
+            <Button type="submit" variant="secondary">Add</Button>
+          </form>
+          <div class="flex flex-wrap gap-1.5">
+            <Badge v-for="word in state.word_filter" :key="word" variant="secondary" class="gap-1.5 pr-1">
+              <span>{{ word }}</span>
+              <button class="rounded hover:bg-accent p-0.5" @click="removeWord(word)">
+                <X class="size-3" />
+              </button>
+            </Badge>
+            <span v-if="state.word_filter.length === 0" class="text-xs text-muted-foreground">
+              No blocked words configured.
+            </span>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Simulate Chat</CardTitle>
+          <CardDescription>Test chat overlays & !commands without going live</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form class="space-y-3" @submit.prevent="simulate">
+            <div class="grid grid-cols-2 gap-2">
+              <Input v-model="simName" placeholder="Author name" />
+              <Select v-model="simRole">
+                <option value="everyone">Viewer</option>
+                <option value="member">Member</option>
+                <option value="moderator">Moderator</option>
+                <option value="owner">Owner</option>
+              </Select>
+            </div>
+            <div class="flex gap-2">
+              <Input v-model="simText" placeholder="Message or !command…" />
+              <Button type="submit">
+                <Send class="size-4" />
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+    </div>
+  </div>
+</template>

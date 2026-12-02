@@ -1,0 +1,162 @@
+import { DEFAULT_THEME } from "./theme";
+import type { KyoshiEvent, SessionState, StateSnapshot } from "./types";
+
+export const MAX_CHAT = 200;
+
+export function emptySession(): SessionState {
+  return {
+    info: {
+      id: 0,
+      title: "",
+      topic: "",
+      status: "planned",
+      created_at_ms: 0,
+      started_at_ms: null,
+      ended_at_ms: null,
+      sources: [],
+      carried_over: false,
+      quota_units: 0,
+    },
+    chat: [],
+    pinned: null,
+    todo: { tasks: [], active: null },
+    notices: [],
+    summary: { rolling: null, stream: null, error: null, spend_micro_usd: 0 },
+    previous: null,
+  };
+}
+
+export function emptySnapshot(): StateSnapshot {
+  return {
+    session: emptySession(),
+    word_filter: [],
+    pomodoro: { phase: "focus", status: "idle", round: 1, rounds_before_long: 4, duration_secs: 1500, remaining_secs: 1500, ends_at_ms: null },
+    mascot: { enabled: true },
+    quota: { used: 0, budget: 10000, reserve: 1000, resets_at_ms: 0 },
+    obs: { status: "disabled", scene: null },
+    youtube: { status: "not_configured", detail: null, bot_ready: false },
+    voice: { status: "idle", detail: null, restarts: 0 },
+    health: { items: [], checked_at_ms: null, checking: false },
+    theme: { ...DEFAULT_THEME },
+    info: { overlay_port: 7878, hotkeys: { tick_task: "", start_pomodoro: "", toggle_voice: "" } },
+    commands: [],
+    settings: [],
+    auth: {
+      streamer: { status: "signed_out", channel: null, detail: null },
+      bot: { status: "signed_out", channel: null, detail: null },
+    },
+    secrets: { google_client_secret: false, obs_password: false, deepseek_key: false },
+  };
+}
+
+// Events can repeat what a snapshot already contains (see gateway.rs), so every case is idempotent.
+export function applyEvent(snap: StateSnapshot, e: KyoshiEvent): void {
+  const s = snap.session;
+  switch (e.type) {
+    case "session_opened":
+      snap.session = e.state;
+      return;
+    case "session_changed":
+      if (s.info.id === e.info.id) s.info = e.info;
+      return;
+    case "chat_message":
+      if (s.chat.some((c) => c.message.id === e.message.id)) return;
+      s.chat.push({ message: e.message, hidden: false, highlighted: false });
+      if (s.chat.length > MAX_CHAT) s.chat.splice(0, s.chat.length - MAX_CHAT);
+      return;
+    case "message_hidden": {
+      const c = s.chat.find((c) => c.message.id === e.id);
+      if (c) c.hidden = e.hidden;
+      return;
+    }
+    case "message_highlighted": {
+      const c = s.chat.find((c) => c.message.id === e.id);
+      if (c) c.highlighted = e.highlighted;
+      return;
+    }
+    case "message_pinned":
+      s.pinned = e.id;
+      return;
+    case "word_filter_changed":
+      snap.word_filter = e.words;
+      return;
+    case "task_added":
+      if (!s.todo.tasks.some((t) => t.id === e.task.id)) s.todo.tasks.push(e.task);
+      return;
+    case "task_done": {
+      const t = s.todo.tasks.find((t) => t.id === e.id);
+      if (t) t.done = true;
+      return;
+    }
+    case "task_removed":
+      s.todo.tasks = s.todo.tasks.filter((t) => t.id !== e.id);
+      if (s.todo.active === e.id) s.todo.active = null;
+      return;
+    case "task_activated":
+      s.todo.active = e.id;
+      return;
+    case "tasks_reordered": {
+      const rank = new Map(e.order.map((id, i) => [id, i]));
+      const after = e.order.length;
+      s.todo.tasks = s.todo.tasks
+        .map((t, i) => ({ t, k: rank.get(t.id) ?? after + i }))
+        .sort((a, b) => a.k - b.k)
+        .map((x) => x.t);
+      return;
+    }
+    case "notice_added":
+      if (!s.notices.some((n) => n.id === e.notice.id)) s.notices.push(e.notice);
+      return;
+    case "notice_removed":
+      s.notices = s.notices.filter((n) => n.id !== e.id);
+      return;
+    case "summary_changed":
+      s.summary = e.state;
+      return;
+    case "pomodoro_changed":
+      snap.pomodoro = e.state;
+      return;
+    case "theme_changed":
+      snap.theme = e.theme;
+      return;
+    case "mascot_enabled_changed":
+      snap.mascot.enabled = e.enabled;
+      return;
+    case "quota_changed":
+      snap.quota = e.state;
+      return;
+    case "obs_changed":
+      snap.obs = e.state;
+      return;
+    case "youtube_changed":
+      snap.youtube = e.state;
+      return;
+    case "voice_changed":
+      snap.voice = e.state;
+      return;
+    case "health_changed":
+      snap.health = e.state;
+      return;
+    case "commands_changed":
+      snap.commands = e.commands;
+      return;
+    case "auth_changed":
+      snap.auth = e.auth;
+      return;
+    case "secrets_changed":
+      snap.secrets = e.secrets;
+      return;
+    case "settings_changed":
+      snap.settings = e.settings;
+      snap.info = e.info;
+      return;
+    // Transient effects: pages that animate them listen separately.
+    case "task_highlighted":
+    case "todo_expanded":
+    case "pomodoro_phase_changed":
+    case "pomodoro_highlighted":
+    case "answer_shown":
+    case "mascot_play":
+      return;
+  }
+}

@@ -1,3 +1,4 @@
+use crate::{dispatch, queries};
 use crate::runtime::Runtime;
 use axum::Router;
 use axum::extract::State;
@@ -5,14 +6,14 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use kyoshi_core::{PROTOCOL_VERSION, ServerMessage};
+use kyoshi_core::{ClientMessage, Command, PROTOCOL_VERSION, ServerMessage};
 use rust_embed::RustEmbed;
 use std::net::Ipv4Addr;
 use tokio::net::TcpListener;
 use tokio::sync::broadcast::error::RecvError;
 
 #[derive(RustEmbed)]
-#[folder = "../../overlay/dist"]
+#[folder = "../../web/dist"]
 struct Overlays;
 
 /// Binds loopback only; port 0 picks a free one.
@@ -39,14 +40,29 @@ pub fn spawn(rt: &Runtime, listener: TcpListener) {
     });
 }
 
-/// `/overlay/<name>` maps to `<name>/index.html` in the Vite build output; `/` and `/overlay/` to its index.
+const SPA_ROUTES: [&str; 7] = ["", "chat", "tools", "sessions", "commands", "settings", "diagnostics"];
+
+/// `/overlay/<name>` maps to `<name>/index.html` in the Vite build output; `/` and dashboard SPA
+/// routes serve `index.html`.
 async fn static_handler(uri: Uri) -> Response {
-    let path = uri.path().trim_matches('/');
-    let path = path.strip_prefix("overlay").unwrap_or(path).trim_matches('/');
+    let raw_path = uri.path().trim_matches('/');
+    let path = raw_path.strip_prefix("overlay").unwrap_or(raw_path).trim_matches('/');
     let candidates = [path.to_string(), format!("{path}/index.html").trim_start_matches('/').to_string()];
     for candidate in candidates {
         let candidate = if candidate.is_empty() { "index.html".to_string() } else { candidate };
         if let Some(file) = Overlays::get(&candidate) {
+            return (
+                [
+                    (header::CONTENT_TYPE, file.metadata.mimetype().to_string()),
+                    (header::CACHE_CONTROL, "no-cache".to_string()),
+                ],
+                file.data.into_owned(),
+            )
+                .into_response();
+        }
+    }
+    if !raw_path.starts_with("overlay") && SPA_ROUTES.contains(&raw_path) {
+        if let Some(file) = Overlays::get("index.html") {
             return (
                 [
                     (header::CONTENT_TYPE, file.metadata.mimetype().to_string()),
@@ -112,6 +128,29 @@ async fn client(mut socket: WebSocket, rt: Runtime) {
             },
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                Some(Ok(Message::Text(text))) => {
+                    match serde_json::from_str::<ClientMessage>(&text) {
+                        Ok(ClientMessage::Request { id, command }) => {
+                            if command == Command::GetSnapshot && !send_snapshot(&mut socket, &rt).await {
+                                return;
+                            }
+                            let result = dispatch::execute(&rt, command).await;
+                            if !send(&mut socket, &ServerMessage::Response { id, result }).await {
+                                return;
+                            }
+                        }
+                        Ok(ClientMessage::Query { id, query }) => {
+                            let result = queries::run(&rt, query).await;
+                            if !send(&mut socket, &ServerMessage::QueryResult { id, result }).await {
+                                return;
+                            }
+                        }
+                        Ok(ClientMessage::Hello { .. }) => {}
+                        Err(e) => {
+                            tracing::warn!("bad ws message: {e}");
+                        }
+                    }
+                }
                 Some(Ok(_)) => {}
             },
         }
@@ -123,8 +162,8 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::storage::Storage;
-    use futures_util::StreamExt;
-    use kyoshi_core::{Event, TaskId};
+    use futures_util::{SinkExt, StreamExt};
+    use kyoshi_core::{Event, LogQuery, LogResult, TaskId};
     use tokio_tungstenite::tungstenite::Message as WsMessage;
 
     async fn start() -> (Runtime, u16) {
@@ -161,10 +200,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn ws_handles_requests_and_queries() {
+        let (rt, port) = start().await;
+        let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{port}/ws")).await.unwrap();
+        let _welcome = next(&mut ws).await;
+        let _snapshot = next(&mut ws).await;
+
+        let req = serde_json::to_string(&ClientMessage::Request {
+            id: 1,
+            command: Command::AddTask { title: "from ws".into() },
+        })
+        .unwrap();
+        ws.send(WsMessage::Text(req.into())).await.unwrap();
+
+        let mut got_response = false;
+        for _ in 0..4 {
+            match next(&mut ws).await {
+                ServerMessage::Response { id: 1, result: Ok(()) } => {
+                    got_response = true;
+                    break;
+                }
+                ServerMessage::Event { .. } => continue,
+                other => panic!("unexpected message: {other:?}"),
+            }
+        }
+        assert!(got_response);
+
+        let query = serde_json::to_string(&ClientMessage::Query {
+            id: 2,
+            query: LogQuery::Sessions,
+        })
+        .unwrap();
+        ws.send(WsMessage::Text(query.into())).await.unwrap();
+        let mut got_query = false;
+        for _ in 0..4 {
+            match next(&mut ws).await {
+                ServerMessage::QueryResult { id: 2, result: Ok(LogResult::Sessions { sessions }) } => {
+                    assert!(!sessions.is_empty());
+                    got_query = true;
+                    break;
+                }
+                ServerMessage::Event { .. } => continue,
+                other => panic!("unexpected message: {other:?}"),
+            }
+        }
+        assert!(got_query);
+
+        rt.shutdown.cancel();
+        rt.tasks.close();
+        rt.tasks.wait().await;
+    }
+
+    #[tokio::test]
     async fn serves_embedded_pages_and_404s() {
         let (rt, port) = start().await;
         let http = reqwest::Client::new();
-        for path in ["/", "/overlay", "/overlay/"] {
+        for path in ["/", "/chat", "/tools", "/settings", "/overlay", "/overlay/"] {
             let res = http.get(format!("http://127.0.0.1:{port}{path}")).send().await.unwrap();
             assert_eq!(res.status(), 200, "{path}");
             assert!(res.headers()["content-type"].to_str().unwrap().starts_with("text/html"));

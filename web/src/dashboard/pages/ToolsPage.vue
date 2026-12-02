@@ -1,0 +1,308 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import {
+  ArrowDown,
+  ArrowUp,
+  Check,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  SkipForward,
+  Sparkles,
+  Star,
+  Trash2,
+} from "lucide-vue-next";
+import { useDashboard } from "@/shared/socket";
+import type { MascotAction, NoticeMode } from "@/shared/types";
+import Badge from "@/components/ui/Badge.vue";
+import Button from "@/components/ui/Button.vue";
+import Card from "@/components/ui/Card.vue";
+import CardContent from "@/components/ui/CardContent.vue";
+import CardDescription from "@/components/ui/CardDescription.vue";
+import CardHeader from "@/components/ui/CardHeader.vue";
+import CardTitle from "@/components/ui/CardTitle.vue";
+import Input from "@/components/ui/Input.vue";
+import Select from "@/components/ui/Select.vue";
+import Switch from "@/components/ui/Switch.vue";
+
+const { state, sendCommand } = useDashboard();
+
+const newTask = ref("");
+const noticeText = ref("");
+const noticeMode = ref<NoticeMode>("scroll");
+const noticeMinutes = ref("");
+const nowMs = ref(Date.now());
+let timerId: number | undefined;
+
+onMounted(() => {
+  timerId = window.setInterval(() => {
+    nowMs.value = Date.now();
+  }, 1000);
+});
+
+onUnmounted(() => {
+  if (timerId !== undefined) clearInterval(timerId);
+});
+
+const addTask = async () => {
+  const title = newTask.value.trim();
+  if (!title) return;
+  await sendCommand({ type: "add_task", title });
+  newTask.value = "";
+};
+
+const moveTask = (index: number, delta: -1 | 1) => {
+  const tasks = [...state.session.todo.tasks];
+  const target = index + delta;
+  if (target < 0 || target >= tasks.length) return;
+  const [item] = tasks.splice(index, 1);
+  tasks.splice(target, 0, item);
+  return sendCommand({ type: "reorder_tasks", order: tasks.map((t) => t.id) });
+};
+
+const addNotice = async () => {
+  const text = noticeText.value.trim();
+  if (!text) return;
+  const mins = Number(noticeMinutes.value);
+  const duration_secs = noticeMinutes.value.trim() && Number.isFinite(mins) && mins > 0 ? Math.round(mins * 60) : null;
+  await sendCommand({ type: "add_notice", text, mode: noticeMode.value, duration_secs });
+  noticeText.value = "";
+  noticeMinutes.value = "";
+};
+
+const pomoSeconds = computed(() => {
+  const p = state.pomodoro;
+  if (p.status === "running" && p.ends_at_ms !== null) {
+    return Math.max(0, Math.ceil((p.ends_at_ms - nowMs.value) / 1000));
+  }
+  return p.remaining_secs;
+});
+
+const pomoFormatted = computed(() => {
+  const m = Math.floor(pomoSeconds.value / 60)
+    .toString()
+    .padStart(2, "0");
+  const s = (pomoSeconds.value % 60).toString().padStart(2, "0");
+  return `${m}:${s}`;
+});
+
+const mascotActions: MascotAction[] = ["jump", "wave", "dance", "spin", "sleep"];
+</script>
+
+<template>
+  <div class="grid gap-6 lg:grid-cols-2">
+    <!-- To-Do List -->
+    <Card>
+      <CardHeader>
+        <CardTitle>To-Do List</CardTitle>
+        <CardDescription>Manage stream tasks synced to /overlay/todo</CardDescription>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <form class="flex gap-2" @submit.prevent="addTask">
+          <Input v-model="newTask" placeholder="Add a task…" />
+          <Button type="submit">
+            <Plus class="size-4" />
+            Add
+          </Button>
+        </form>
+
+        <div class="space-y-2">
+          <div v-if="state.session.todo.tasks.length === 0" class="py-6 text-center text-sm text-muted-foreground">
+            No tasks yet.
+          </div>
+          <div
+            v-for="(task, index) in state.session.todo.tasks"
+            :key="task.id"
+            :class="[
+              'flex items-center justify-between gap-2 rounded-lg border p-2.5',
+              state.session.todo.active === task.id ? 'border-emerald-500/50 bg-emerald-500/10' : 'bg-background/50',
+            ]"
+          >
+            <div class="flex items-center gap-2.5 min-w-0">
+              <button
+                :class="[
+                  'flex h-5 w-5 shrink-0 items-center justify-center rounded border transition-colors cursor-pointer',
+                  task.done ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-input hover:border-primary',
+                ]"
+                @click="!task.done && sendCommand({ type: 'complete_task', id: task.id })"
+              >
+                <Check v-if="task.done" class="size-3.5" />
+              </button>
+              <span :class="['truncate text-sm', task.done && 'line-through text-muted-foreground']">
+                {{ task.title }}
+              </span>
+            </div>
+
+            <div class="flex items-center gap-0.5 shrink-0">
+              <Button
+                v-if="!task.done"
+                size="icon"
+                variant="ghost"
+                class="h-7 w-7"
+                title="Set active"
+                @click="
+                  sendCommand({
+                    type: 'set_active_task',
+                    id: state.session.todo.active === task.id ? null : task.id,
+                  })
+                "
+              >
+                <Star
+                  class="size-3.5"
+                  :class="state.session.todo.active === task.id ? 'fill-amber-400 text-amber-400' : ''"
+                />
+              </Button>
+              <Button size="icon" variant="ghost" class="h-7 w-7" :disabled="index === 0" @click="moveTask(index, -1)">
+                <ArrowUp class="size-3.5" />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                class="h-7 w-7"
+                :disabled="index === state.session.todo.tasks.length - 1"
+                @click="moveTask(index, 1)"
+              >
+                <ArrowDown class="size-3.5" />
+              </Button>
+              <Button
+                size="icon"
+                variant="ghost"
+                class="h-7 w-7 text-red-400"
+                @click="sendCommand({ type: 'remove_task', id: task.id })"
+              >
+                <Trash2 class="size-3.5" />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+
+    <!-- Notice Ticker -->
+    <Card>
+      <CardHeader class="flex flex-row items-center justify-between">
+        <div>
+          <CardTitle>Notice Ticker</CardTitle>
+          <CardDescription>Banners & scrolling notices on /overlay/ticker</CardDescription>
+        </div>
+        <Button
+          v-if="state.session.notices.length > 0"
+          size="sm"
+          variant="outline"
+          @click="sendCommand({ type: 'clear_notices' })"
+        >
+          Clear All
+        </Button>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <form class="space-y-2.5" @submit.prevent="addNotice">
+          <Input v-model="noticeText" placeholder="Notice text…" />
+          <div class="flex gap-2">
+            <Select v-model="noticeMode" class="w-32">
+              <option value="scroll">Scroll</option>
+              <option value="static">Static</option>
+            </Select>
+            <Input v-model="noticeMinutes" type="number" min="1" placeholder="Mins (blank = lasting)" />
+            <Button type="submit">Add</Button>
+          </div>
+        </form>
+
+        <div class="space-y-2">
+          <div v-if="state.session.notices.length === 0" class="py-6 text-center text-sm text-muted-foreground">
+            No active notices.
+          </div>
+          <div
+            v-for="notice in state.session.notices"
+            :key="notice.id"
+            class="flex items-center justify-between gap-2 rounded-lg border bg-background/50 p-2.5"
+          >
+            <div class="min-w-0 space-y-0.5">
+              <p class="truncate text-sm">{{ notice.text }}</p>
+              <div class="flex items-center gap-1.5">
+                <Badge variant="secondary">{{ notice.mode }}</Badge>
+                <span class="text-xs text-muted-foreground">
+                  {{ notice.expires_at_ms ? "Timed" : "Lasting" }}
+                </span>
+              </div>
+            </div>
+            <Button
+              size="icon"
+              variant="ghost"
+              class="h-7 w-7 text-red-400 shrink-0"
+              @click="sendCommand({ type: 'remove_notice', id: notice.id })"
+            >
+              <Trash2 class="size-3.5" />
+            </Button>
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+
+    <!-- Pomodoro -->
+    <Card>
+      <CardHeader class="flex flex-row items-center justify-between">
+        <div>
+          <CardTitle>Pomodoro Timer</CardTitle>
+          <CardDescription>Focus & break timer synced to /overlay/pomodoro</CardDescription>
+        </div>
+        <Badge variant="secondary" class="capitalize">
+          {{ state.pomodoro.phase.replace("_", " ") }} · Round {{ state.pomodoro.round }}/{{ state.pomodoro.rounds_before_long }}
+        </Badge>
+      </CardHeader>
+      <CardContent class="flex flex-col items-center space-y-5 py-6">
+        <div class="text-5xl font-bold tracking-tight tabular-nums">{{ pomoFormatted }}</div>
+        <div class="flex items-center gap-2">
+          <Button
+            v-if="state.pomodoro.status !== 'running'"
+            @click="sendCommand({ type: 'pomodoro', action: 'start' })"
+          >
+            <Play class="size-4" />
+            {{ state.pomodoro.status === "paused" ? "Resume" : "Start" }}
+          </Button>
+          <Button v-else variant="secondary" @click="sendCommand({ type: 'pomodoro', action: 'pause' })">
+            <Pause class="size-4" />
+            Pause
+          </Button>
+          <Button variant="outline" @click="sendCommand({ type: 'pomodoro', action: 'skip' })">
+            <SkipForward class="size-4" />
+            Skip
+          </Button>
+          <Button variant="outline" @click="sendCommand({ type: 'pomodoro', action: 'reset' })">
+            <RotateCcw class="size-4" />
+            Reset
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+
+    <!-- Mascot -->
+    <Card>
+      <CardHeader class="flex flex-row items-center justify-between">
+        <div>
+          <CardTitle>Mascot</CardTitle>
+          <CardDescription>Trigger animations or toggle viewer reactions</CardDescription>
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-xs text-muted-foreground">Enabled</span>
+          <Switch
+            :model-value="state.mascot.enabled"
+            @update:model-value="(val) => sendCommand({ type: 'set_mascot_enabled', enabled: val })"
+          />
+        </div>
+      </CardHeader>
+      <CardContent class="flex flex-wrap gap-2">
+        <Button
+          v-for="action in mascotActions"
+          :key="action"
+          variant="outline"
+          class="capitalize"
+          @click="sendCommand({ type: 'play_mascot', action })"
+        >
+          <Sparkles class="size-3.5" />
+          {{ action }}
+        </Button>
+      </CardContent>
+    </Card>
+  </div>
+</template>
