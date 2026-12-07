@@ -47,6 +47,8 @@ pub enum Event {
     PomodoroHighlighted,
     /// Played now; the daemon spaces these out, so overlays can just play them.
     MascotPlay { action: MascotAction },
+    /// The pointer on the main display, in thousandths of its width and height; momentary, so overlays can look at it.
+    MascotCursor { x: i16, y: i16 },
     MascotEnabledChanged { enabled: bool },
     MascotAiEnabledChanged { enabled: bool },
     BrbModeChanged { enabled: bool },

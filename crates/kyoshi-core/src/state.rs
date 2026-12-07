@@ -183,7 +183,8 @@ impl StateSnapshot {
             | Event::PomodoroPhaseChanged { .. }
             | Event::PomodoroHighlighted
             | Event::AnswerShown { .. }
-            | Event::MascotPlay { .. } => {}
+            | Event::MascotPlay { .. }
+            | Event::MascotCursor { .. } => {}
         }
     }
 }

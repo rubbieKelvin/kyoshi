@@ -48,6 +48,7 @@ async function swapRig(modelFile: string) {
   scene.add(rig.root);
   propManager = new PropManager(rig);
   animator = new MascotAnimator(rig);
+  animator.bindProps(propManager);
   animator.setMood(client.state.mascot.mood);
   animator.setProp(client.state.mascot.prop);
   propManager.setProp(client.state.mascot.prop);
@@ -86,7 +87,25 @@ function applyDirect(
   }
 }
 
+// The pointer arrives as thousandths of the main display. The overlay covers the stream canvas, so the
+// mascot finds its own spot on that canvas and looks from there toward the pointer.
+function lookAtPointer(px: number, py: number) {
+  const el = canvas.value;
+  if (!el || !animator) return;
+  const box = el.getBoundingClientRect();
+  const w = window.innerWidth || 1;
+  const h = window.innerHeight || 1;
+  const headX = box.left + box.width / 2;
+  const headY = box.top + box.height * 0.3;
+  animator.setLook(((px / 1000) * w - headX) / (w * 0.5), -(((py / 1000) * h - headY) / (h * 0.5)));
+}
+
 function onEvent(e: KyoshiEvent) {
+  if (e.type === "mascot_cursor") {
+    lookAtPointer(e.x, e.y);
+    return;
+  }
+  if (e.type === "chat_message") animator?.attend();
   if (e.type === "mascot_play") {
     if (animator) animator.play(e.action);
     else pendingActions.push(e.action);
@@ -135,7 +154,6 @@ function tick(now: number) {
   const dt = last ? Math.min((now - last) / 1000, 0.05) : 0.016;
   last = now;
   animator?.update(dt);
-  propManager?.update(dt);
   if (renderer && scene && camera) {
     renderer.render(scene, camera);
   }
@@ -178,6 +196,31 @@ onMounted(async () => {
   scene.add(shadowMesh);
 
   await swapRig(client.state.mascot.model);
+
+  if (import.meta.env.DEV) {
+    (window as unknown as Record<string, unknown>).__mascot = {
+      play: (a: MascotAction) => animator?.play(a),
+      prop: (p: MascotProp) => {
+        animator?.setProp(p);
+        propManager?.setProp(p);
+      },
+      look: (x: number, y: number) => animator?.setLook(x, y),
+      pointer: lookAtPointer,
+    };
+    const q = new URLSearchParams(location.search);
+    const p = q.get("prop");
+    if (p) {
+      animator?.setProp(p as MascotProp);
+      propManager?.setProp(p as MascotProp);
+    }
+    const act = q.get("action");
+    if (act) animator?.play(act as MascotAction);
+    const look = q.get("look");
+    if (look) {
+      const [lx, ly] = look.split(",").map(Number);
+      animator?.setLook(lx, ly);
+    }
+  }
 
   resizeRenderer();
   resizeObserver = new ResizeObserver(() => resizeRenderer());

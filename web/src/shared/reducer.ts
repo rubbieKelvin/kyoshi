@@ -200,6 +200,7 @@ export function applyEvent(snap: StateSnapshot, e: KyoshiEvent): void {
     case "pomodoro_highlighted":
     case "answer_shown":
     case "mascot_play":
+    case "mascot_cursor":
       return;
   }
 }

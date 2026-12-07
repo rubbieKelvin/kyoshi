@@ -584,6 +584,7 @@ export type KyoshiEvent =
   | { type: "theme_changed"; theme: Theme }
   | { type: "hud_layout_changed"; layout: HudLayout }
   | { type: "mascot_play"; action: MascotAction }
+  | { type: "mascot_cursor"; x: number; y: number }
   | { type: "mascot_enabled_changed"; enabled: boolean }
   | { type: "mascot_ai_enabled_changed"; enabled: boolean }
   | { type: "brb_mode_changed"; enabled: boolean }

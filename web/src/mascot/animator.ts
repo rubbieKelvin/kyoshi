@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import type { MascotAction, MascotMood, MascotProp } from "../shared/types";
+import { solveArm } from "./ik";
+import type { CarryMod, HeldGrips, PropManager } from "./props";
 import type { FingerChain, HandFingers, MascotRig } from "./rig";
 
 const ACTION_DURATIONS: Record<MascotAction, number> = {
@@ -25,6 +27,29 @@ const VOWELS = ["aa", "ih", "ou", "ee", "oh"] as const;
 const tmpEuler = new THREE.Euler();
 const tmpQuat = new THREE.Quaternion();
 const tmpParentInv = new THREE.Quaternion();
+const poleL = new THREE.Vector3();
+const poleR = new THREE.Vector3();
+const rootQuat = new THREE.Quaternion();
+const waveTarget = new THREE.Vector3();
+const waveOffset = new THREE.Vector3();
+const wavePole = new THREE.Vector3();
+
+/** Seconds the mascot keeps watching the pointer after it last moved. */
+const CURSOR_ATTENTION = 7;
+const MAX_GAZE_YAW = 0.9;
+const MAX_GAZE_PITCH = 0.55;
+
+type FidgetKind = "stretch" | "shrug" | "glance_down" | "look_around";
+const FIDGET_SECS: Record<FidgetKind, number> = { stretch: 2.4, shrug: 1.1, glance_down: 1.7, look_around: 2.8 };
+
+const rand = (a: number, b: number) => a + Math.random() * (b - a);
+const clamp = THREE.MathUtils.clamp;
+const smoothstep = (x: number) => {
+  const t = clamp(x, 0, 1);
+  return t * t * (3 - 2 * t);
+};
+/** 0 -> 1 -> 0 over p in 0..1, with a flat top. */
+const envelope = (p: number, ramp = 0.25) => smoothstep(p / ramp) * smoothstep((1 - p) / ramp);
 
 export class MascotAnimator {
   private mood: MascotMood = "neutral";
@@ -42,7 +67,64 @@ export class MascotAnimator {
   private elapsed = 0;
   private queue: MascotAction[] = [];
 
-  constructor(private rig: MascotRig) {}
+  private props: PropManager | null = null;
+  private mod: CarryMod = { pos: [0, 0, 0], rot: [0, 0, 0], tapLeft: 0, tapRight: 0 };
+  private rightX = 1;
+  private lookTarget = new THREE.Object3D();
+  private eyeAnchor = new THREE.Vector3(0, 1.5, 0);
+
+  private breathPhase = Math.random() * 6;
+  private stance = 0;
+  private stanceTarget = 0;
+  private nextShift = rand(2, 4);
+  private fidget: { kind: FidgetKind; t: number } | null = null;
+  private nextFidget = rand(5, 9);
+
+  private cursorX = 0;
+  private cursorY = 0;
+  private cursorAt = -Infinity;
+  private attendUntil = 0;
+  private eyeYaw = 0;
+  private eyePitch = 0;
+  private headYaw = 0;
+  private headPitch = 0;
+  private chestYaw = 0;
+  private saccadeX = 0;
+  private saccadeY = 0;
+  private nextSaccade = rand(0.4, 1.4);
+  private lastGazeTx = 0;
+  private lastGazeTy = 0;
+
+  constructor(private rig: MascotRig) {
+    rig.root.updateMatrixWorld(true);
+    const b = rig.bones;
+    if (b.leftUpperArm && b.rightUpperArm) {
+      const l = rig.root.worldToLocal(b.leftUpperArm.getWorldPosition(new THREE.Vector3()));
+      const r = rig.root.worldToLocal(b.rightUpperArm.getWorldPosition(new THREE.Vector3()));
+      this.rightX = r.x >= l.x ? 1 : -1;
+    }
+    if (b.head) {
+      rig.root.worldToLocal(b.head.getWorldPosition(this.eyeAnchor));
+    }
+    rig.root.add(this.lookTarget);
+    if (rig.vrm?.lookAt) rig.vrm.lookAt.target = this.lookTarget;
+  }
+
+  bindProps(props: PropManager): void {
+    this.props = props;
+  }
+
+  /** Where the pointer is relative to the mascot: -1..1 across the screen, y up. */
+  setLook(x: number, y: number): void {
+    this.cursorX = clamp(x, -1, 1);
+    this.cursorY = clamp(y, -1, 1);
+    this.cursorAt = this.elapsed;
+  }
+
+  /** Looks at the camera for a moment, as when a viewer message arrives. */
+  attend(): void {
+    this.attendUntil = this.elapsed + 1.3;
+  }
 
   setMood(mood: MascotMood): void {
     this.mood = mood;
@@ -133,32 +215,67 @@ export class MascotAnimator {
     const b = this.rig.bones;
     const profile = this.rig.profile;
 
-    // Grounded idle life (no floating Y bob on hips)
+    const held = this.props?.held ?? null;
     const energy =
       (profile?.energy ?? 1.0) *
       (this.mood === "hyped" || this.mood === "excited" ? 1.35 : this.mood === "sleepy" ? 0.55 : 1.0);
-    const breath = Math.sin(t * 2.1 * energy);
-    const sway = Math.sin(t * 1.05 * energy);
+
+    // Breathing: slow, slightly irregular, carried by the chest and shoulders rather than the whole body.
+    this.breathPhase += dt * ((Math.PI * 2) / 3.8) * energy * (1 + 0.15 * Math.sin(t * 0.37));
+    const breath = Math.sin(this.breathPhase);
+
+    // Weight shift: settle onto one leg for a few seconds, then ease to the other.
+    this.nextShift -= dt;
+    if (this.nextShift <= 0) {
+      this.stanceTarget = (this.stanceTarget > 0 ? -1 : 1) * rand(0.55, 1);
+      this.nextShift = rand(3.5, 8) / energy;
+    }
+    this.stance += (this.stanceTarget - this.stance) * (1 - Math.exp(-dt * 2.2));
+    const s = this.stance;
+    const rx = this.rightX;
+    const relaxedLeft = Math.max(0, s);
+    const relaxedRight = Math.max(0, -s);
+
+    // Fidgets break up stillness; they only start while idle.
+    const idleNow = this.activeAction === null && !this.isSpeaking && this.mood !== "sleepy";
+    if (this.fidget) {
+      this.fidget.t += dt;
+      if (this.fidget.t >= FIDGET_SECS[this.fidget.kind]) {
+        this.fidget = null;
+        this.nextFidget = rand(6, 14) / energy;
+      }
+    } else if (idleNow) {
+      this.nextFidget -= dt;
+      if (this.nextFidget <= 0) {
+        const kinds: FidgetKind[] = held ? ["glance_down", "look_around", "shrug"] : ["stretch", "shrug", "glance_down", "look_around"];
+        this.fidget = { kind: kinds[Math.floor(Math.random() * kinds.length)], t: 0 };
+      }
+    }
+    const fp = this.fidget ? this.fidget.t / FIDGET_SECS[this.fidget.kind] : 0;
+    const fenv = this.fidget ? envelope(fp, 0.3) : 0;
+    const stretch = this.fidget?.kind === "stretch" ? fenv : 0;
+    const shrug = this.fidget?.kind === "shrug" ? fenv : 0;
 
     let rootY = 0;
     let rootRotY = 0;
-    let hipsPos = [sway * 0.014, 0, 0];
-    let hipsRot = [0, sway * 0.035, sway * 0.02];
-    let spineRot = [breath * 0.028, 0, 0];
-    let chestRot = [breath * 0.035, 0, 0];
+    let hipsPos = [rx * s * 0.022, 0, 0];
+    let hipsRot = [0, 0, rx * s * 0.03];
+    let spineRot = [breath * 0.01 + stretch * -0.05, 0, -rx * s * 0.012];
+    let chestRot = [breath * 0.016 + stretch * -0.06, 0, -rx * s * 0.022];
     let headRot = [
-      Math.sin(t * 0.85) * 0.035,
-      Math.sin(t * 0.52) * 0.08,
-      (profile?.headTilt ?? 0) + Math.sin(t * 0.68) * 0.028,
+      Math.sin(t * 0.85) * 0.015 - stretch * 0.08,
+      0,
+      (profile?.headTilt ?? 0) + rx * s * 0.015 + Math.sin(t * 0.68) * 0.012 + stretch * Math.sin(fp * Math.PI * 2) * 0.2,
     ];
-    let lUpperArm = [0.05, 0, 0.06 + breath * 0.02];
+    let lUpperArm = [0.05, 0, 0.06 + breath * 0.01];
     let lLowerArm = [-0.24, 0, 0.04];
-    let rUpperArm = [0.05, 0, -0.06 - breath * 0.02];
+    let rUpperArm = [0.05, 0, -0.06 - breath * 0.01];
     let rLowerArm = [-0.24, 0, -0.04];
-    let lUpperLeg = [0, 0, 0.02];
-    let lLowerLeg = [0, 0, 0];
-    let rUpperLeg = [0, 0, -0.02];
-    let rLowerLeg = [0, 0, 0];
+    let lUpperLeg = [-0.045 * relaxedLeft, 0, 0.02];
+    let lLowerLeg = [0.075 * relaxedLeft, 0, 0];
+    let rUpperLeg = [-0.045 * relaxedRight, 0, -0.02];
+    let rLowerLeg = [0.075 * relaxedRight, 0, 0];
+    const shoulderLift = (breath * 0.5 + 0.5) * 0.015 + shrug * 0.2;
 
     let lFingerCurl = 0.32;
     let lFingerSpread = 0.04;
@@ -176,6 +293,8 @@ export class MascotAnimator {
     } else if (this.mood === "sleepy") {
       headRot[0] += 0.14 + Math.sin(t * 0.8) * 0.04;
       spineRot[0] += 0.07;
+    } else if (this.mood === "hyped" || this.mood === "excited") {
+      rootY += Math.abs(Math.sin(t * 5.2)) * 0.018;
     }
 
     // Subtle speaking gesture
@@ -188,7 +307,7 @@ export class MascotAnimator {
       lFingerSpread = 0.1;
     }
 
-    // Prop-holding posture when idle
+    // Holding a prop: bring the arms up to where the prop sits; IK finishes the job below.
     if (this.activeAction === null && this.prop !== "none") {
       if (this.prop === "laptop" || this.prop === "gamepad") {
         lUpperArm = [-0.55, -0.25, -0.18];
@@ -223,20 +342,23 @@ export class MascotAnimator {
     const ae = this.actionElapsed;
     if (a === "jump") {
       const p = ae / ACTION_DURATIONS.jump;
-      const arc = Math.sin(p * Math.PI);
-      rootY = arc * 0.4;
-      lUpperArm = [-0.5 * arc, 0, -1.25 * arc];
-      rUpperArm = [-0.5 * arc, 0, 1.25 * arc];
-      lUpperLeg = [-0.38 * arc, 0, -0.05];
-      lLowerLeg = [0.68 * arc, 0, 0];
-      rUpperLeg = [-0.38 * arc, 0, 0.05];
-      rLowerLeg = [0.68 * arc, 0, 0];
+      const crouch = smoothstep(p / 0.2) * (1 - smoothstep((p - 0.2) / 0.1));
+      const air = clamp((p - 0.2) / 0.62, 0, 1);
+      const arc = Math.sin(air * Math.PI);
+      const land = smoothstep((p - 0.82) / 0.06) * (1 - smoothstep((p - 0.88) / 0.12));
+      const squash = Math.max(crouch, land * 0.6);
+      rootY = arc * 0.4 - squash * 0.07;
+      spineRot[0] += squash * 0.18;
+      headRot[0] += squash * 0.1 - arc * 0.1;
+      lUpperArm = [0.35 * crouch - 0.5 * arc, 0, -1.25 * arc + 0.1 * crouch];
+      rUpperArm = [0.35 * crouch - 0.5 * arc, 0, 1.25 * arc - 0.1 * crouch];
+      lUpperLeg = [-0.38 * arc - 0.5 * squash, 0, -0.05];
+      lLowerLeg = [0.68 * arc + 0.9 * squash, 0, 0];
+      rUpperLeg = [-0.38 * arc - 0.5 * squash, 0, 0.05];
+      rLowerLeg = [0.68 * arc + 0.9 * squash, 0, 0];
       lFingerCurl = 0.1;
       rFingerCurl = 0.1;
     } else if (a === "wave") {
-      const w = Math.sin(ae * 10);
-      rUpperArm = [-0.35, -0.2, 1.45 + w * 0.22];
-      rLowerArm = [-0.45, 0, 0.35 + w * 0.3];
       headRot[2] = -0.14;
       rFingerCurl = 0.06;
       rFingerSpread = 0.16;
@@ -342,6 +464,18 @@ export class MascotAnimator {
       rLowerArm = [-0.85, 0, 0.1];
     }
 
+    // Where the eyes, head and chest are pointed: eyes lead, head follows, chest joins in last.
+    const gaze = this.computeGaze(dt, a, held !== null);
+    this.headYaw += (gaze.x * MAX_GAZE_YAW * 0.55 - this.headYaw) * (1 - Math.exp(-dt * 4.2));
+    this.headPitch += (-gaze.y * MAX_GAZE_PITCH * 0.5 - this.headPitch) * (1 - Math.exp(-dt * 4.2));
+    this.chestYaw += (gaze.x * MAX_GAZE_YAW * 0.14 - this.chestYaw) * (1 - Math.exp(-dt * 2.2));
+    if (this.activeAction !== "spin") {
+      headRot[0] += this.headPitch;
+      headRot[1] += this.headYaw;
+      chestRot[1] += this.chestYaw;
+      hipsRot[1] += this.chestYaw * 0.35;
+    }
+
     // Apply body transforms
     this.offsetPos(this.rig.root, 0, rootY, 0, blend);
     this.rotateBone(this.rig.root, 0, rootRotY, 0, blend);
@@ -350,6 +484,8 @@ export class MascotAnimator {
     this.rotateBone(b.spine, spineRot[0], spineRot[1], spineRot[2], blend);
     this.rotateBone(b.chest, chestRot[0], chestRot[1], chestRot[2], blend);
     this.rotateBone(b.head, headRot[0], headRot[1], headRot[2], blend);
+    this.rotateBone(b.leftShoulder, 0, 0, -shoulderLift, blend);
+    this.rotateBone(b.rightShoulder, 0, 0, shoulderLift, blend);
 
     this.rotateBone(b.leftUpperArm, lUpperArm[0], lUpperArm[1], lUpperArm[2], blend);
     this.rotateBone(b.leftLowerArm, lLowerArm[0], lLowerArm[1], lLowerArm[2], blend);
@@ -360,6 +496,20 @@ export class MascotAnimator {
     this.rotateBone(b.leftLowerLeg, lLowerLeg[0], lLowerLeg[1], lLowerLeg[2], blend);
     this.rotateBone(b.rightUpperLeg, rUpperLeg[0], rUpperLeg[1], rUpperLeg[2], blend);
     this.rotateBone(b.rightLowerLeg, rLowerLeg[0], rLowerLeg[1], rLowerLeg[2], blend);
+
+    // The prop follows the chest, then the held arms are solved onto its grips.
+    this.props?.setMod(this.carryMod(a, ae));
+    this.rig.root.updateMatrixWorld(true);
+    this.props?.update(dt);
+    const grips = this.props?.currentGrips ?? null;
+    if (held && grips) {
+      lFingerCurl = held.left ? grips.curl : lFingerCurl;
+      rFingerCurl = grips.curl;
+      typingPhase = a === "type" ? ae * 18 : null;
+      this.reachArms(grips, held, blend);
+    }
+
+    if (a === "wave") this.waveArm(ae, held);
 
     // Finger & hand animation (for all VRMs)
     this.animateHand(b.leftFingers, 1, lFingerCurl, lFingerSpread, typingPhase, blend);
@@ -375,16 +525,186 @@ export class MascotAnimator {
     }
 
     // Eyes, gaze, lip-sync & expressions
-    this.updateFaceAndVrm(dt, t);
+    this.updateFaceAndVrm(dt, t, gaze);
     this.rig.vrm?.update(dt);
   }
 
-  private updateFaceAndVrm(dt: number, t: number): void {
+  /** Raises the free arm and sways the hand; the right arm waves unless it is holding something. */
+  private waveArm(ae: number, held: { left: boolean; right: boolean } | null): void {
+    const b = this.rig.bones;
+    const useRight = !held?.right;
+    const upper = useRight ? b.rightUpperArm : b.leftUpperArm;
+    const lower = useRight ? b.rightLowerArm : b.leftLowerArm;
+    const hand = useRight ? b.rightHand : b.leftHand;
+    if (!upper || !lower || !hand) return;
+    const side = useRight ? this.rightX : -this.rightX;
+    const reach = this.props?.reach ?? 0.5;
+    const env = envelope(ae / ACTION_DURATIONS.wave, 0.2);
+    const sway = Math.sin(ae * 10);
+    this.rig.root.getWorldQuaternion(rootQuat);
+    upper.getWorldPosition(waveTarget);
+    waveOffset
+      .set(side * (0.5 + sway * 0.13) * reach, (0.62 + Math.cos(ae * 10) * 0.04) * reach, 0.2 * reach)
+      .applyQuaternion(rootQuat);
+    waveTarget.add(waveOffset);
+    wavePole.set(side * 0.3, -1, -0.2).applyQuaternion(rootQuat);
+    solveArm({ upper, lower, hand }, waveTarget, wavePole, env);
+    this.rotateBone(hand, 0, 0, side * sway * 0.35 * env, Math.min(1, env));
+  }
+
+  private reachArms(
+    grips: HeldGrips,
+    held: { left: boolean; right: boolean },
+    blend: number,
+  ): void {
+    const b = this.rig.bones;
+    this.rig.root.getWorldQuaternion(rootQuat);
+    const out = 0.55;
+    poleR.set(this.rightX * out, -0.8, -0.5).applyQuaternion(rootQuat);
+    poleL.set(-this.rightX * out, -0.8, -0.5).applyQuaternion(rootQuat);
+    const [ex, ey, ez] = grips.handEuler;
+    const handBlend = Math.min(1, blend * 1.5) * grips.weight;
+    if (held.left && grips.left && b.leftUpperArm && b.leftLowerArm && b.leftHand) {
+      solveArm({ upper: b.leftUpperArm, lower: b.leftLowerArm, hand: b.leftHand }, grips.left, poleL, grips.weight);
+      this.rotateBone(b.leftHand, ex, -ey, -ez, handBlend);
+    }
+    if (held.right && grips.right && b.rightUpperArm && b.rightLowerArm && b.rightHand) {
+      solveArm({ upper: b.rightUpperArm, lower: b.rightLowerArm, hand: b.rightHand }, grips.right, poleR, grips.weight);
+      this.rotateBone(b.rightHand, ex, ey, ez, handBlend);
+    }
+  }
+
+  /** How the current action moves the prop; the held hands follow it. */
+  private carryMod(action: MascotAction | null, ae: number): CarryMod {
+    const m = this.mod;
+    m.pos[0] = m.pos[1] = m.pos[2] = 0;
+    m.rot[0] = m.rot[1] = m.rot[2] = 0;
+    m.tapLeft = m.tapRight = 0;
+    if (!action) {
+      if (this.prop === "laptop" || this.prop === "book") m.rot[0] += Math.sin(this.elapsed * 0.9) * 0.015;
+      return m;
+    }
+    const dur = ACTION_DURATIONS[action];
+    const env = Number.isFinite(dur) ? envelope(ae / dur, 0.3) : 0;
+    switch (action) {
+      case "drink":
+        m.pos[0] = -0.3 * env;
+        m.pos[1] = 0.68 * env;
+        m.pos[2] = -0.4 * env;
+        m.rot[0] = -0.9 * env;
+        break;
+      case "brush_hair":
+        m.pos[0] = (-0.1 + Math.sin(ae * 6) * 0.04) * env;
+        m.pos[1] = 0.78 * env;
+        m.pos[2] = -0.25 * env;
+        m.rot[2] = -0.5 * env;
+        break;
+      case "inspect":
+        m.pos[0] = -0.1 * env;
+        m.pos[1] = 0.45 * env;
+        m.pos[2] = 0.15 * env;
+        m.rot[1] = Math.sin(ae * 3) * 0.2 * env;
+        break;
+      case "type":
+        m.tapLeft = Math.max(0, Math.sin(ae * 18)) * 0.02;
+        m.tapRight = Math.max(0, Math.cos(ae * 18)) * 0.02;
+        break;
+      case "read":
+        m.pos[1] = 0.12 * env;
+        m.pos[2] = -0.05 * env;
+        m.rot[0] = -0.25 * env;
+        break;
+      case "celebrate":
+        m.pos[1] = 0.85 * env;
+        m.pos[2] = -0.1 * env;
+        break;
+      case "surprised":
+        m.pos[1] = -0.1 * env;
+        m.pos[2] = -0.2 * env;
+        break;
+      case "dance":
+        m.pos[0] = Math.sin(ae * 4) * 0.08;
+        m.pos[1] = Math.abs(Math.sin(ae * 8)) * 0.06;
+        break;
+      case "laugh":
+        m.pos[1] = Math.abs(Math.sin(ae * 14)) * 0.04;
+        break;
+      default:
+        break;
+    }
+    return m;
+  }
+
+  /** Eyes lead and the head follows. Returns the point of attention, -1..1 on each axis with y up. */
+  private computeGaze(dt: number, action: MascotAction | null, holding: boolean): { x: number; y: number } {
+    this.nextGaze -= dt * (this.rig.profile?.gazeSpeed ?? 1);
+    if (this.nextGaze <= 0) {
+      this.nextGaze = rand(1.6, 4.2);
+      const centre = Math.random() < 0.45;
+      this.targetGazeX = centre ? 0 : (Math.random() - 0.5) * 0.7;
+      this.targetGazeY = centre ? 0 : (Math.random() - 0.35) * 0.45;
+    }
+
+    let tx = this.targetGazeX;
+    let ty = this.targetGazeY;
+    const kind = this.fidget?.kind;
+    const fp = this.fidget ? this.fidget.t / FIDGET_SECS[this.fidget.kind] : 0;
+    if (action === "sleep") {
+      tx = 0;
+      ty = -0.5;
+    } else if (this.isSpeaking || action === "wave" || this.elapsed < this.attendUntil) {
+      tx = 0;
+      ty = 0.05;
+    } else if (kind === "glance_down") {
+      tx = 0.15;
+      ty = -0.65 * envelope(fp, 0.3);
+    } else if (kind === "look_around") {
+      tx = Math.sin(fp * Math.PI * 2) * 0.6;
+      ty = 0.05;
+    } else if (this.elapsed - this.cursorAt < CURSOR_ATTENTION) {
+      tx = this.cursorX;
+      ty = this.cursorY;
+    } else if (holding && (this.prop === "laptop" || this.prop === "book" || this.prop === "gamepad")) {
+      tx *= 0.3;
+      ty = -0.45 + ty * 0.2;
+    }
+
+    // Eyes flick between fixations a little, like real ones.
+    this.nextSaccade -= dt;
+    if (this.nextSaccade <= 0) {
+      this.nextSaccade = rand(0.35, 1.6);
+      this.saccadeX = (Math.random() - 0.5) * 0.08;
+      this.saccadeY = (Math.random() - 0.5) * 0.06;
+    }
+
+    // A big change of attention often comes with a blink.
+    if (Math.hypot(tx - this.lastGazeTx, ty - this.lastGazeTy) > 0.55 && this.blinkTimer <= 0 && Math.random() < 0.7) {
+      this.blinkTimer = 0.16;
+    }
+    this.lastGazeTx = tx;
+    this.lastGazeTy = ty;
+
+    const rate = 1 - Math.exp(-dt * 14);
+    this.eyeYaw += (tx + this.saccadeX - this.eyeYaw) * rate;
+    this.eyePitch += (ty + this.saccadeY - this.eyePitch) * rate;
+    this.gazeX = this.eyeYaw;
+    this.gazeY = this.eyePitch;
+
+    const yaw = this.eyeYaw * MAX_GAZE_YAW;
+    const pitch = this.eyePitch * MAX_GAZE_PITCH;
+    this.lookTarget.position
+      .set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+      .multiplyScalar(3)
+      .add(this.eyeAnchor);
+    return { x: tx, y: ty };
+  }
+
+  private updateFaceAndVrm(dt: number, t: number, _gaze: { x: number; y: number }): void {
     // Blink & gaze timing
     this.nextBlink -= dt;
     if (this.nextBlink <= 0 && this.blinkTimer <= 0) {
       this.blinkTimer = 0.16;
-      this.nextBlink = 2.4 + Math.random() * 2.8;
+      this.nextBlink = Math.random() < 0.18 ? 0.3 : 2.4 + Math.random() * 2.8;
     }
     let blinkWeight = 0;
     if (this.activeAction === "sleep") {
@@ -396,21 +716,6 @@ export class MascotAnimator {
       blinkWeight = 0.42;
     }
 
-    const gazeSpeed = this.rig.profile?.gazeSpeed ?? 1.0;
-    this.nextGaze -= dt * gazeSpeed;
-    if (this.nextGaze <= 0) {
-      this.nextGaze = 1.6 + Math.random() * 2.6;
-      if (Math.random() < 0.45) {
-        this.targetGazeX = 0;
-        this.targetGazeY = 0;
-      } else {
-        this.targetGazeX = (Math.random() - 0.5) * 0.7;
-        this.targetGazeY = (Math.random() - 0.35) * 0.45;
-      }
-    }
-    this.gazeX = THREE.MathUtils.lerp(this.gazeX, this.targetGazeX, Math.min(1, dt * 8));
-    this.gazeY = THREE.MathUtils.lerp(this.gazeY, this.targetGazeY, Math.min(1, dt * 8));
-
     // VRM 0.x / 1.0 Expression Manager + Eye Bones
     const vrm = this.rig.vrm;
     if (vrm) {
@@ -418,11 +723,13 @@ export class MascotAnimator {
       if (exp) {
         exp.setValue("blink", blinkWeight);
 
-        // Eye gaze expressions (for VRMs without eye bones)
-        exp.setValue("lookLeft", Math.max(0, -this.gazeX * 0.7));
-        exp.setValue("lookRight", Math.max(0, this.gazeX * 0.7));
-        exp.setValue("lookUp", Math.max(0, this.gazeY * 0.7));
-        exp.setValue("lookDown", Math.max(0, -this.gazeY * 0.7));
+        // Models without a look-at setup get the gaze through expressions instead.
+        if (!vrm.lookAt) {
+          exp.setValue("lookLeft", Math.max(0, -this.gazeX * 0.7));
+          exp.setValue("lookRight", Math.max(0, this.gazeX * 0.7));
+          exp.setValue("lookUp", Math.max(0, this.gazeY * 0.7));
+          exp.setValue("lookDown", Math.max(0, -this.gazeY * 0.7));
+        }
 
         // Mood expressions
         const activeMood =
@@ -446,9 +753,10 @@ export class MascotAnimator {
         }
       }
 
-      // Eye bones (e.g., AjoMajo, SnailKid)
-      this.rotateBone(this.rig.bones.leftEye, -this.gazeY * 0.14, this.gazeX * 0.18, 0, Math.min(1, dt * 12));
-      this.rotateBone(this.rig.bones.rightEye, -this.gazeY * 0.14, this.gazeX * 0.18, 0, Math.min(1, dt * 12));
+      if (!vrm.lookAt) {
+        this.rotateBone(this.rig.bones.leftEye, -this.gazeY * 0.14, this.gazeX * 0.18, 0, Math.min(1, dt * 12));
+        this.rotateBone(this.rig.bones.rightEye, -this.gazeY * 0.14, this.gazeX * 0.18, 0, Math.min(1, dt * 12));
+      }
       return;
     }
 

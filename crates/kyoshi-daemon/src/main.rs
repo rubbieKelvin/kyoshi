@@ -7,6 +7,7 @@ mod command_store;
 mod commands;
 mod ctl;
 mod config;
+mod cursor;
 mod digest;
 mod dispatch;
 mod gateway;
@@ -228,6 +229,7 @@ async fn main() {
     }
     mascot::spawn(&rt);
     mascot_brain::spawn(&rt);
+    cursor::spawn(&rt);
     rt.refresh_secrets();
     rt.auth.load(&*rt.secrets, &rt.storage).await;
     obs::spawn(&rt);
