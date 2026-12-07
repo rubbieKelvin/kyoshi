@@ -142,6 +142,64 @@ impl DeepSeek {
     pub fn new(secrets: Arc<dyn SecretStore>, settings: SettingsStore) -> Self {
         return Self { http: reqwest::Client::new(), secrets, settings };
     }
+
+    pub async fn complete_json(
+        &self,
+        system: &str,
+        user: &str,
+        temperature: f32,
+        max_tokens: u32,
+    ) -> Result<(String, Usage), SummariseError> {
+        let cfg = self.settings.config().summary.clone();
+        let key = self
+            .secrets
+            .get(SECRET_DEEPSEEK)
+            .ok()
+            .flatten()
+            .filter(|k| !k.trim().is_empty())
+            .ok_or(SummariseError::NoKey)?;
+        let body = serde_json::json!({
+            "model": cfg.model,
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+            "thinking": {"type": "disabled"},
+            "response_format": {"type": "json_object"},
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+            "stream": false,
+        });
+        let res = self
+            .http
+            .post(format!("{}/chat/completions", cfg.base_url.trim_end_matches('/')))
+            .bearer_auth(key.trim())
+            .timeout(Duration::from_secs(cfg.timeout_secs))
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| SummariseError::Unreachable(e.without_url().to_string()))?;
+        let status = res.status();
+        let text = res.text().await.map_err(|e| SummariseError::Unreachable(e.without_url().to_string()))?;
+        if status.as_u16() == 401 {
+            return Err(SummariseError::KeyRejected);
+        }
+        if !status.is_success() {
+            let message = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
+                .unwrap_or_else(|| text.chars().take(200).collect());
+            return Err(SummariseError::Api { status: status.as_u16(), message });
+        }
+        let completion: Completion = serde_json::from_str(&text).map_err(|e| SummariseError::BadAnswer(e.to_string()))?;
+        let content = completion
+            .choices
+            .into_iter()
+            .next()
+            .and_then(|c| c.message.content)
+            .ok_or_else(|| SummariseError::BadAnswer("no content".into()))?;
+        return Ok((content, completion.usage.map(Usage::from).unwrap_or_default()));
+    }
 }
 
 #[derive(Deserialize)]
@@ -183,59 +241,12 @@ impl From<WireUsage> for Usage {
 
 impl Summariser for DeepSeek {
     async fn summarise(&self, request: &SummaryRequest) -> Result<Summarised, SummariseError> {
-        let cfg = self.settings.config().summary.clone();
-        let key = self
-            .secrets
-            .get(SECRET_DEEPSEEK)
-            .ok()
-            .flatten()
-            .filter(|k| !k.trim().is_empty())
-            .ok_or(SummariseError::NoKey)?;
-        let body = serde_json::json!({
-            "model": cfg.model,
-            "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": user_message(request)},
-            ],
-            "thinking": {"type": "disabled"},
-            "response_format": {"type": "json_object"},
-            "temperature": 0.3,
-            "max_tokens": 600,
-            "stream": false,
-        });
-        let res = self
-            .http
-            .post(format!("{}/chat/completions", cfg.base_url.trim_end_matches('/')))
-            .bearer_auth(key.trim())
-            .timeout(Duration::from_secs(cfg.timeout_secs))
-            .json(&body)
-            .send()
-            .await
-            .map_err(|e| SummariseError::Unreachable(e.without_url().to_string()))?;
-        let status = res.status();
-        let text = res.text().await.map_err(|e| SummariseError::Unreachable(e.without_url().to_string()))?;
-        if status.as_u16() == 401 {
-            return Err(SummariseError::KeyRejected);
-        }
-        if !status.is_success() {
-            let message = serde_json::from_str::<serde_json::Value>(&text)
-                .ok()
-                .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
-                .unwrap_or_else(|| text.chars().take(200).collect());
-            return Err(SummariseError::Api { status: status.as_u16(), message });
-        }
-        let completion: Completion = serde_json::from_str(&text).map_err(|e| SummariseError::BadAnswer(e.to_string()))?;
-        let content = completion
-            .choices
-            .into_iter()
-            .next()
-            .and_then(|c| c.message.content)
-            .ok_or_else(|| SummariseError::BadAnswer("no content".into()))?;
+        let (content, usage) = self.complete_json(SYSTEM_PROMPT, &user_message(request), 0.3, 600).await?;
         let summary: Summary = serde_json::from_str(&content).map_err(|e| SummariseError::BadAnswer(format!("not the expected json ({e})")))?;
         if summary.summary.trim().is_empty() {
             return Err(SummariseError::BadAnswer("empty summary".into()));
         }
-        return Ok(Summarised { summary, usage: completion.usage.map(Usage::from).unwrap_or_default() });
+        return Ok(Summarised { summary, usage });
     }
 }
 

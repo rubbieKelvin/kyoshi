@@ -57,6 +57,24 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             return publish(rt, rt.mascot.submit(action, crate::mascot::Source::Test, std::time::Instant::now()));
         }
         Command::SetMascotEnabled { enabled } => return publish(rt, rt.mascot.set_enabled(&rt.storage, enabled).await?),
+        Command::SetMascotAiEnabled { enabled } => return publish(rt, rt.mascot.set_ai_enabled(&rt.storage, enabled).await?),
+        Command::SetBrbMode { enabled } => return publish(rt, rt.mascot.set_brb_mode(enabled)),
+        Command::MascotSpeak { text, mood, prop } => {
+            let word_filter = rt.storage.word_filter().await.unwrap_or_default();
+            let events = rt.mascot.direct(None, mood, prop, Some(text), &word_filter, std::time::Instant::now());
+            if events.is_empty() {
+                return Err(CommandError::Invalid { reason: "speech blocked by moderation or empty".into() });
+            }
+            return publish(rt, events);
+        }
+        Command::MascotSetProp { prop } => {
+            let events = rt.mascot.direct(None, None, Some(prop), None, &[], std::time::Instant::now());
+            return publish(rt, events);
+        }
+        Command::MascotSetMood { mood } => {
+            let events = rt.mascot.direct(None, Some(mood), None, None, &[], std::time::Instant::now());
+            return publish(rt, events);
+        }
         Command::Obs { action } => return rt.obs.run(&action).await,
         Command::DeleteMessage { message_id } => {
             if !rt.storage.message_exists(&message_id).await? {

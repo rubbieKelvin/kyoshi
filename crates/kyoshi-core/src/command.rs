@@ -2,7 +2,7 @@ use crate::accounts::{AuthAccount, Secret, SecretKind};
 use crate::chat::{MessageKind, Role};
 use crate::commands::{CommandPatch, CustomCommandSpec};
 use crate::hud::HudLayout;
-use crate::mascot::MascotAction;
+use crate::mascot::{MascotAction, MascotMood, MascotProp};
 use crate::notice::{NoticeId, NoticeMode};
 use crate::obs::ObsAction;
 use crate::pomodoro::PomodoroAction;
@@ -61,6 +61,17 @@ pub enum Command {
     /// Queues an action as if triggered by the app; works even with the kill switch on.
     PlayMascot { action: MascotAction },
     SetMascotEnabled { enabled: bool },
+    SetMascotAiEnabled { enabled: bool },
+    SetBrbMode { enabled: bool },
+    MascotSpeak {
+        text: String,
+        #[serde(default)]
+        mood: Option<MascotMood>,
+        #[serde(default)]
+        prop: Option<MascotProp>,
+    },
+    MascotSetProp { prop: MascotProp },
+    MascotSetMood { mood: MascotMood },
     Obs { action: ObsAction },
     /// Deletes a chat message on YouTube through the bot (moderator) account; costs quota.
     DeleteMessage { message_id: String },

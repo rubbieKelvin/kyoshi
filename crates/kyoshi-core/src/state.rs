@@ -141,6 +141,16 @@ impl StateSnapshot {
             Event::SummaryChanged { state } => session.summary = state.clone(),
             Event::PomodoroChanged { state } => self.pomodoro = *state,
             Event::MascotEnabledChanged { enabled } => self.mascot.enabled = *enabled,
+            Event::MascotAiEnabledChanged { enabled } => self.mascot.ai_enabled = *enabled,
+            Event::BrbModeChanged { enabled } => self.mascot.brb_mode = *enabled,
+            Event::MascotDirect { mood, prop, .. } => {
+                if let Some(m) = mood {
+                    self.mascot.mood = *m;
+                }
+                if let Some(p) = prop {
+                    self.mascot.prop = *p;
+                }
+            }
             Event::QuotaChanged { state } => self.quota = *state,
             Event::ObsChanged { state } => self.obs = state.clone(),
             Event::YoutubeChanged { state } => self.youtube = state.clone(),
@@ -236,6 +246,18 @@ mod tests {
 
         s.apply(&Event::MascotEnabledChanged { enabled: false });
         assert!(!s.mascot.enabled);
+        s.apply(&Event::MascotAiEnabledChanged { enabled: false });
+        assert!(!s.mascot.ai_enabled);
+        s.apply(&Event::BrbModeChanged { enabled: true });
+        assert!(s.mascot.brb_mode);
+        s.apply(&Event::MascotDirect {
+            action: Some(crate::mascot::MascotAction::Drink),
+            mood: Some(crate::mascot::MascotMood::Happy),
+            prop: Some(crate::mascot::MascotProp::WaterBottle),
+            speech: None,
+        });
+        assert_eq!(s.mascot.mood, crate::mascot::MascotMood::Happy);
+        assert_eq!(s.mascot.prop, crate::mascot::MascotProp::WaterBottle);
         let q = QuotaState { used: 40, ..QuotaState::default() };
         s.apply(&Event::QuotaChanged { state: q });
         assert_eq!(s.quota.used, 40);

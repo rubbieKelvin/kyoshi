@@ -1,81 +1,202 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import * as THREE from "three";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useKyoshi, type Kyoshi } from "../shared/socket";
-import type { KyoshiEvent } from "../shared/types";
-import { Machine } from "./machine";
-import { loadSheet } from "./load";
-import type { LoadedSheet } from "./placeholder";
+import type { KyoshiEvent, MascotAction, MascotMood, MascotProp, MascotSpeech } from "../shared/types";
+import { MascotAnimator } from "./animator";
+import { loadMascotRig } from "./modelLoader";
+import { PropManager } from "./props";
+import type { MascotRig } from "./rig";
+import SpeechBubble from "./SpeechBubble.vue";
 
-const props = defineProps<{ kyoshi?: Kyoshi }>();
+const props = defineProps<{ kyoshi?: Kyoshi; brbMode?: boolean }>();
 
-const SIZE = 160;
 const canvas = ref<HTMLCanvasElement>();
-let machine: Machine | undefined;
-let sheet: LoadedSheet | undefined;
+const activeSpeech = ref<MascotSpeech | null>(null);
+let speechTimer: number | undefined;
+
+const client = props.kyoshi ?? useKyoshi();
+const isBrb = computed(() => props.brbMode ?? client.state.mascot.brb_mode);
+
+let renderer: THREE.WebGLRenderer | undefined;
+let scene: THREE.Scene | undefined;
+let camera: THREE.PerspectiveCamera | undefined;
+let rig: MascotRig | undefined;
+let propManager: PropManager | undefined;
+let animator: MascotAnimator | undefined;
+let shadowMesh: THREE.Mesh | undefined;
 let raf = 0;
 let last = 0;
-const pending: Parameters<Machine["play"]>[0][] = [];
+
+const pendingActions: MascotAction[] = [];
+
+function showSpeech(speech: MascotSpeech) {
+  activeSpeech.value = speech;
+  animator?.setSpeaking(true);
+  if (speechTimer !== undefined) window.clearTimeout(speechTimer);
+  speechTimer = window.setTimeout(() => {
+    activeSpeech.value = null;
+    animator?.setSpeaking(false);
+    speechTimer = undefined;
+  }, Math.max(2, speech.duration_secs) * 1000);
+}
+
+function applyDirect(
+  action: MascotAction | null,
+  mood: MascotMood | null,
+  prop: MascotProp | null,
+  speech: MascotSpeech | null,
+) {
+  if (mood !== null) animator?.setMood(mood);
+  if (prop !== null) {
+    animator?.setProp(prop);
+    propManager?.setProp(prop);
+  }
+  if (action !== null) {
+    if (animator) animator.play(action);
+    else pendingActions.push(action);
+  }
+  if (speech !== null) {
+    showSpeech(speech);
+  }
+}
 
 function onEvent(e: KyoshiEvent) {
-  if (e.type !== "mascot_play") return;
-  if (machine) machine.play(e.action);
-  else pending.push(e.action);
-}
-
-if (!props.kyoshi) {
-  useKyoshi({ onEvent });
-}
-const unsub = props.kyoshi?.subscribe(onEvent);
-
-function draw(now: number) {
-  const el = canvas.value;
-  if (el && machine && sheet) {
-    machine.update(last ? Math.min(now - last, 100) : 0);
-    const ctx = el.getContext("2d")!;
-    const { spec } = sheet;
-    const a = spec.anims[machine.anim];
-    ctx.clearRect(0, 0, SIZE, SIZE);
-    ctx.drawImage(
-      sheet.image,
-      machine.frame * spec.frameWidth,
-      a.row * spec.frameHeight,
-      spec.frameWidth,
-      spec.frameHeight,
-      (SIZE - spec.frameWidth) / 2,
-      SIZE - spec.frameHeight,
-      spec.frameWidth,
-      spec.frameHeight,
-    );
-    el.dataset.anim = machine.anim;
-    el.dataset.frame = String(machine.frame);
+  if (e.type === "mascot_play") {
+    if (animator) animator.play(e.action);
+    else pendingActions.push(e.action);
+    return;
   }
-  last = now;
-  raf = requestAnimationFrame(draw);
+  if (e.type === "mascot_direct") {
+    applyDirect(e.action, e.mood, e.prop, e.speech);
+  }
 }
+
+const unsub = client.subscribe(onEvent);
+
+watch(
+  () => client.state.mascot,
+  (m) => {
+    animator?.setMood(m.mood);
+    animator?.setProp(m.prop);
+    propManager?.setProp(m.prop);
+  },
+  { deep: true },
+);
+
+watch(isBrb, (brb) => {
+  if (shadowMesh) shadowMesh.visible = brb;
+});
+
+function resizeRenderer() {
+  const el = canvas.value;
+  if (!el || !renderer || !camera) return;
+  const w = el.clientWidth || 220;
+  const h = el.clientHeight || 240;
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+
+function tick(now: number) {
+  const dt = last ? Math.min((now - last) / 1000, 0.05) : 0.016;
+  last = now;
+  animator?.update(dt);
+  propManager?.update(dt);
+  if (renderer && scene && camera) {
+    renderer.render(scene, camera);
+  }
+  raf = requestAnimationFrame(tick);
+}
+
+let resizeObserver: ResizeObserver | undefined;
 
 onMounted(async () => {
   const el = canvas.value!;
-  const dpr = window.devicePixelRatio || 1;
-  el.width = SIZE * dpr;
-  el.height = SIZE * dpr;
-  el.getContext("2d")!.scale(dpr, dpr);
-  sheet = await loadSheet();
-  machine = new Machine(sheet.spec);
-  pending.splice(0).forEach((a) => machine!.play(a));
-  raf = requestAnimationFrame(draw);
+  scene = new THREE.Scene();
+
+  camera = new THREE.PerspectiveCamera(34, (el.clientWidth || 220) / (el.clientHeight || 240), 0.1, 30);
+  camera.position.set(0, 1.05, 3.35);
+  camera.lookAt(0, 0.85, 0);
+
+  renderer = new THREE.WebGLRenderer({ canvas: el, alpha: true, antialias: true, powerPreference: "high-performance" });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.setClearColor(0x000000, 0);
+
+  // Stylized 3-point lighting
+  const hemi = new THREE.HemisphereLight(0xfff6eb, 0x2d4a3e, 1.25);
+  scene.add(hemi);
+
+  const keyLight = new THREE.DirectionalLight(0xfff1dc, 1.65);
+  keyLight.position.set(2.4, 3.8, 3.2);
+  scene.add(keyLight);
+
+  const rimLight = new THREE.DirectionalLight(0x74c69d, 0.9);
+  rimLight.position.set(-2.6, 2.2, -2.5);
+  scene.add(rimLight);
+
+  // Ground shadow disc for BRB environment
+  const shadowGeo = new THREE.CircleGeometry(0.56, 24);
+  const shadowMat = new THREE.MeshBasicMaterial({ color: 0x0b2217, transparent: true, opacity: 0.35 });
+  shadowMesh = new THREE.Mesh(shadowGeo, shadowMat);
+  shadowMesh.rotation.x = -Math.PI / 2;
+  shadowMesh.position.y = 0.01;
+  shadowMesh.visible = isBrb.value;
+  scene.add(shadowMesh);
+
+  rig = await loadMascotRig();
+  scene.add(rig.root);
+
+  propManager = new PropManager(rig);
+  animator = new MascotAnimator(rig);
+
+  // Sync initial snapshot state
+  animator.setMood(client.state.mascot.mood);
+  animator.setProp(client.state.mascot.prop);
+  propManager.setProp(client.state.mascot.prop);
+  pendingActions.splice(0).forEach((a) => animator!.play(a));
+
+  resizeRenderer();
+  resizeObserver = new ResizeObserver(() => resizeRenderer());
+  resizeObserver.observe(el);
+
+  raf = requestAnimationFrame(tick);
 });
+
 onBeforeUnmount(() => {
   unsub?.();
   cancelAnimationFrame(raf);
+  if (speechTimer !== undefined) window.clearTimeout(speechTimer);
+  resizeObserver?.disconnect();
+  propManager?.dispose();
+  rig?.dispose();
+  if (shadowMesh) {
+    shadowMesh.geometry.dispose();
+    (shadowMesh.material as THREE.Material).dispose();
+  }
+  renderer?.dispose();
 });
 </script>
 
 <template>
-  <canvas ref="canvas" :style="{ width: SIZE + 'px', height: SIZE + 'px' }" data-anim="idle" />
+  <div
+    class="relative flex select-none flex-col items-center justify-end overflow-visible"
+    :style="{
+      width: isBrb ? '320px' : '210px',
+      height: isBrb ? '390px' : '250px',
+    }"
+  >
+    <div class="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center">
+      <SpeechBubble :speech="activeSpeech" />
+    </div>
+    <canvas
+      ref="canvas"
+      class="block"
+      :style="{
+        width: isBrb ? '320px' : '210px',
+        height: isBrb ? '330px' : '215px',
+      }"
+    />
+  </div>
 </template>
-
-<style scoped>
-canvas {
-  display: block;
-}
-</style>

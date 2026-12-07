@@ -10,7 +10,7 @@ use crate::quota::Quota;
 use crate::settings::SettingsStore;
 use crate::signin::{AuthService, secrets_state};
 use crate::storage::{Result, Storage};
-use kyoshi_core::{Event, MascotState, SecretsState, StateSnapshot, YoutubeState, YoutubeStatus};
+use kyoshi_core::{Event, SecretsState, StateSnapshot, YoutubeState, YoutubeStatus};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tokio::sync::watch;
@@ -230,7 +230,7 @@ impl Runtime {
         let mut snapshot = StateSnapshot { session: crate::sessions::state(self).await?, ..StateSnapshot::default() };
         snapshot.word_filter = self.storage.word_filter().await?;
         snapshot.pomodoro = self.pomodoro.state();
-        snapshot.mascot = MascotState { enabled: self.mascot.enabled() };
+        snapshot.mascot = self.mascot.state();
         snapshot.obs = self.obs.state();
         snapshot.youtube = self.youtube.get();
         snapshot.voice = self.voice.get();

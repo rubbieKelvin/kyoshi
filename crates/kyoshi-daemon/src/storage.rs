@@ -8,6 +8,7 @@ use std::path::Path;
 
 const KEY_WORD_FILTER: &str = "word_filter";
 const KEY_MASCOT: &str = "mascot_enabled";
+const KEY_MASCOT_AI: &str = "mascot_ai_enabled";
 const KEY_HUD_LAYOUT: &str = "hud_layout";
 
 #[derive(Debug, thiserror::Error)]
@@ -713,6 +714,14 @@ impl Storage {
 
     pub async fn set_mascot_enabled(&self, enabled: bool) -> Result<()> {
         return self.put_state(KEY_MASCOT, Some(if enabled { "1" } else { "0" }.to_string())).await;
+    }
+
+    pub async fn mascot_ai_enabled(&self) -> Result<Option<bool>> {
+        return Ok(self.get_state(KEY_MASCOT_AI).await?.map(|v| v == "1"));
+    }
+
+    pub async fn set_mascot_ai_enabled(&self, enabled: bool) -> Result<()> {
+        return self.put_state(KEY_MASCOT_AI, Some(if enabled { "1" } else { "0" }.to_string())).await;
     }
 
     pub async fn hud_layout(&self) -> Result<HudLayout> {

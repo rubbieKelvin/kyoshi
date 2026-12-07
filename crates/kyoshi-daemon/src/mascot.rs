@@ -1,14 +1,18 @@
 use crate::config::MascotConfig;
+use crate::moderation::{self, ModerationHistory};
 use crate::runtime::Runtime;
 use crate::storage::{Result, Storage};
-use kyoshi_core::{ChatMessage, Event, MascotAction, MessageKind, PomodoroPhase};
+use kyoshi_core::{
+    ChatMessage, Event, MascotAction, MascotMood, MascotProp, MascotSpeech, MascotState, MessageKind, PomodoroPhase,
+};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast::error::RecvError;
 
 const TICK: Duration = Duration::from_millis(100);
+const DEFAULT_SPEECH_SECS: u32 = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Submit {
@@ -78,6 +82,12 @@ pub enum Source {
 pub struct MascotService {
     player: Arc<Mutex<Player>>,
     enabled: Arc<AtomicBool>,
+    ai_enabled: Arc<AtomicBool>,
+    brb_mode: Arc<AtomicBool>,
+    mood: Arc<Mutex<MascotMood>>,
+    prop: Arc<Mutex<MascotProp>>,
+    speech_seq: Arc<AtomicU64>,
+    mod_history: Arc<Mutex<ModerationHistory>>,
 }
 
 impl MascotService {
@@ -86,6 +96,12 @@ impl MascotService {
         return Self {
             player: Arc::new(Mutex::new(Player::new(gap, cfg.queue_cap))),
             enabled: Arc::new(AtomicBool::new(cfg.enabled)),
+            ai_enabled: Arc::new(AtomicBool::new(true)),
+            brb_mode: Arc::new(AtomicBool::new(false)),
+            mood: Arc::default(),
+            prop: Arc::default(),
+            speech_seq: Arc::new(AtomicU64::new(1)),
+            mod_history: Arc::default(),
         };
     }
 
@@ -99,10 +115,31 @@ impl MascotService {
         return self.enabled.load(Ordering::Relaxed);
     }
 
+    pub fn ai_enabled(&self) -> bool {
+        return self.ai_enabled.load(Ordering::Relaxed);
+    }
+
+    pub fn brb_mode(&self) -> bool {
+        return self.brb_mode.load(Ordering::Relaxed);
+    }
+
+    pub fn state(&self) -> MascotState {
+        return MascotState {
+            enabled: self.enabled(),
+            ai_enabled: self.ai_enabled(),
+            brb_mode: self.brb_mode(),
+            mood: *self.mood.lock().unwrap_or_else(|e| e.into_inner()),
+            prop: *self.prop.lock().unwrap_or_else(|e| e.into_inner()),
+        };
+    }
+
     /// A choice saved earlier wins over the config default.
     pub async fn load(&self, storage: &Storage) -> Result<()> {
         if let Some(enabled) = storage.mascot_enabled().await? {
             self.enabled.store(enabled, Ordering::Relaxed);
+        }
+        if let Some(ai_enabled) = storage.mascot_ai_enabled().await? {
+            self.ai_enabled.store(ai_enabled, Ordering::Relaxed);
         }
         return Ok(());
     }
@@ -114,6 +151,77 @@ impl MascotService {
             self.player.lock().unwrap_or_else(|e| e.into_inner()).clear();
         }
         return Ok(if was != enabled { vec![Event::MascotEnabledChanged { enabled }] } else { vec![] });
+    }
+
+    pub async fn set_ai_enabled(&self, storage: &Storage, enabled: bool) -> Result<Vec<Event>> {
+        storage.set_mascot_ai_enabled(enabled).await?;
+        let was = self.ai_enabled.swap(enabled, Ordering::Relaxed);
+        return Ok(if was != enabled { vec![Event::MascotAiEnabledChanged { enabled }] } else { vec![] });
+    }
+
+    pub fn set_brb_mode(&self, enabled: bool) -> Vec<Event> {
+        let was = self.brb_mode.swap(enabled, Ordering::Relaxed);
+        if was == enabled {
+            return vec![];
+        }
+        let mut events = vec![Event::BrbModeChanged { enabled }];
+        if enabled {
+            events.extend(self.direct(
+                Some(MascotAction::Wave),
+                Some(MascotMood::Happy),
+                Some(MascotProp::Coffee),
+                Some("BRB mode on! I'll hang out with chat until you're back.".into()),
+                &[],
+                Instant::now(),
+            ));
+        } else {
+            events.extend(self.direct(
+                Some(MascotAction::Celebrate),
+                Some(MascotMood::Excited),
+                Some(MascotProp::None),
+                Some("Welcome back! Let's get right back to it!".into()),
+                &[],
+                Instant::now(),
+            ));
+        }
+        return events;
+    }
+
+    /// Emits a moderated directive updating mood, prop, action, and/or speech bubble.
+    pub fn direct(
+        &self,
+        action: Option<MascotAction>,
+        mood: Option<MascotMood>,
+        prop: Option<MascotProp>,
+        raw_speech: Option<String>,
+        word_filter: &[String],
+        now: Instant,
+    ) -> Vec<Event> {
+        if let Some(m) = mood {
+            *self.mood.lock().unwrap_or_else(|e| e.into_inner()) = m;
+        }
+        if let Some(p) = prop {
+            *self.prop.lock().unwrap_or_else(|e| e.into_inner()) = p;
+        }
+        let current_mood = *self.mood.lock().unwrap_or_else(|e| e.into_inner());
+        let speech = raw_speech.and_then(|raw| {
+            let mut history = self.mod_history.lock().unwrap_or_else(|e| e.into_inner());
+            match moderation::moderate_speech(&raw, word_filter, &mut history, now) {
+                Ok(text) => {
+                    let id = self.speech_seq.fetch_add(1, Ordering::Relaxed);
+                    let duration_secs = ((text.split_whitespace().count() as u32 / 3) + 5).clamp(DEFAULT_SPEECH_SECS, 12);
+                    Some(MascotSpeech { id, text, duration_secs, mood: current_mood })
+                }
+                Err(reason) => {
+                    tracing::warn!(?reason, "mascot speech blocked by moderation");
+                    None
+                }
+            }
+        });
+        if action.is_none() && mood.is_none() && prop.is_none() && speech.is_none() {
+            return vec![];
+        }
+        return vec![Event::MascotDirect { action, mood, prop, speech }];
     }
 
     /// Events to publish right away; queued actions come out of `poll` later.
@@ -287,5 +395,33 @@ mod tests {
         assert_eq!(reaction(&Event::PomodoroPhaseChanged { phase: PomodoroPhase::LongBreak }), Some(Sleep));
         assert_eq!(reaction(&Event::PomodoroPhaseChanged { phase: PomodoroPhase::Focus }), Some(Wave));
         assert_eq!(reaction(&Event::MascotPlay { action: Jump }), None, "its own output never triggers it");
+    }
+
+    #[tokio::test]
+    async fn direct_applies_moderation_and_brb_mode_toggles() {
+        let storage = Storage::open_memory().await.unwrap();
+        let svc = MascotService::new(&MascotConfig::default());
+        assert!(svc.ai_enabled());
+        let ev = svc.set_ai_enabled(&storage, false).await.unwrap();
+        assert_eq!(ev, [Event::MascotAiEnabledChanged { enabled: false }]);
+
+        let brb = svc.set_brb_mode(true);
+        assert!(svc.brb_mode());
+        assert!(matches!(brb[0], Event::BrbModeChanged { enabled: true }));
+        assert_eq!(svc.state().prop, MascotProp::Coffee);
+
+        let blocked = svc.direct(None, None, None, Some("!jump".into()), &[], Instant::now());
+        assert!(blocked.is_empty());
+
+        let allowed = svc.direct(
+            Some(MascotAction::Drink),
+            Some(MascotMood::Happy),
+            Some(MascotProp::WaterBottle),
+            Some("Stay hydrated chat!".into()),
+            &[],
+            Instant::now(),
+        );
+        assert_eq!(allowed.len(), 1);
+        assert_eq!(svc.state().prop, MascotProp::WaterBottle);
     }
 }

@@ -29,6 +29,8 @@ pub enum Builtin {
     Mascot(MascotAction),
     MascotOn,
     MascotOff,
+    BrbOn,
+    BrbOff,
     /// Index into `[[custom_commands]]`.
     Custom(usize),
 }
@@ -83,6 +85,8 @@ fn defaults() -> Vec<CommandDef<Builtin>> {
         def("sleep", &[], 30, 0, Builtin::Mascot(MascotAction::Sleep)),
         staff("mascot", Some("on"), Role::Moderator, Builtin::MascotOn),
         staff("mascot", Some("off"), Role::Moderator, Builtin::MascotOff),
+        staff("brb", Some("on"), Role::Moderator, Builtin::BrbOn),
+        staff("brb", Some("off"), Role::Moderator, Builtin::BrbOff),
     ];
 }
 
@@ -255,6 +259,8 @@ pub async fn effects(rt: &Runtime, help: &str, run: &Run<Builtin>) -> Vec<Effect
         Builtin::Custom(i) => return custom_effects(rt, i).await,
         Builtin::MascotOn => return todo_effects(rt.mascot.set_enabled(storage, true).await.map_err(Into::into), "!mascot on"),
         Builtin::MascotOff => return todo_effects(rt.mascot.set_enabled(storage, false).await.map_err(Into::into), "!mascot off"),
+        Builtin::BrbOn => return rt.mascot.set_brb_mode(true).into_iter().map(Effect::Event).collect(),
+        Builtin::BrbOff => return rt.mascot.set_brb_mode(false).into_iter().map(Effect::Event).collect(),
     }
 }
 
@@ -456,7 +462,7 @@ mod tests {
         o.insert("bogus".to_string(), CommandOverride::default());
         let r = build_router(&o, &[]).unwrap();
         let names: Vec<_> = r.defs().map(|d| d.name.as_str()).collect();
-        assert_eq!(names, ["task", "todo", "pomo", "whatsup", "about", "todo", "todo", "notice", "notice", "pomo", "pomo", "pomo", "jump", "wave", "dance", "spin", "sleep", "mascot", "mascot"]);
+        assert_eq!(names, ["task", "todo", "pomo", "whatsup", "about", "todo", "todo", "notice", "notice", "pomo", "pomo", "pomo", "jump", "wave", "dance", "spin", "sleep", "mascot", "mascot", "brb", "brb"]);
         let task = r.defs().next().unwrap();
         assert_eq!((task.permission, task.global_cooldown, task.aliases.clone()), (Role::Member, Duration::from_secs(1), vec!["t".to_string()]));
     }

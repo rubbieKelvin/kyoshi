@@ -3,7 +3,7 @@ use crate::accounts::{AuthState, SecretsState};
 use crate::commands::CommandInfo;
 use crate::health::HealthState;
 use crate::hud::HudLayout;
-use crate::mascot::MascotAction;
+use crate::mascot::{MascotAction, MascotMood, MascotProp, MascotSpeech};
 use crate::notice::{Notice, NoticeId};
 use crate::obs::ObsState;
 use crate::pomodoro::{PomodoroPhase, PomodoroState};
@@ -48,6 +48,15 @@ pub enum Event {
     /// Played now; the daemon spaces these out, so overlays can just play them.
     MascotPlay { action: MascotAction },
     MascotEnabledChanged { enabled: bool },
+    MascotAiEnabledChanged { enabled: bool },
+    BrbModeChanged { enabled: bool },
+    /// Rich mascot directive (mood, prop, action, and/or moderated speech bubble).
+    MascotDirect {
+        action: Option<MascotAction>,
+        mood: Option<MascotMood>,
+        prop: Option<MascotProp>,
+        speech: Option<MascotSpeech>,
+    },
     QuotaChanged { state: QuotaState },
     ObsChanged { state: ObsState },
     YoutubeChanged { state: YoutubeState },

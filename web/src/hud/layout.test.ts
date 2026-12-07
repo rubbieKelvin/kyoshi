@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { defaultHudLayout } from "../shared/reducer";
-import { HUD_ZONES, alignToFlex, widgetBoxStyle, widgetsInZone, zoneBoxStyle } from "./layout";
+import { HUD_ZONES, alignToFlex, brbWidgetsInZone, widgetBoxStyle, widgetsInZone, zoneBoxStyle } from "./layout";
 
 describe("HUD layout helpers", () => {
   it("lists all 9 zones in 3x3 order", () => {
@@ -60,5 +60,15 @@ describe("HUD layout helpers", () => {
     expect(style.width).toBe("380px");
     expect(style.height).toBe("420px");
     expect(style.maxHeight).toBe("420px");
+  });
+
+  it("centers mascot and hides non-chat/notice widgets in BRB mode", () => {
+    const layout = defaultHudLayout();
+    expect(brbWidgetsInZone(layout, "top_left")).toEqual([]);
+    expect(brbWidgetsInZone(layout, "top_right")).toEqual([]);
+    expect(brbWidgetsInZone(layout, "bottom_right")).toEqual([]);
+    expect(brbWidgetsInZone(layout, "center").map((w) => w.id)).toEqual(["mascot"]);
+    expect(brbWidgetsInZone(layout, "top_center").map((w) => w.id)).toEqual(["ticker"]);
+    expect(brbWidgetsInZone(layout, "bottom_left").map((w) => w.id)).toEqual(["chat"]);
   });
 });

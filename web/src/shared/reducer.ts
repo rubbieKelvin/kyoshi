@@ -46,7 +46,7 @@ export function emptySnapshot(): StateSnapshot {
     session: emptySession(),
     word_filter: [],
     pomodoro: { phase: "focus", status: "idle", round: 1, rounds_before_long: 4, duration_secs: 1500, remaining_secs: 1500, ends_at_ms: null },
-    mascot: { enabled: true },
+    mascot: { enabled: true, ai_enabled: true, brb_mode: false, mood: "neutral", prop: "none" },
     quota: { used: 0, budget: 10000, reserve: 1000, resets_at_ms: 0 },
     obs: { status: "disabled", scene: null },
     youtube: { status: "not_configured", detail: null, bot_ready: false },
@@ -140,6 +140,16 @@ export function applyEvent(snap: StateSnapshot, e: KyoshiEvent): void {
       return;
     case "mascot_enabled_changed":
       snap.mascot.enabled = e.enabled;
+      return;
+    case "mascot_ai_enabled_changed":
+      snap.mascot.ai_enabled = e.enabled;
+      return;
+    case "brb_mode_changed":
+      snap.mascot.brb_mode = e.enabled;
+      return;
+    case "mascot_direct":
+      if (e.mood !== null) snap.mascot.mood = e.mood;
+      if (e.prop !== null) snap.mascot.prop = e.prop;
       return;
     case "quota_changed":
       snap.quota = e.state;

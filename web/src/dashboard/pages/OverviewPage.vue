@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Check,
   CheckCircle2,
+  Coffee,
   Copy,
   ExternalLink,
   Layers,
@@ -129,6 +130,14 @@ const copyUrl = async (name: string) => {
         </div>
 
         <div class="flex flex-wrap items-center gap-2">
+          <Button
+            :variant="state.mascot.brb_mode ? 'default' : 'outline'"
+            :class="state.mascot.brb_mode ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : ''"
+            @click="sendCommand({ type: 'set_brb_mode', enabled: !state.mascot.brb_mode })"
+          >
+            <Coffee class="size-4" />
+            {{ state.mascot.brb_mode ? "Back from BRB" : "BRB Mode" }}
+          </Button>
           <Button v-if="canCarryOver" variant="outline" @click="sendCommand({ type: 'carry_over' })">
             Carry Over ({{ (state.session.previous?.open_tasks ?? 0) + (state.session.previous?.lasting_notices ?? 0) }})
           </Button>

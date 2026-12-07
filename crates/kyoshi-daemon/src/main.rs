@@ -14,6 +14,8 @@ mod health;
 mod ingest;
 mod logbuf;
 mod mascot;
+mod mascot_brain;
+mod moderation;
 mod obs;
 mod notices;
 mod pomodoro;
@@ -225,6 +227,7 @@ async fn main() {
         tracing::warn!("loading mascot setting: {e}");
     }
     mascot::spawn(&rt);
+    mascot_brain::spawn(&rt);
     rt.refresh_secrets();
     rt.auth.load(&*rt.secrets, &rt.storage).await;
     obs::spawn(&rt);

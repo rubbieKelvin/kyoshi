@@ -1,5 +1,5 @@
 // Mirrors kyoshi-core's serde output. Keep in sync with crates/kyoshi-core and bump PROTOCOL_VERSION there.
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 export type Role = "everyone" | "member" | "moderator" | "owner";
 
@@ -139,10 +139,58 @@ export interface SummaryState {
   spend_micro_usd: number;
 }
 
-export type MascotAction = "jump" | "wave" | "dance" | "spin" | "sleep";
+export type MascotAction =
+  | "jump"
+  | "wave"
+  | "dance"
+  | "spin"
+  | "sleep"
+  | "nod"
+  | "laugh"
+  | "think"
+  | "surprised"
+  | "celebrate"
+  | "type"
+  | "brush_hair"
+  | "drink"
+  | "read"
+  | "inspect"
+  | "chill";
+
+export type MascotMood =
+  | "neutral"
+  | "happy"
+  | "focused"
+  | "curious"
+  | "playful"
+  | "sleepy"
+  | "excited"
+  | "hyped";
+
+export type MascotProp =
+  | "none"
+  | "laptop"
+  | "comb"
+  | "water_bottle"
+  | "coffee"
+  | "book"
+  | "magnifying_glass"
+  | "gamepad"
+  | "headphones";
+
+export interface MascotSpeech {
+  id: number;
+  text: string;
+  duration_secs: number;
+  mood: MascotMood;
+}
 
 export interface MascotState {
   enabled: boolean;
+  ai_enabled: boolean;
+  brb_mode: boolean;
+  mood: MascotMood;
+  prop: MascotProp;
 }
 
 export interface QuotaState {
@@ -394,6 +442,11 @@ export type Command =
   | { type: "pomodoro"; action: PomodoroAction }
   | { type: "play_mascot"; action: MascotAction }
   | { type: "set_mascot_enabled"; enabled: boolean }
+  | { type: "set_mascot_ai_enabled"; enabled: boolean }
+  | { type: "set_brb_mode"; enabled: boolean }
+  | { type: "mascot_speak"; text: string; mood?: MascotMood | null; prop?: MascotProp | null }
+  | { type: "mascot_set_prop"; prop: MascotProp }
+  | { type: "mascot_set_mood"; mood: MascotMood }
   | { type: "obs"; action: ObsAction }
   | { type: "delete_message"; message_id: string }
   | { type: "update_command"; name: string; patch: CommandPatch }
@@ -503,6 +556,15 @@ export type KyoshiEvent =
   | { type: "hud_layout_changed"; layout: HudLayout }
   | { type: "mascot_play"; action: MascotAction }
   | { type: "mascot_enabled_changed"; enabled: boolean }
+  | { type: "mascot_ai_enabled_changed"; enabled: boolean }
+  | { type: "brb_mode_changed"; enabled: boolean }
+  | {
+      type: "mascot_direct";
+      action: MascotAction | null;
+      mood: MascotMood | null;
+      prop: MascotProp | null;
+      speech: MascotSpeech | null;
+    }
   | { type: "summary_changed"; state: SummaryState }
   | { type: "quota_changed"; state: QuotaState }
   | { type: "obs_changed"; state: ObsState }

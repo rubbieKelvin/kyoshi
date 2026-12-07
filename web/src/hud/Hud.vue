@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import { computed, type Component } from "vue";
 import { useKyoshi } from "../shared/socket";
-import type { HudWidgetId } from "../shared/types";
+import type { HudWidgetId, HudZone } from "../shared/types";
 import Answer from "../answer/Answer.vue";
 import Chat from "../chat/Chat.vue";
 import Mascot from "../mascot/Mascot.vue";
 import Pomodoro from "../pomodoro/Pomodoro.vue";
 import Ticker from "../ticker/Ticker.vue";
 import Todo from "../todo/Todo.vue";
-import { HUD_ZONES, widgetBoxStyle, widgetsInZone, zoneBoxStyle } from "./layout";
+import BrbEnvironment from "./BrbEnvironment.vue";
+import { HUD_ZONES, brbWidgetsInZone, widgetBoxStyle, widgetsInZone, zoneBoxStyle } from "./layout";
 
 const kyoshi = useKyoshi();
 const layout = computed(() => kyoshi.state.hud);
+const isBrb = computed(() => kyoshi.state.mascot.brb_mode);
+
+function visibleInZone(zone: HudZone) {
+  return isBrb.value ? brbWidgetsInZone(layout.value, zone) : widgetsInZone(layout.value, zone);
+}
 
 const COMPONENTS: Record<HudWidgetId, Component> = {
   chat: Chat,
@@ -24,7 +30,10 @@ const COMPONENTS: Record<HudWidgetId, Component> = {
 </script>
 
 <template>
-  <div class="hud" :style="{ padding: `${layout.padding_px}px`, gap: `${layout.gap_px}px` }">
+  <div class="hud relative" :style="{ padding: `${layout.padding_px}px`, gap: `${layout.gap_px}px` }">
+    <Transition name="brb-fade">
+      <BrbEnvironment v-if="isBrb" />
+    </Transition>
     <div
       v-for="zone in HUD_ZONES"
       :key="zone"
@@ -33,7 +42,7 @@ const COMPONENTS: Record<HudWidgetId, Component> = {
       :style="zoneBoxStyle(zone, layout)"
     >
       <div
-        v-for="w in widgetsInZone(layout, zone)"
+        v-for="w in visibleInZone(zone)"
         :key="w.id"
         class="widget"
         :data-widget="w.id"
@@ -59,5 +68,13 @@ const COMPONENTS: Record<HudWidgetId, Component> = {
 }
 .widget {
   flex-shrink: 0;
+}
+.brb-fade-enter-active,
+.brb-fade-leave-active {
+  transition: opacity 0.45s ease;
+}
+.brb-fade-enter-from,
+.brb-fade-leave-to {
+  opacity: 0;
 }
 </style>

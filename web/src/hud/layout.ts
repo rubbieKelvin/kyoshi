@@ -41,6 +41,34 @@ export function widgetsInZone(layout: HudLayout, zone: HudZone): HudWidgetConfig
     .sort((a, b) => a.order - b.order);
 }
 
+const BRB_VISIBLE: ReadonlySet<HudWidgetId> = new Set(["chat", "ticker", "mascot"]);
+
+export function brbWidgetsInZone(layout: HudLayout, zone: HudZone): HudWidgetConfig[] {
+  const out: HudWidgetConfig[] = [];
+  for (const w of layout.widgets) {
+    if (!BRB_VISIBLE.has(w.id)) continue;
+    if (w.id === "mascot") {
+      if (zone === "center") {
+        out.push({ ...w, enabled: true, zone: "center", align: "center", scale_percent: 100 });
+      }
+      continue;
+    }
+    if (w.id === "ticker") {
+      if (zone === "top_center") {
+        out.push({ ...w, enabled: true, zone: "top_center", align: "center" });
+      }
+      continue;
+    }
+    if (w.id === "chat") {
+      const targetZone = w.zone === "center" || w.zone === "top_center" ? "bottom_left" : w.zone;
+      if (zone === targetZone) {
+        out.push({ ...w, enabled: true, zone: targetZone });
+      }
+    }
+  }
+  return out.sort((a, b) => a.order - b.order);
+}
+
 export function alignToFlex(align: HudAlign): "flex-start" | "center" | "flex-end" {
   if (align === "start") return "flex-start";
   if (align === "end") return "flex-end";

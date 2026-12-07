@@ -4,6 +4,8 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  Coffee,
+  MessageSquare,
   Pause,
   Play,
   Plus,
@@ -14,7 +16,7 @@ import {
   Trash2,
 } from "lucide-vue-next";
 import { useDashboard } from "@/shared/socket";
-import type { MascotAction, NoticeMode } from "@/shared/types";
+import type { MascotAction, MascotMood, MascotProp, NoticeMode } from "@/shared/types";
 import Badge from "@/components/ui/Badge.vue";
 import Button from "@/components/ui/Button.vue";
 import Card from "@/components/ui/Card.vue";
@@ -87,7 +89,56 @@ const pomoFormatted = computed(() => {
   return `${m}:${s}`;
 });
 
-const mascotActions: MascotAction[] = ["jump", "wave", "dance", "spin", "sleep"];
+const mascotActions: MascotAction[] = [
+  "wave",
+  "jump",
+  "dance",
+  "spin",
+  "celebrate",
+  "laugh",
+  "nod",
+  "think",
+  "surprised",
+  "type",
+  "brush_hair",
+  "drink",
+  "read",
+  "inspect",
+  "chill",
+  "sleep",
+];
+
+const mascotMoods: MascotMood[] = [
+  "neutral",
+  "happy",
+  "focused",
+  "curious",
+  "playful",
+  "sleepy",
+  "excited",
+  "hyped",
+];
+
+const mascotProps: MascotProp[] = [
+  "none",
+  "laptop",
+  "comb",
+  "water_bottle",
+  "coffee",
+  "book",
+  "magnifying_glass",
+  "gamepad",
+  "headphones",
+];
+
+const speechInput = ref("");
+
+const sendMascotSpeech = async () => {
+  const text = speechInput.value.trim();
+  if (!text) return;
+  await sendCommand({ type: "mascot_speak", text });
+  speechInput.value = "";
+};
 </script>
 
 <template>
@@ -278,30 +329,107 @@ const mascotActions: MascotAction[] = ["jump", "wave", "dance", "spin", "sleep"]
 
     <!-- Mascot -->
     <Card>
-      <CardHeader class="flex flex-row items-center justify-between">
+      <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <CardTitle>Mascot</CardTitle>
-          <CardDescription>Trigger animations or toggle viewer reactions</CardDescription>
+          <div class="flex items-center gap-2">
+            <CardTitle>3D Mascot</CardTitle>
+            <Badge variant="secondary" class="capitalize">{{ state.mascot.mood }}</Badge>
+            <Badge v-if="state.mascot.prop !== 'none'" variant="outline" class="capitalize">
+              {{ state.mascot.prop.replace("_", " ") }}
+            </Badge>
+          </div>
+          <CardDescription>Trigger animations, moods, contextual props, AI brain & BRB mode</CardDescription>
         </div>
-        <div class="flex items-center gap-2">
-          <span class="text-xs text-muted-foreground">Enabled</span>
-          <Switch
-            :model-value="state.mascot.enabled"
-            @update:model-value="(val) => sendCommand({ type: 'set_mascot_enabled', enabled: val })"
-          />
+        <div class="flex flex-wrap items-center gap-4">
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-muted-foreground">BRB</span>
+            <Switch
+              :model-value="state.mascot.brb_mode"
+              @update:model-value="(val) => sendCommand({ type: 'set_brb_mode', enabled: val })"
+            />
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-muted-foreground">AI</span>
+            <Switch
+              :model-value="state.mascot.ai_enabled"
+              @update:model-value="(val) => sendCommand({ type: 'set_mascot_ai_enabled', enabled: val })"
+            />
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs text-muted-foreground">Chat !cmds</span>
+            <Switch
+              :model-value="state.mascot.enabled"
+              @update:model-value="(val) => sendCommand({ type: 'set_mascot_enabled', enabled: val })"
+            />
+          </div>
         </div>
       </CardHeader>
-      <CardContent class="flex flex-wrap gap-2">
-        <Button
-          v-for="action in mascotActions"
-          :key="action"
-          variant="outline"
-          class="capitalize"
-          @click="sendCommand({ type: 'play_mascot', action })"
-        >
-          <Sparkles class="size-3.5" />
-          {{ action }}
-        </Button>
+      <CardContent class="space-y-4">
+        <form class="flex gap-2" @submit.prevent="sendMascotSpeech">
+          <Input v-model="speechInput" placeholder="Speak in speech bubble (moderated)..." />
+          <Button type="submit" variant="secondary">
+            <MessageSquare class="size-4" />
+            Say
+          </Button>
+          <Button
+            type="button"
+            :variant="state.mascot.brb_mode ? 'default' : 'outline'"
+            :class="state.mascot.brb_mode ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : ''"
+            @click="sendCommand({ type: 'set_brb_mode', enabled: !state.mascot.brb_mode })"
+          >
+            <Coffee class="size-4" />
+            {{ state.mascot.brb_mode ? "Exit BRB" : "BRB" }}
+          </Button>
+        </form>
+
+        <div class="space-y-1.5">
+          <p class="text-xs font-medium text-muted-foreground">Actions</p>
+          <div class="flex flex-wrap gap-1.5">
+            <Button
+              v-for="action in mascotActions"
+              :key="action"
+              size="sm"
+              variant="outline"
+              class="capitalize"
+              @click="sendCommand({ type: 'play_mascot', action })"
+            >
+              <Sparkles class="size-3" />
+              {{ action.replace("_", " ") }}
+            </Button>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <p class="text-xs font-medium text-muted-foreground">Summon Prop</p>
+          <div class="flex flex-wrap gap-1.5">
+            <Button
+              v-for="prop in mascotProps"
+              :key="prop"
+              size="sm"
+              :variant="state.mascot.prop === prop ? 'default' : 'outline'"
+              class="capitalize"
+              @click="sendCommand({ type: 'mascot_set_prop', prop })"
+            >
+              {{ prop.replace("_", " ") }}
+            </Button>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <p class="text-xs font-medium text-muted-foreground">Mood</p>
+          <div class="flex flex-wrap gap-1.5">
+            <Button
+              v-for="mood in mascotMoods"
+              :key="mood"
+              size="sm"
+              :variant="state.mascot.mood === mood ? 'default' : 'outline'"
+              class="capitalize"
+              @click="sendCommand({ type: 'mascot_set_mood', mood })"
+            >
+              {{ mood }}
+            </Button>
+          </div>
+        </div>
       </CardContent>
     </Card>
   </div>

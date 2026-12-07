@@ -90,10 +90,23 @@ describe("applyEvent", () => {
     expect(s.pomodoro).toEqual(state);
   });
 
-  it("tracks the mascot kill switch and ignores play events", () => {
+  it("tracks the mascot kill switch, AI, BRB mode, mood and prop", () => {
     const s = emptySnapshot();
     applyEvent(s, { type: "mascot_enabled_changed", enabled: false });
     expect(s.mascot.enabled).toBe(false);
+    applyEvent(s, { type: "mascot_ai_enabled_changed", enabled: false });
+    expect(s.mascot.ai_enabled).toBe(false);
+    applyEvent(s, { type: "brb_mode_changed", enabled: true });
+    expect(s.mascot.brb_mode).toBe(true);
+    applyEvent(s, {
+      type: "mascot_direct",
+      action: "drink",
+      mood: "happy",
+      prop: "water_bottle",
+      speech: null,
+    });
+    expect(s.mascot.mood).toBe("happy");
+    expect(s.mascot.prop).toBe("water_bottle");
     applyEvent(s, { type: "mascot_play", action: "jump" });
     expect(s.mascot.enabled).toBe(false);
   });
