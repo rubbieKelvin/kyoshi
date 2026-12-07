@@ -113,6 +113,7 @@ export interface HudWidgetConfig {
 export interface HudLayout {
   padding_px: number;
   gap_px: number;
+  brb_mascot_scale_percent: number;
   widgets: HudWidgetConfig[];
 }
 

@@ -64,10 +64,13 @@ describe("HUD layout helpers", () => {
 
   it("centers mascot and hides non-chat/notice widgets in BRB mode", () => {
     const layout = defaultHudLayout();
+    layout.brb_mascot_scale_percent = 180;
     expect(brbWidgetsInZone(layout, "top_left")).toEqual([]);
     expect(brbWidgetsInZone(layout, "top_right")).toEqual([]);
     expect(brbWidgetsInZone(layout, "bottom_right")).toEqual([]);
-    expect(brbWidgetsInZone(layout, "center").map((w) => w.id)).toEqual(["mascot"]);
+    const center = brbWidgetsInZone(layout, "center");
+    expect(center.map((w) => w.id)).toEqual(["mascot"]);
+    expect(center[0].scale_percent).toBe(180);
     expect(brbWidgetsInZone(layout, "top_center").map((w) => w.id)).toEqual(["ticker"]);
     expect(brbWidgetsInZone(layout, "bottom_left").map((w) => w.id)).toEqual(["chat"]);
   });

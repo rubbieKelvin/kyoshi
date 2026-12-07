@@ -140,6 +140,14 @@ const sendMascotSpeech = async () => {
   await sendCommand({ type: "mascot_speak", text });
   speechInput.value = "";
 };
+
+const updateBrbMascotScale = (raw: string) => {
+  const num = Number(raw);
+  if (Number.isNaN(num)) return;
+  const next = JSON.parse(JSON.stringify(state.hud));
+  next.brb_mascot_scale_percent = Math.min(500, Math.max(50, Math.round(num)));
+  return sendCommand({ type: "set_hud_layout", layout: next });
+};
 </script>
 
 <template>
@@ -382,6 +390,22 @@ const sendMascotSpeech = async () => {
             {{ state.mascot.brb_mode ? "Exit BRB" : "BRB" }}
           </Button>
         </form>
+
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between">
+            <p class="text-xs font-medium text-muted-foreground">BRB Mascot Scale</p>
+            <span class="font-mono text-xs font-medium">{{ state.hud.brb_mascot_scale_percent ?? 100 }}%</span>
+          </div>
+          <input
+            type="range"
+            min="50"
+            max="500"
+            step="10"
+            :value="state.hud.brb_mascot_scale_percent ?? 100"
+            class="w-full cursor-pointer accent-primary"
+            @input="updateBrbMascotScale(($event.target as HTMLInputElement).value)"
+          />
+        </div>
 
         <div class="space-y-1.5">
           <p class="text-xs font-medium text-muted-foreground">Character (VRM)</p>

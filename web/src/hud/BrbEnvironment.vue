@@ -56,14 +56,6 @@
 
     <!-- Gentle floating fireflies -->
     <span v-for="n in 14" :key="n" class="firefly" :style="fireflyStyle(n)" />
-
-    <!-- Subtle BRB indicator pill at bottom center -->
-    <div class="brb-pill-wrap">
-      <div class="brb-pill">
-        <span class="brb-dot" />
-        Be Right Back · Chat with Kyoshi
-      </div>
-    </div>
   </div>
 </template>
 
@@ -121,38 +113,6 @@ function fireflyStyle(n: number) {
   height: 100%;
 }
 
-.brb-pill-wrap {
-  position: absolute;
-  bottom: 28px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-
-.brb-pill {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border-radius: 9999px;
-  border: 1px solid rgba(167, 243, 208, 0.24);
-  background: rgba(6, 32, 21, 0.72);
-  padding: 8px 20px;
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.2em;
-  color: rgba(209, 250, 229, 0.92);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
-  backdrop-filter: blur(8px);
-}
-
-.brb-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 9999px;
-  background: #34d399;
-  animation: pulse-dot 1.8s ease-in-out infinite;
-}
-
 .firefly {
   position: absolute;
   border-radius: 9999px;
@@ -170,18 +130,6 @@ function fireflyStyle(n: number) {
   50% {
     transform: translateY(-22px) scale(1.2);
     opacity: 0.9;
-  }
-}
-
-@keyframes pulse-dot {
-  0%,
-  100% {
-    opacity: 0.4;
-    transform: scale(0.9);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.2);
   }
 }
 </style>

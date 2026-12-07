@@ -162,6 +162,7 @@ impl HudWidgetConfig {
 pub struct HudLayout {
     pub padding_px: u32,
     pub gap_px: u32,
+    pub brb_mascot_scale_percent: u32,
     pub widgets: Vec<HudWidgetConfig>,
 }
 
@@ -170,6 +171,7 @@ impl Default for HudLayout {
         return Self {
             padding_px: 24,
             gap_px: 12,
+            brb_mascot_scale_percent: 100,
             widgets: HudWidgetId::ALL
                 .into_iter()
                 .map(HudWidgetConfig::default_for)
@@ -183,6 +185,7 @@ impl HudLayout {
     pub fn normalized(mut self) -> Self {
         self.padding_px = self.padding_px.min(200);
         self.gap_px = self.gap_px.min(120);
+        self.brb_mascot_scale_percent = self.brb_mascot_scale_percent.clamp(50, 500);
         let mut seen = HashSet::new();
         let mut out = Vec::with_capacity(HudWidgetId::ALL.len());
         for w in self.widgets {
@@ -217,6 +220,7 @@ mod tests {
         let layout = HudLayout {
             padding_px: 999,
             gap_px: 500,
+            brb_mascot_scale_percent: 999,
             widgets: vec![
                 HudWidgetConfig {
                     id: HudWidgetId::Chat,
@@ -238,6 +242,7 @@ mod tests {
 
         assert_eq!(layout.padding_px, 200);
         assert_eq!(layout.gap_px, 120);
+        assert_eq!(layout.brb_mascot_scale_percent, 500);
         assert_eq!(layout.widgets.len(), HudWidgetId::ALL.len());
         let chat = layout.widgets.iter().find(|w| w.id == HudWidgetId::Chat).unwrap();
         assert_eq!(chat.scale_percent, 50);

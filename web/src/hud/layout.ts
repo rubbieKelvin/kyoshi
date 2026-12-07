@@ -49,7 +49,13 @@ export function brbWidgetsInZone(layout: HudLayout, zone: HudZone): HudWidgetCon
     if (!BRB_VISIBLE.has(w.id)) continue;
     if (w.id === "mascot") {
       if (zone === "center") {
-        out.push({ ...w, enabled: true, zone: "center", align: "center", scale_percent: 100 });
+        out.push({
+          ...w,
+          enabled: true,
+          zone: "center",
+          align: "center",
+          scale_percent: layout.brb_mascot_scale_percent ?? 100,
+        });
       }
       continue;
     }

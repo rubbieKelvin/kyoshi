@@ -100,6 +100,14 @@ const updateSpacing = (field: "padding_px" | "gap_px", raw: string | number | un
   return commitLayout(next);
 };
 
+const updateBrbMascotScale = (raw: string | number | undefined) => {
+  const num = Number(raw);
+  if (Number.isNaN(num)) return;
+  const next = cloneLayout();
+  next.brb_mascot_scale_percent = Math.min(500, Math.max(50, Math.round(num)));
+  return commitLayout(next);
+};
+
 const updateOptionalPx = (
   id: HudWidgetId,
   field: "font_size_px" | "width_px" | "max_height_px",
@@ -377,6 +385,28 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
                 :value="selectedWidget.scale_percent"
                 class="w-full accent-primary cursor-pointer"
                 @input="updateWidget(selectedWidget.id, { scale_percent: Number(($event.target as HTMLInputElement).value) })"
+              />
+              <div class="flex justify-between text-[10px] text-muted-foreground">
+                <span>50%</span>
+                <span>100%</span>
+                <span>500%</span>
+              </div>
+            </div>
+
+            <!-- BRB Mascot Scale -->
+            <div v-if="selectedWidget.id === 'mascot'" class="space-y-1.5">
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-medium text-muted-foreground">BRB Mode Scale</label>
+                <span class="font-mono text-xs font-medium">{{ layout.brb_mascot_scale_percent ?? 100 }}%</span>
+              </div>
+              <input
+                type="range"
+                min="50"
+                max="500"
+                step="10"
+                :value="layout.brb_mascot_scale_percent ?? 100"
+                class="w-full accent-primary cursor-pointer"
+                @input="updateBrbMascotScale(($event.target as HTMLInputElement).value)"
               />
               <div class="flex justify-between text-[10px] text-muted-foreground">
                 <span>50%</span>

@@ -124,14 +124,15 @@ function finalizeVrmRig(vrm: VRM, modelFile: string): MascotRig {
 
   const restPoses = captureRestPoses(root);
 
-  const attachSocket = (parent: THREE.Object3D, localOffset: THREE.Vector3): THREE.Object3D => {
+  const attachSocket = (parent: THREE.Object3D, worldOffset: THREE.Vector3): THREE.Object3D => {
     const socket = new THREE.Object3D();
     const invScale = scale > 0.001 ? 1 / scale : 1;
     socket.scale.setScalar(invScale);
     const parentWorldQuat = new THREE.Quaternion();
     parent.getWorldQuaternion(parentWorldQuat);
-    socket.quaternion.copy(parentWorldQuat.invert());
-    socket.position.copy(localOffset).multiplyScalar(invScale);
+    const invQuat = parentWorldQuat.clone().invert();
+    socket.quaternion.copy(invQuat);
+    socket.position.copy(worldOffset).applyQuaternion(invQuat).multiplyScalar(invScale);
     parent.add(socket);
     return socket;
   };
