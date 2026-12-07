@@ -61,6 +61,36 @@ pub struct MascotSpeech {
 
 pub const DEFAULT_MASCOT_MODEL: &str = "AstroNacho_VRM.vrm";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MascotDecisionSource {
+    AiDirector,
+    LocalTranscript,
+    LocalChat,
+    ChatCommand,
+    StreamReaction,
+    Manual,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MascotTelemetryEntry {
+    pub id: u64,
+    pub at_ms: i64,
+    pub source: MascotDecisionSource,
+    pub summary: String,
+    pub context: Option<String>,
+    pub action: Option<MascotAction>,
+    pub mood: Option<MascotMood>,
+    pub prop: Option<MascotProp>,
+    pub raw_speech: Option<String>,
+    pub final_speech: Option<String>,
+    pub blocked_reason: Option<String>,
+    pub tokens_in: Option<u64>,
+    pub tokens_out: Option<u64>,
+}
+
+pub const MAX_MASCOT_TELEMETRY: usize = 50;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MascotState {
@@ -74,6 +104,8 @@ pub struct MascotState {
     pub prop: MascotProp,
     /// Active VRM model filename under `/mascot/vrms/`.
     pub model: String,
+    /// Recent mascot decisions for telemetry.
+    pub telemetry: Vec<MascotTelemetryEntry>,
 }
 
 impl Default for MascotState {
@@ -85,6 +117,7 @@ impl Default for MascotState {
             mood: MascotMood::Neutral,
             prop: MascotProp::None,
             model: DEFAULT_MASCOT_MODEL.into(),
+            telemetry: Vec::new(),
         };
     }
 }

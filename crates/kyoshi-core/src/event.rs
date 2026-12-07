@@ -3,7 +3,7 @@ use crate::accounts::{AuthState, SecretsState};
 use crate::commands::CommandInfo;
 use crate::health::HealthState;
 use crate::hud::HudLayout;
-use crate::mascot::{MascotAction, MascotMood, MascotProp, MascotSpeech};
+use crate::mascot::{MascotAction, MascotMood, MascotProp, MascotSpeech, MascotTelemetryEntry};
 use crate::notice::{Notice, NoticeId};
 use crate::obs::ObsState;
 use crate::pomodoro::{PomodoroPhase, PomodoroState};
@@ -58,6 +58,8 @@ pub enum Event {
         prop: Option<MascotProp>,
         speech: Option<MascotSpeech>,
     },
+    MascotTelemetry { entry: MascotTelemetryEntry },
+    MascotTelemetryCleared,
     QuotaChanged { state: QuotaState },
     ObsChanged { state: ObsState },
     YoutubeChanged { state: YoutubeState },

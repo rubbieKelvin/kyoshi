@@ -18,7 +18,7 @@ import {
 } from "lucide-vue-next";
 import { useDashboard } from "@/shared/socket";
 import { VRM_CATALOG } from "@/mascot/vrmCatalog";
-import type { MascotAction, MascotMood, MascotProp, NoticeMode } from "@/shared/types";
+import type { MascotAction, MascotDecisionSource, MascotMood, MascotProp, NoticeMode } from "@/shared/types";
 import Badge from "@/components/ui/Badge.vue";
 import Button from "@/components/ui/Button.vue";
 import Card from "@/components/ui/Card.vue";
@@ -157,6 +157,27 @@ const updateBrbMascotScale = (raw: string) => {
   next.brb_mascot_scale_percent = Math.min(500, Math.max(50, Math.round(num)));
   return sendCommand({ type: "set_hud_layout", layout: next });
 };
+
+type TelemetryFilter = "all" | MascotDecisionSource;
+const telemetryFilter = ref<TelemetryFilter>("all");
+
+const sourceLabels: Record<MascotDecisionSource, string> = {
+  ai_director: "AI Director",
+  local_transcript: "Local Voice",
+  local_chat: "Local Chat",
+  chat_command: "Chat !cmd",
+  stream_reaction: "Reaction",
+  manual: "Manual",
+};
+
+const filteredTelemetry = computed(() => {
+  const list = state.mascot.telemetry.slice().reverse();
+  if (telemetryFilter.value === "all") return list;
+  return list.filter((t) => t.source === telemetryFilter.value);
+});
+
+const formatTelemetryTime = (ms: number) =>
+  new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 </script>
 
 <template>
@@ -346,7 +367,8 @@ const updateBrbMascotScale = (raw: string) => {
     </Card>
 
     <!-- Mascot -->
-    <Card v-else-if="selectedTool === 'mascot'">
+    <div v-else-if="selectedTool === 'mascot'" class="space-y-6">
+    <Card>
       <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div class="flex items-center gap-2">
@@ -481,5 +503,90 @@ const updateBrbMascotScale = (raw: string) => {
         </div>
       </CardContent>
     </Card>
+
+    <Card>
+      <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <div class="flex items-center gap-2">
+            <CardTitle>Mascot Telemetry</CardTitle>
+            <Badge variant="secondary">{{ state.mascot.telemetry.length }}</Badge>
+          </div>
+          <CardDescription>Every AI & local decision, chosen action/prop/mood, speech & full context</CardDescription>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <Select v-model="telemetryFilter" class="w-36 h-8 text-xs">
+            <option value="all">All sources</option>
+            <option value="ai_director">AI Director</option>
+            <option value="local_transcript">Local Voice</option>
+            <option value="local_chat">Local Chat</option>
+            <option value="chat_command">Chat !cmd</option>
+            <option value="stream_reaction">Reaction</option>
+            <option value="manual">Manual</option>
+          </Select>
+          <Button
+            size="sm"
+            variant="outline"
+            :disabled="state.mascot.telemetry.length === 0"
+            @click="sendCommand({ type: 'clear_mascot_telemetry' })"
+          >
+            <Trash2 class="size-3.5" />
+            Clear
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent class="space-y-2.5 max-h-[60vh] overflow-y-auto">
+        <div v-if="filteredTelemetry.length === 0" class="py-8 text-center text-sm text-muted-foreground">
+          No mascot decisions recorded yet.
+        </div>
+        <div
+          v-for="entry in filteredTelemetry"
+          :key="entry.id"
+          class="border bg-background/50 p-4 space-y-2"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-mono text-xs text-muted-foreground tabular-nums">
+                {{ formatTelemetryTime(entry.at_ms) }}
+              </span>
+              <Badge :variant="entry.source === 'ai_director' ? 'default' : 'secondary'">
+                {{ sourceLabels[entry.source] }}
+              </Badge>
+              <span class="text-sm font-medium">{{ entry.summary }}</span>
+            </div>
+            <span
+              v-if="entry.tokens_in !== null && entry.tokens_out !== null"
+              class="font-mono text-[11px] text-muted-foreground tabular-nums"
+            >
+              {{ entry.tokens_in }} in / {{ entry.tokens_out }} out
+            </span>
+          </div>
+
+          <div
+            v-if="entry.action || entry.mood || entry.prop"
+            class="flex flex-wrap items-center gap-1.5"
+          >
+            <Badge v-if="entry.action" variant="outline">action: {{ entry.action }}</Badge>
+            <Badge v-if="entry.mood" variant="outline">mood: {{ entry.mood }}</Badge>
+            <Badge v-if="entry.prop" variant="outline">prop: {{ entry.prop }}</Badge>
+          </div>
+
+          <div v-if="entry.final_speech" class="border-l-2 border-primary bg-card px-3 py-2 text-sm">
+            “{{ entry.final_speech }}”
+          </div>
+          <div
+            v-else-if="entry.blocked_reason"
+            class="border-l-2 border-red-500 bg-red-500/10 px-3 py-2 text-xs text-red-400"
+          >
+            Blocked ({{ entry.blocked_reason }}): {{ entry.raw_speech }}
+          </div>
+
+          <details v-if="entry.context" class="text-xs text-muted-foreground">
+            <summary class="cursor-pointer select-none hover:text-foreground">View context</summary>
+            <pre class="mt-2 whitespace-pre-wrap break-words border bg-card p-3 font-mono text-[11px] leading-relaxed text-foreground/85">{{ entry.context }}</pre>
+          </details>
+        </div>
+      </CardContent>
+    </Card>
+    </div>
   </div>
 </template>

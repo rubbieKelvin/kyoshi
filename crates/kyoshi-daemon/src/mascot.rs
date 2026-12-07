@@ -3,8 +3,9 @@ use crate::moderation::{self, ModerationHistory};
 use crate::runtime::Runtime;
 use crate::storage::{Result, Storage};
 use kyoshi_core::{
-    ChatMessage, Event, MascotAction, MascotMood, MascotProp, MascotSpeech, MascotState, MessageKind, PomodoroPhase,
-    mascot::DEFAULT_MASCOT_MODEL,
+    ChatMessage, Event, MascotAction, MascotDecisionSource, MascotMood, MascotProp, MascotSpeech, MascotState,
+    MascotTelemetryEntry, MessageKind, PomodoroPhase,
+    mascot::{DEFAULT_MASCOT_MODEL, MAX_MASCOT_TELEMETRY},
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -89,6 +90,8 @@ pub struct MascotService {
     prop: Arc<Mutex<MascotProp>>,
     model: Arc<Mutex<String>>,
     speech_seq: Arc<AtomicU64>,
+    telemetry_seq: Arc<AtomicU64>,
+    telemetry: Arc<Mutex<VecDeque<MascotTelemetryEntry>>>,
     mod_history: Arc<Mutex<ModerationHistory>>,
 }
 
@@ -104,6 +107,8 @@ impl MascotService {
             prop: Arc::default(),
             model: Arc::new(Mutex::new(DEFAULT_MASCOT_MODEL.into())),
             speech_seq: Arc::new(AtomicU64::new(1)),
+            telemetry_seq: Arc::new(AtomicU64::new(1)),
+            telemetry: Arc::default(),
             mod_history: Arc::default(),
         };
     }
@@ -134,6 +139,7 @@ impl MascotService {
             mood: *self.mood.lock().unwrap_or_else(|e| e.into_inner()),
             prop: *self.prop.lock().unwrap_or_else(|e| e.into_inner()),
             model: self.model.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            telemetry: self.telemetry.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect(),
         };
     }
 
@@ -180,6 +186,53 @@ impl MascotService {
         return Ok(if was != enabled { vec![Event::MascotAiEnabledChanged { enabled }] } else { vec![] });
     }
 
+    #[allow(clippy::too_many_arguments)]
+    pub fn record_telemetry(
+        &self,
+        source: MascotDecisionSource,
+        summary: impl Into<String>,
+        context: Option<String>,
+        action: Option<MascotAction>,
+        mood: Option<MascotMood>,
+        prop: Option<MascotProp>,
+        raw_speech: Option<String>,
+        final_speech: Option<String>,
+        blocked_reason: Option<String>,
+        tokens: Option<(u64, u64)>,
+    ) -> Event {
+        let id = self.telemetry_seq.fetch_add(1, Ordering::Relaxed);
+        let at_ms = (std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0)) as i64;
+        let entry = MascotTelemetryEntry {
+            id,
+            at_ms,
+            source,
+            summary: summary.into(),
+            context,
+            action,
+            mood,
+            prop,
+            raw_speech,
+            final_speech,
+            blocked_reason,
+            tokens_in: tokens.map(|(i, _)| i),
+            tokens_out: tokens.map(|(_, o)| o),
+        };
+        let mut guard = self.telemetry.lock().unwrap_or_else(|e| e.into_inner());
+        if guard.len() >= MAX_MASCOT_TELEMETRY {
+            guard.pop_front();
+        }
+        guard.push_back(entry.clone());
+        return Event::MascotTelemetry { entry };
+    }
+
+    pub fn clear_telemetry(&self) -> Event {
+        self.telemetry.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        return Event::MascotTelemetryCleared;
+    }
+
     pub fn set_brb_mode(&self, enabled: bool) -> Vec<Event> {
         let was = self.brb_mode.swap(enabled, Ordering::Relaxed);
         if was == enabled {
@@ -187,21 +240,29 @@ impl MascotService {
         }
         let mut events = vec![Event::BrbModeChanged { enabled }];
         if enabled {
-            events.extend(self.direct(
+            events.extend(self.direct_tracked(
+                MascotDecisionSource::Manual,
+                "BRB mode enabled",
+                None,
                 Some(MascotAction::Wave),
                 Some(MascotMood::Happy),
                 Some(MascotProp::Coffee),
                 Some("BRB mode on! I'll hang out with chat until you're back.".into()),
                 &[],
+                None,
                 Instant::now(),
             ));
         } else {
-            events.extend(self.direct(
+            events.extend(self.direct_tracked(
+                MascotDecisionSource::Manual,
+                "BRB mode disabled",
+                None,
                 Some(MascotAction::Celebrate),
                 Some(MascotMood::Excited),
                 Some(MascotProp::None),
                 Some("Welcome back! Let's get right back to it!".into()),
                 &[],
+                None,
                 Instant::now(),
             ));
         }
@@ -218,6 +279,34 @@ impl MascotService {
         word_filter: &[String],
         now: Instant,
     ) -> Vec<Event> {
+        return self.direct_tracked(
+            MascotDecisionSource::Manual,
+            "Manual directive",
+            None,
+            action,
+            mood,
+            prop,
+            raw_speech,
+            word_filter,
+            None,
+            now,
+        );
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn direct_tracked(
+        &self,
+        source: MascotDecisionSource,
+        summary: impl Into<String>,
+        context: Option<String>,
+        action: Option<MascotAction>,
+        mood: Option<MascotMood>,
+        prop: Option<MascotProp>,
+        raw_speech: Option<String>,
+        word_filter: &[String],
+        tokens: Option<(u64, u64)>,
+        now: Instant,
+    ) -> Vec<Event> {
         if let Some(m) = mood {
             *self.mood.lock().unwrap_or_else(|e| e.into_inner()) = m;
         }
@@ -225,6 +314,8 @@ impl MascotService {
             *self.prop.lock().unwrap_or_else(|e| e.into_inner()) = p;
         }
         let current_mood = *self.mood.lock().unwrap_or_else(|e| e.into_inner());
+        let raw_copy = raw_speech.clone();
+        let mut blocked_reason = None;
         let speech = raw_speech.and_then(|raw| {
             let mut history = self.mod_history.lock().unwrap_or_else(|e| e.into_inner());
             match moderation::moderate_speech(&raw, word_filter, &mut history, now) {
@@ -235,14 +326,31 @@ impl MascotService {
                 }
                 Err(reason) => {
                     tracing::warn!(?reason, "mascot speech blocked by moderation");
+                    blocked_reason = Some(format!("{reason:?}"));
                     None
                 }
             }
         });
-        if action.is_none() && mood.is_none() && prop.is_none() && speech.is_none() {
-            return vec![];
+        let final_speech = speech.as_ref().map(|s| s.text.clone());
+        let mut out = Vec::new();
+        if action.is_some() || mood.is_some() || prop.is_some() || speech.is_some() {
+            out.push(Event::MascotDirect { action, mood, prop, speech });
         }
-        return vec![Event::MascotDirect { action, mood, prop, speech }];
+        if !out.is_empty() || blocked_reason.is_some() || tokens.is_some() {
+            out.push(self.record_telemetry(
+                source,
+                summary,
+                context,
+                action,
+                mood,
+                prop,
+                raw_copy,
+                final_speech,
+                blocked_reason,
+                tokens,
+            ));
+        }
+        return out;
     }
 
     /// Events to publish right away; queued actions come out of `poll` later.
@@ -301,7 +409,22 @@ pub fn spawn(rt: &Runtime) {
                 ev = events.recv() => match ev {
                     Ok(event) => {
                         if let Some(action) = reaction(&event) {
-                            for e in rt.mascot.submit(action, Source::Reaction, Instant::now()) {
+                            let mut published = rt.mascot.submit(action, Source::Reaction, Instant::now());
+                            if !published.is_empty() {
+                                published.push(rt.mascot.record_telemetry(
+                                    MascotDecisionSource::StreamReaction,
+                                    format!("Stream event triggered {action:?}"),
+                                    Some(format!("{event:?}").chars().take(240).collect()),
+                                    Some(action),
+                                    None,
+                                    None,
+                                    None,
+                                    None,
+                                    None,
+                                    None,
+                                ));
+                            }
+                            for e in published {
                                 rt.bus.publish(e);
                             }
                         }
@@ -432,7 +555,11 @@ mod tests {
         assert_eq!(svc.state().prop, MascotProp::Coffee);
 
         let blocked = svc.direct(None, None, None, Some("!jump".into()), &[], Instant::now());
-        assert!(blocked.is_empty());
+        assert!(!blocked.iter().any(|e| matches!(e, Event::MascotDirect { .. })));
+        assert!(matches!(
+            blocked.last(),
+            Some(Event::MascotTelemetry { entry }) if entry.blocked_reason.is_some()
+        ));
 
         let allowed = svc.direct(
             Some(MascotAction::Drink),
@@ -442,7 +569,7 @@ mod tests {
             &[],
             Instant::now(),
         );
-        assert_eq!(allowed.len(), 1);
+        assert_eq!(allowed.len(), 2);
         assert_eq!(svc.state().prop, MascotProp::WaterBottle);
     }
 }

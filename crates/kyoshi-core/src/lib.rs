@@ -36,7 +36,9 @@ pub use health::{HealthFix, HealthItem, HealthState, HealthStatus};
 pub use hud::{HudAlign, HudLayout, HudWidgetConfig, HudWidgetId, HudZone};
 pub use logs::{CommandLine, DaemonLine, LogLevel, LogQuery, LogResult, SummaryLine, TranscriptLine};
 pub use session::{PreviousSession, SessionId, SessionInfo, SessionSource, SessionState, SessionStatus, SessionSummary};
-pub use mascot::{MascotAction, MascotMood, MascotProp, MascotSpeech, MascotState};
+pub use mascot::{
+    MascotAction, MascotDecisionSource, MascotMood, MascotProp, MascotSpeech, MascotState, MascotTelemetryEntry,
+};
 pub use quota::QuotaState;
 pub use obs::{ObsAction, ObsState, ObsStatus};
 pub use notice::{Notice, NoticeId, NoticeMode};
@@ -50,7 +52,7 @@ pub use youtube::{YoutubeState, YoutubeStatus};
 pub use todo::{Task, TaskId, TodoList};
 
 /// Bumped on any breaking change to the socket protocol.
-pub const PROTOCOL_VERSION: u32 = 4;
+pub const PROTOCOL_VERSION: u32 = 5;
 
 #[cfg(test)]
 mod tests {

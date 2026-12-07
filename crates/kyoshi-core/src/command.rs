@@ -73,6 +73,7 @@ pub enum Command {
     MascotSetProp { prop: MascotProp },
     MascotSetMood { mood: MascotMood },
     SetMascotModel { model: String },
+    ClearMascotTelemetry,
     Obs { action: ObsAction },
     /// Deletes a chat message on YouTube through the bot (moderator) account; costs quota.
     DeleteMessage { message_id: String },

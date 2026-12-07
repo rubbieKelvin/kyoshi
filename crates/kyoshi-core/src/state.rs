@@ -152,6 +152,17 @@ impl StateSnapshot {
                     self.mascot.prop = *p;
                 }
             }
+            Event::MascotTelemetry { entry } => {
+                if self.mascot.telemetry.iter().any(|t| t.id == entry.id) {
+                    return;
+                }
+                self.mascot.telemetry.push(entry.clone());
+                if self.mascot.telemetry.len() > crate::mascot::MAX_MASCOT_TELEMETRY {
+                    let excess = self.mascot.telemetry.len() - crate::mascot::MAX_MASCOT_TELEMETRY;
+                    self.mascot.telemetry.drain(..excess);
+                }
+            }
+            Event::MascotTelemetryCleared => self.mascot.telemetry.clear(),
             Event::QuotaChanged { state } => self.quota = *state,
             Event::ObsChanged { state } => self.obs = state.clone(),
             Event::YoutubeChanged { state } => self.youtube = state.clone(),

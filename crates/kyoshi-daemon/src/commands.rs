@@ -253,7 +253,21 @@ pub async fn effects(rt: &Runtime, help: &str, run: &Run<Builtin>) -> Vec<Effect
         Builtin::PomoPause => return pomo(rt, PomodoroAction::Pause),
         Builtin::PomoSkip => return pomo(rt, PomodoroAction::Skip),
         Builtin::Mascot(action) => {
-            let events = rt.mascot.submit(action, crate::mascot::Source::Chat, Instant::now());
+            let mut events = rt.mascot.submit(action, crate::mascot::Source::Chat, Instant::now());
+            if !events.is_empty() {
+                events.push(rt.mascot.record_telemetry(
+                    kyoshi_core::MascotDecisionSource::ChatCommand,
+                    format!("Viewer ran !{}", run.name),
+                    Some(format!("{}: !{} {}", run.user, run.name, run.args).trim().to_string()),
+                    Some(action),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ));
+            }
             return events.into_iter().map(Effect::Event).collect();
         }
         Builtin::Custom(i) => return custom_effects(rt, i).await,
@@ -604,7 +618,10 @@ mod tests {
         let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
         let run = |action| Run { name: "x".into(), action, args: String::new(), user: "u".into() };
         let jump = effects(&rt, "", &run(Builtin::Mascot(MascotAction::Jump))).await;
-        assert_eq!(jump, [Effect::Event(Event::MascotPlay { action: MascotAction::Jump })]);
+        assert!(matches!(
+            jump.as_slice(),
+            [Effect::Event(Event::MascotPlay { action: MascotAction::Jump }), Effect::Event(Event::MascotTelemetry { .. })]
+        ));
         let wave = effects(&rt, "", &run(Builtin::Mascot(MascotAction::Wave))).await;
         assert!(wave.is_empty(), "inside the shared gap, so queued");
 

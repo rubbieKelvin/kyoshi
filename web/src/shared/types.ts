@@ -1,5 +1,5 @@
 // Mirrors kyoshi-core's serde output. Keep in sync with crates/kyoshi-core and bump PROTOCOL_VERSION there.
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 export type Role = "everyone" | "member" | "moderator" | "owner";
 
@@ -186,6 +186,30 @@ export interface MascotSpeech {
   mood: MascotMood;
 }
 
+export type MascotDecisionSource =
+  | "ai_director"
+  | "local_transcript"
+  | "local_chat"
+  | "chat_command"
+  | "stream_reaction"
+  | "manual";
+
+export interface MascotTelemetryEntry {
+  id: number;
+  at_ms: number;
+  source: MascotDecisionSource;
+  summary: string;
+  context: string | null;
+  action: MascotAction | null;
+  mood: MascotMood | null;
+  prop: MascotProp | null;
+  raw_speech: string | null;
+  final_speech: string | null;
+  blocked_reason: string | null;
+  tokens_in: number | null;
+  tokens_out: number | null;
+}
+
 export interface MascotState {
   enabled: boolean;
   ai_enabled: boolean;
@@ -193,6 +217,7 @@ export interface MascotState {
   mood: MascotMood;
   prop: MascotProp;
   model: string;
+  telemetry: MascotTelemetryEntry[];
 }
 
 export interface QuotaState {
@@ -450,6 +475,7 @@ export type Command =
   | { type: "mascot_set_prop"; prop: MascotProp }
   | { type: "mascot_set_mood"; mood: MascotMood }
   | { type: "set_mascot_model"; model: string }
+  | { type: "clear_mascot_telemetry" }
   | { type: "obs"; action: ObsAction }
   | { type: "delete_message"; message_id: string }
   | { type: "update_command"; name: string; patch: CommandPatch }
@@ -569,6 +595,8 @@ export type KyoshiEvent =
       prop: MascotProp | null;
       speech: MascotSpeech | null;
     }
+  | { type: "mascot_telemetry"; entry: MascotTelemetryEntry }
+  | { type: "mascot_telemetry_cleared" }
   | { type: "summary_changed"; state: SummaryState }
   | { type: "quota_changed"; state: QuotaState }
   | { type: "obs_changed"; state: ObsState }

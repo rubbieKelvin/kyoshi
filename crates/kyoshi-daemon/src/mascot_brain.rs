@@ -4,7 +4,7 @@
 use crate::auth::SECRET_DEEPSEEK;
 use crate::runtime::Runtime;
 use crate::summary::{DeepSeek, SummariseError};
-use kyoshi_core::{ChatMessage, Event, MascotAction, MascotMood, MascotProp, MessageKind};
+use kyoshi_core::{ChatMessage, Event, MascotAction, MascotDecisionSource, MascotMood, MascotProp, MessageKind};
 use serde::Deserialize;
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -292,7 +292,14 @@ impl Buffers {
     }
 }
 
-fn apply_local(rt: &Runtime, bufs: &mut Buffers, reaction: LocalReaction, now: Instant) {
+fn apply_local(
+    rt: &Runtime,
+    bufs: &mut Buffers,
+    source: MascotDecisionSource,
+    trigger_context: String,
+    reaction: LocalReaction,
+    now: Instant,
+) {
     let can_action = bufs
         .last_local_action
         .is_none_or(|t| now.saturating_duration_since(t) >= LOCAL_ACTION_COOLDOWN);
@@ -311,7 +318,23 @@ fn apply_local(rt: &Runtime, bufs: &mut Buffers, reaction: LocalReaction, now: I
     if prop.is_some() {
         bufs.last_local_prop = Some(now);
     }
-    let events = rt.mascot.direct(action, reaction.mood, prop, None, &[], now);
+    let summary = match source {
+        MascotDecisionSource::LocalTranscript => "Keyword match in voice transcript",
+        MascotDecisionSource::LocalChat => "Keyword match in chat",
+        _ => "Local reaction",
+    };
+    let events = rt.mascot.direct_tracked(
+        source,
+        summary,
+        Some(trigger_context),
+        action,
+        reaction.mood,
+        prop,
+        None,
+        &[],
+        None,
+        now,
+    );
     for e in events {
         rt.bus.publish(e);
     }
@@ -369,18 +392,43 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
     );
     bufs.last_ai_call = Some(now);
 
-    let (raw, _usage) = match deepseek.complete_json(MASCOT_SYSTEM_PROMPT, &prompt, 0.7, 220).await {
+    let (raw, usage) = match deepseek.complete_json(MASCOT_SYSTEM_PROMPT, &prompt, 0.7, 220).await {
         Ok(r) => r,
         Err(SummariseError::NoKey) => return,
         Err(e) => {
             tracing::warn!("mascot ai director failed: {e}");
+            rt.bus.publish(rt.mascot.record_telemetry(
+                MascotDecisionSource::AiDirector,
+                format!("AI call failed: {e}"),
+                Some(prompt),
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+                None,
+            ));
             return;
         }
     };
+    let tokens = Some((usage.input_hit + usage.input_miss, usage.output));
     let directive = match parse_ai_directive(&raw) {
         Ok(d) => d,
         Err(e) => {
             tracing::warn!("mascot ai invalid json: {e}");
+            rt.bus.publish(rt.mascot.record_telemetry(
+                MascotDecisionSource::AiDirector,
+                format!("AI returned invalid JSON: {e}"),
+                Some(prompt),
+                None,
+                None,
+                None,
+                Some(raw),
+                None,
+                Some("InvalidJson".into()),
+                tokens,
+            ));
             return;
         }
     };
@@ -388,7 +436,18 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
     let mood = directive.mood.as_deref().and_then(parse_mood);
     let prop = directive.prop.as_deref().and_then(parse_prop);
     let word_filter = rt.storage.word_filter().await.unwrap_or_default();
-    let events = rt.mascot.direct(action, mood, prop, directive.speak, &word_filter, Instant::now());
+    let events = rt.mascot.direct_tracked(
+        MascotDecisionSource::AiDirector,
+        if directive.speak.is_some() { "AI directed pose & speech" } else { "AI directed pose/state" },
+        Some(prompt),
+        action,
+        mood,
+        prop,
+        directive.speak,
+        &word_filter,
+        tokens,
+        Instant::now(),
+    );
     for e in events {
         rt.bus.publish(e);
     }
@@ -413,7 +472,8 @@ pub fn spawn(rt: &Runtime) {
                     Ok(Event::ChatMessage { message }) => {
                         bufs.push_chat(&message.author.name, &message.text);
                         if let Some(reaction) = local_chat_reaction(&message) {
-                            apply_local(&rt, &mut bufs, reaction, Instant::now());
+                            let ctx = format!("{}: {}", message.author.name, message.text);
+                            apply_local(&rt, &mut bufs, MascotDecisionSource::LocalChat, ctx, reaction, Instant::now());
                         }
                     }
                     Ok(_) => {}
@@ -424,7 +484,14 @@ pub fn spawn(rt: &Runtime) {
                     Ok(segment) => {
                         bufs.push_transcript(&segment.text);
                         if let Some(reaction) = local_transcript_reaction(&segment.text) {
-                            apply_local(&rt, &mut bufs, reaction, Instant::now());
+                            apply_local(
+                                &rt,
+                                &mut bufs,
+                                MascotDecisionSource::LocalTranscript,
+                                segment.text.clone(),
+                                reaction,
+                                Instant::now(),
+                            );
                         }
                     }
                     Err(RecvError::Lagged(_)) => {}

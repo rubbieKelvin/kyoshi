@@ -54,28 +54,79 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         Command::ClearNotices => return publish(rt, notices::clear(&rt.storage, rt.sessions.id().await?).await?),
         Command::Pomodoro { action } => return publish(rt, rt.pomodoro.apply(action, notices::now_ms())),
         Command::PlayMascot { action } => {
-            return publish(rt, rt.mascot.submit(action, crate::mascot::Source::Test, std::time::Instant::now()));
+            let mut events = rt.mascot.submit(action, crate::mascot::Source::Test, std::time::Instant::now());
+            if !events.is_empty() {
+                events.push(rt.mascot.record_telemetry(
+                    kyoshi_core::MascotDecisionSource::Manual,
+                    format!("Triggered {action:?}"),
+                    None,
+                    Some(action),
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                    None,
+                ));
+            }
+            return publish(rt, events);
         }
         Command::SetMascotEnabled { enabled } => return publish(rt, rt.mascot.set_enabled(&rt.storage, enabled).await?),
         Command::SetMascotAiEnabled { enabled } => return publish(rt, rt.mascot.set_ai_enabled(&rt.storage, enabled).await?),
         Command::SetBrbMode { enabled } => return publish(rt, rt.mascot.set_brb_mode(enabled)),
         Command::MascotSpeak { text, mood, prop } => {
             let word_filter = rt.storage.word_filter().await.unwrap_or_default();
-            let events = rt.mascot.direct(None, mood, prop, Some(text), &word_filter, std::time::Instant::now());
-            if events.is_empty() {
+            let events = rt.mascot.direct_tracked(
+                kyoshi_core::MascotDecisionSource::Manual,
+                "Dashboard manual speech",
+                Some(text.clone()),
+                None,
+                mood,
+                prop,
+                Some(text),
+                &word_filter,
+                None,
+                std::time::Instant::now(),
+            );
+            let has_direct = events.iter().any(|e| matches!(e, Event::MascotDirect { .. }));
+            publish(rt, events)?;
+            if !has_direct {
                 return Err(CommandError::Invalid { reason: "speech blocked by moderation or empty".into() });
             }
-            return publish(rt, events);
+            return Ok(());
         }
         Command::MascotSetProp { prop } => {
-            let events = rt.mascot.direct(None, None, Some(prop), None, &[], std::time::Instant::now());
+            let events = rt.mascot.direct_tracked(
+                kyoshi_core::MascotDecisionSource::Manual,
+                format!("Summoned prop {prop:?}"),
+                None,
+                None,
+                None,
+                Some(prop),
+                None,
+                &[],
+                None,
+                std::time::Instant::now(),
+            );
             return publish(rt, events);
         }
         Command::MascotSetMood { mood } => {
-            let events = rt.mascot.direct(None, Some(mood), None, None, &[], std::time::Instant::now());
+            let events = rt.mascot.direct_tracked(
+                kyoshi_core::MascotDecisionSource::Manual,
+                format!("Set mood {mood:?}"),
+                None,
+                None,
+                Some(mood),
+                None,
+                None,
+                &[],
+                None,
+                std::time::Instant::now(),
+            );
             return publish(rt, events);
         }
         Command::SetMascotModel { model } => return publish(rt, rt.mascot.set_model(&rt.storage, model).await?),
+        Command::ClearMascotTelemetry => return publish(rt, vec![rt.mascot.clear_telemetry()]),
         Command::Obs { action } => return rt.obs.run(&action).await,
         Command::DeleteMessage { message_id } => {
             if !rt.storage.message_exists(&message_id).await? {
