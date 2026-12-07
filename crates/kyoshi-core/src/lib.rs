@@ -7,6 +7,7 @@ pub mod command;
 pub mod commands;
 pub mod event;
 pub mod health;
+pub mod hud;
 pub mod logs;
 pub mod mascot;
 pub mod notice;
@@ -32,6 +33,7 @@ pub use command::{Command, ModerationAction};
 pub use event::Event;
 pub use pomodoro::{PomodoroAction, PomodoroPhase, PomodoroState, PomodoroStatus};
 pub use health::{HealthFix, HealthItem, HealthState, HealthStatus};
+pub use hud::{HudAlign, HudLayout, HudWidgetConfig, HudWidgetId, HudZone};
 pub use logs::{CommandLine, DaemonLine, LogLevel, LogQuery, LogResult, SummaryLine, TranscriptLine};
 pub use session::{PreviousSession, SessionId, SessionInfo, SessionSource, SessionState, SessionStatus, SessionSummary};
 pub use mascot::{MascotAction, MascotState};
@@ -48,7 +50,7 @@ pub use youtube::{YoutubeState, YoutubeStatus};
 pub use todo::{Task, TaskId, TodoList};
 
 /// Bumped on any breaking change to the socket protocol.
-pub const PROTOCOL_VERSION: u32 = 2;
+pub const PROTOCOL_VERSION: u32 = 3;
 
 #[cfg(test)]
 mod tests {

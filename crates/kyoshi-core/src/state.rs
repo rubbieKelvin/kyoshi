@@ -4,6 +4,7 @@ use crate::commands::CommandInfo;
 use crate::session::SessionState;
 use crate::event::Event;
 use crate::health::HealthState;
+use crate::hud::HudLayout;
 use crate::mascot::MascotState;
 use crate::obs::ObsState;
 use crate::pomodoro::PomodoroState;
@@ -58,6 +59,7 @@ pub struct StateSnapshot {
     pub voice: VoiceState,
     pub health: HealthState,
     pub theme: Theme,
+    pub hud: HudLayout,
     pub info: DaemonInfo,
     pub commands: Vec<CommandInfo>,
     pub settings: Vec<SettingInfo>,
@@ -145,6 +147,7 @@ impl StateSnapshot {
             Event::VoiceChanged { state } => self.voice = state.clone(),
             Event::HealthChanged { state } => self.health = state.clone(),
             Event::ThemeChanged { theme } => self.theme = theme.clone(),
+            Event::HudLayoutChanged { layout } => self.hud = layout.clone(),
             Event::CommandsChanged { commands } => self.commands = commands.clone(),
             Event::AuthChanged { auth } => self.auth = auth.clone(),
             Event::SecretsChanged { secrets } => self.secrets = *secrets,

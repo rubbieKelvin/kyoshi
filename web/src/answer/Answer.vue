@@ -1,20 +1,25 @@
 <script setup lang="ts">
-import { ref } from "vue";
-import { useKyoshi } from "../shared/socket";
-import type { Answer } from "../shared/types";
+import { onBeforeUnmount, ref } from "vue";
+import { useKyoshi, type Kyoshi } from "../shared/socket";
+import type { Answer, KyoshiEvent } from "../shared/types";
 import { asOf, heading } from "./view";
 
+const props = defineProps<{ kyoshi?: Kyoshi }>();
 const current = ref<Answer | null>(null);
 let hideTimer: ReturnType<typeof setTimeout> | undefined;
 
-useKyoshi({
-  onEvent(e) {
-    if (e.type !== "answer_shown") return;
-    current.value = e.answer;
-    clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => (current.value = null), e.answer.seconds * 1000);
-  },
-});
+function onEvent(e: KyoshiEvent) {
+  if (e.type !== "answer_shown") return;
+  current.value = e.answer;
+  clearTimeout(hideTimer);
+  hideTimer = setTimeout(() => (current.value = null), e.answer.seconds * 1000);
+}
+
+if (!props.kyoshi) {
+  useKyoshi({ onEvent });
+}
+const unsub = props.kyoshi?.subscribe(onEvent);
+onBeforeUnmount(() => unsub?.());
 </script>
 
 <template>

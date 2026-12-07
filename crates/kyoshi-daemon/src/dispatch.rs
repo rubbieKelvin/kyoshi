@@ -71,6 +71,16 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
         Command::DeleteCustomCommand { name } => return publish_commands(rt, rt.commands.edit(Edit::Delete(name))),
         Command::SetSetting { key, value } => return rt.settings.set(&key, value),
         Command::ResetSetting { key } => return rt.settings.reset(&key),
+        Command::SetHudLayout { layout } => {
+            let layout = layout.normalized();
+            rt.storage.set_hud_layout(&layout).await?;
+            return publish(rt, vec![Event::HudLayoutChanged { layout }]);
+        }
+        Command::ResetHudLayout => {
+            let layout = kyoshi_core::HudLayout::default();
+            rt.storage.set_hud_layout(&layout).await?;
+            return publish(rt, vec![Event::HudLayoutChanged { layout }]);
+        }
         Command::SetSecret { kind, value } => return signin::set_secret(rt, kind, value),
         Command::ClearSecret { kind } => return signin::clear_secret(rt, kind),
         Command::SignIn { account } => return signin::sign_in(rt, account),
@@ -427,5 +437,22 @@ mod tests {
         assert!(matches!(sub.try_recv().unwrap(), Event::TaskAdded { .. }));
         assert!(matches!(sub.try_recv().unwrap(), Event::TaskActivated { id: Some(_) }));
         assert_eq!(execute(&rt, Command::CompleteTask { id: TaskId(999) }).await, Err(CommandError::NotFound));
+    }
+
+    #[tokio::test]
+    async fn hud_layout_commands_persist_and_publish() {
+        let rt = rt_with_message().await;
+        let mut sub = rt.bus.subscribe();
+        let mut custom = kyoshi_core::HudLayout::default();
+        custom.padding_px = 40;
+        custom.widgets[0].zone = kyoshi_core::HudZone::TopLeft;
+        execute(&rt, Command::SetHudLayout { layout: custom.clone() }).await.unwrap();
+        let Event::HudLayoutChanged { layout } = sub.try_recv().unwrap() else { panic!() };
+        assert_eq!(layout.padding_px, 40);
+        assert_eq!(rt.snapshot().await.unwrap().hud, layout);
+
+        execute(&rt, Command::ResetHudLayout).await.unwrap();
+        let Event::HudLayoutChanged { layout: reset } = sub.try_recv().unwrap() else { panic!() };
+        assert_eq!(reset, kyoshi_core::HudLayout::default());
     }
 }

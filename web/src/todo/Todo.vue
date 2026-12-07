@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from "vue";
-import { useKyoshi } from "../shared/socket";
+import { computed, onBeforeUnmount, reactive, watch } from "vue";
+import { useKyoshi, type Kyoshi } from "../shared/socket";
+import type { KyoshiEvent } from "../shared/types";
 import { newlyDone, selectItems } from "./view";
+
+const props = defineProps<{ kyoshi?: Kyoshi }>();
 
 const EXPAND_FALLBACK_S = 10;
 const HIGHLIGHT_MS = 3000;
@@ -13,19 +16,21 @@ const lingering = reactive(new Set<number>());
 let expandTimer: ReturnType<typeof setTimeout> | undefined;
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 
-const { state } = useKyoshi({
-  onEvent(e) {
-    if (e.type === "todo_expanded") {
-      ui.expanded = true;
-      clearTimeout(expandTimer);
-      expandTimer = setTimeout(() => (ui.expanded = false), (e.seconds || EXPAND_FALLBACK_S) * 1000);
-    } else if (e.type === "task_highlighted") {
-      ui.highlighted = e.id;
-      clearTimeout(highlightTimer);
-      highlightTimer = setTimeout(() => (ui.highlighted = null), HIGHLIGHT_MS);
-    }
-  },
-});
+function onEvent(e: KyoshiEvent) {
+  if (e.type === "todo_expanded") {
+    ui.expanded = true;
+    clearTimeout(expandTimer);
+    expandTimer = setTimeout(() => (ui.expanded = false), (e.seconds || EXPAND_FALLBACK_S) * 1000);
+  } else if (e.type === "task_highlighted") {
+    ui.highlighted = e.id;
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => (ui.highlighted = null), HIGHLIGHT_MS);
+  }
+}
+
+const { state } = props.kyoshi ?? useKyoshi({ onEvent });
+const unsub = props.kyoshi?.subscribe(onEvent);
+onBeforeUnmount(() => unsub?.());
 
 // Keep tasks that were just ticked off on screen long enough to play the tick animation.
 const seen = new Map<number, boolean>();

@@ -1,6 +1,7 @@
 use crate::accounts::{AuthAccount, Secret, SecretKind};
 use crate::chat::{MessageKind, Role};
 use crate::commands::{CommandPatch, CustomCommandSpec};
+use crate::hud::HudLayout;
 use crate::mascot::MascotAction;
 use crate::notice::{NoticeId, NoticeMode};
 use crate::obs::ObsAction;
@@ -71,6 +72,10 @@ pub enum Command {
     SetSetting { key: String, value: SettingValue },
     /// Removes a key from the config file so its default applies again.
     ResetSetting { key: String },
+    /// Updates the unified HUD overlay layout and broadcasts it to connected overlays.
+    SetHudLayout { layout: HudLayout },
+    /// Resets the unified HUD overlay layout back to defaults.
+    ResetHudLayout,
     /// Stores a secret in the macOS Keychain. It is never sent back; only whether it is set is.
     SetSecret { kind: SecretKind, value: Secret },
     ClearSecret { kind: SecretKind },

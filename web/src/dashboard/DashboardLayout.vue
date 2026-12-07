@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   History,
   LayoutDashboard,
+  LayoutGrid,
   Menu,
   MessageSquare,
   Mic,
@@ -52,6 +53,7 @@ const streamNav = [
   { to: "/", label: "Overview", icon: LayoutDashboard },
   { to: "/chat", label: "Chat", icon: MessageSquare },
   { to: "/tools", label: "Stream Tools", icon: Wrench },
+  { to: "/hud", label: "HUD Layout", icon: LayoutGrid },
 ];
 
 const kyoshiNav = [

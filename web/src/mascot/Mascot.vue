@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from "vue";
-import { useKyoshi } from "../shared/socket";
+import { useKyoshi, type Kyoshi } from "../shared/socket";
+import type { KyoshiEvent } from "../shared/types";
 import { Machine } from "./machine";
 import { loadSheet } from "./load";
 import type { LoadedSheet } from "./placeholder";
+
+const props = defineProps<{ kyoshi?: Kyoshi }>();
 
 const SIZE = 160;
 const canvas = ref<HTMLCanvasElement>();
@@ -13,13 +16,16 @@ let raf = 0;
 let last = 0;
 const pending: Parameters<Machine["play"]>[0][] = [];
 
-useKyoshi({
-  onEvent(e) {
-    if (e.type !== "mascot_play") return;
-    if (machine) machine.play(e.action);
-    else pending.push(e.action);
-  },
-});
+function onEvent(e: KyoshiEvent) {
+  if (e.type !== "mascot_play") return;
+  if (machine) machine.play(e.action);
+  else pending.push(e.action);
+}
+
+if (!props.kyoshi) {
+  useKyoshi({ onEvent });
+}
+const unsub = props.kyoshi?.subscribe(onEvent);
 
 function draw(now: number) {
   const el = canvas.value;
@@ -58,7 +64,10 @@ onMounted(async () => {
   pending.splice(0).forEach((a) => machine!.play(a));
   raf = requestAnimationFrame(draw);
 });
-onBeforeUnmount(() => cancelAnimationFrame(raf));
+onBeforeUnmount(() => {
+  unsub?.();
+  cancelAnimationFrame(raf);
+});
 </script>
 
 <template>

@@ -40,7 +40,7 @@ pub fn spawn(rt: &Runtime, listener: TcpListener) {
     });
 }
 
-const SPA_ROUTES: [&str; 7] = ["", "chat", "tools", "sessions", "commands", "settings", "diagnostics"];
+const SPA_ROUTES: [&str; 8] = ["", "chat", "tools", "hud", "sessions", "commands", "settings", "diagnostics"];
 
 /// `/overlay/<name>` maps to `<name>/index.html` in the Vite build output; `/` and dashboard SPA
 /// routes serve `index.html`.

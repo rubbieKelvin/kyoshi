@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import { useKyoshi } from "../shared/socket";
+import { useKyoshi, type Kyoshi } from "../shared/socket";
+import type { KyoshiEvent } from "../shared/types";
 import { dots, formatClock, label, progress, remainingSecs } from "./view";
+
+const props = defineProps<{ kyoshi?: Kyoshi }>();
 
 const RING_R = 54;
 const CIRC = 2 * Math.PI * RING_R;
@@ -13,15 +16,16 @@ onBeforeUnmount(() => clearInterval(timer));
 
 const highlighted = ref(false);
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
-const { state } = useKyoshi({
-  onEvent(e) {
-    if (e.type === "pomodoro_highlighted") {
-      highlighted.value = true;
-      clearTimeout(highlightTimer);
-      highlightTimer = setTimeout(() => (highlighted.value = false), HIGHLIGHT_MS);
-    }
-  },
-});
+function onEvent(e: KyoshiEvent) {
+  if (e.type === "pomodoro_highlighted") {
+    highlighted.value = true;
+    clearTimeout(highlightTimer);
+    highlightTimer = setTimeout(() => (highlighted.value = false), HIGHLIGHT_MS);
+  }
+}
+const { state } = props.kyoshi ?? useKyoshi({ onEvent });
+const unsub = props.kyoshi?.subscribe(onEvent);
+onBeforeUnmount(() => unsub?.());
 
 const p = computed(() => state.pomodoro);
 const clock = computed(() => formatClock(remainingSecs(p.value, now.value)));

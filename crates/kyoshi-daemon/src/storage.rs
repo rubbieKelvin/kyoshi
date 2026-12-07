@@ -1,6 +1,6 @@
 use kyoshi_core::{
-    Author, ChatEntry, ChatMessage, MessageKind, Notice, NoticeId, NoticeMode, Platform, SessionId, SessionInfo,
-    SessionSource, SessionStatus, Task, TaskId, TodoList,
+    Author, ChatEntry, ChatMessage, HudLayout, MessageKind, Notice, NoticeId, NoticeMode, Platform, SessionId,
+    SessionInfo, SessionSource, SessionStatus, Task, TaskId, TodoList,
 };
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
@@ -8,6 +8,7 @@ use std::path::Path;
 
 const KEY_WORD_FILTER: &str = "word_filter";
 const KEY_MASCOT: &str = "mascot_enabled";
+const KEY_HUD_LAYOUT: &str = "hud_layout";
 
 #[derive(Debug, thiserror::Error)]
 pub enum StorageError {
@@ -712,6 +713,19 @@ impl Storage {
 
     pub async fn set_mascot_enabled(&self, enabled: bool) -> Result<()> {
         return self.put_state(KEY_MASCOT, Some(if enabled { "1" } else { "0" }.to_string())).await;
+    }
+
+    pub async fn hud_layout(&self) -> Result<HudLayout> {
+        return match self.get_state(KEY_HUD_LAYOUT).await? {
+            Some(s) => Ok(serde_json::from_str::<HudLayout>(&s)?.normalized()),
+            None => Ok(HudLayout::default()),
+        };
+    }
+
+    pub async fn set_hud_layout(&self, layout: &HudLayout) -> Result<()> {
+        return self
+            .put_state(KEY_HUD_LAYOUT, Some(serde_json::to_string(&layout.clone().normalized())?))
+            .await;
     }
 
     async fn get_state(&self, key: &str) -> Result<Option<String>> {

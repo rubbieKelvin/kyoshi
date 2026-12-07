@@ -85,6 +85,7 @@ const fixLabel = (fix: HealthFix) => {
 };
 
 const overlays = [
+  { name: "hud", label: "Unified HUD (All Overlays)" },
   { name: "chat", label: "Chat Overlay" },
   { name: "todo", label: "To-Do List" },
   { name: "ticker", label: "Notice Ticker" },

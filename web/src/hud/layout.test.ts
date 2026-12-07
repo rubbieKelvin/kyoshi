@@ -1,0 +1,62 @@
+import { describe, expect, it } from "vitest";
+import { defaultHudLayout } from "../shared/reducer";
+import { HUD_ZONES, alignToFlex, widgetBoxStyle, widgetsInZone, zoneBoxStyle } from "./layout";
+
+describe("HUD layout helpers", () => {
+  it("lists all 9 zones in 3x3 order", () => {
+    expect(HUD_ZONES).toEqual([
+      "top_left",
+      "top_center",
+      "top_right",
+      "middle_left",
+      "center",
+      "middle_right",
+      "bottom_left",
+      "bottom_center",
+      "bottom_right",
+    ]);
+  });
+
+  it("filters disabled widgets and sorts zone widgets by order", () => {
+    const layout = defaultHudLayout();
+    const todo = layout.widgets.find((w) => w.id === "todo")!;
+    const pomo = layout.widgets.find((w) => w.id === "pomodoro")!;
+    const mascot = layout.widgets.find((w) => w.id === "mascot")!;
+
+    todo.zone = "top_left";
+    todo.order = 2;
+    pomo.zone = "top_left";
+    pomo.order = 1;
+    mascot.zone = "top_left";
+    mascot.enabled = false;
+
+    const list = widgetsInZone(layout, "top_left");
+    expect(list.map((w) => w.id)).toEqual(["pomodoro", "todo"]);
+  });
+
+  it("maps alignment and zone box flex properties", () => {
+    const layout = defaultHudLayout();
+    expect(alignToFlex("start")).toBe("flex-start");
+    expect(alignToFlex("center")).toBe("center");
+    expect(alignToFlex("end")).toBe("flex-end");
+
+    expect(zoneBoxStyle("bottom_right", layout)).toMatchObject({
+      justifyContent: "flex-end",
+      alignItems: "flex-end",
+      gap: "12px",
+    });
+  });
+
+  it("computes widget box styles for scale and dimensions", () => {
+    const layout = defaultHudLayout();
+    const chat = layout.widgets.find((w) => w.id === "chat")!;
+    chat.scale_percent = 120;
+    chat.align = "end";
+    const style = widgetBoxStyle(chat);
+    expect(style.alignSelf).toBe("flex-end");
+    expect(style.zoom).toBe("1.2");
+    expect(style.width).toBe("380px");
+    expect(style.height).toBe("420px");
+    expect(style.maxHeight).toBe("420px");
+  });
+});

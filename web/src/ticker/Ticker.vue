@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
-import { useKyoshi } from "../shared/socket";
+import { useKyoshi, type Kyoshi } from "../shared/socket";
 import { loopSeconds, marqueeText, rotationIndex, splitNotices } from "./lanes";
 
-const { state } = useKyoshi();
+const props = defineProps<{ kyoshi?: Kyoshi }>();
+const { state } = props.kyoshi ?? useKyoshi();
 const now = ref(Date.now());
 const timer = setInterval(() => (now.value = Date.now()), 1000);
 onBeforeUnmount(() => clearInterval(timer));

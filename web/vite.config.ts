@@ -22,6 +22,7 @@ export default defineConfig({
         pomodoro: resolve(import.meta.dirname, "pomodoro/index.html"),
         ticker: resolve(import.meta.dirname, "ticker/index.html"),
         answer: resolve(import.meta.dirname, "answer/index.html"),
+        hud: resolve(import.meta.dirname, "hud/index.html"),
       },
     },
   },

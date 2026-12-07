@@ -2,6 +2,7 @@ use crate::chat::ChatMessage;
 use crate::accounts::{AuthState, SecretsState};
 use crate::commands::CommandInfo;
 use crate::health::HealthState;
+use crate::hud::HudLayout;
 use crate::mascot::MascotAction;
 use crate::notice::{Notice, NoticeId};
 use crate::obs::ObsState;
@@ -55,6 +56,7 @@ pub enum Event {
     SummaryChanged { state: SummaryState },
     HealthChanged { state: HealthState },
     ThemeChanged { theme: Theme },
+    HudLayoutChanged { layout: HudLayout },
     /// A viewer asked `!whatsup` or `!about`; the answer is momentary, so it is not in the snapshot.
     AnswerShown { answer: Answer },
     /// The effective chat commands changed (edited in the app or in the config file).

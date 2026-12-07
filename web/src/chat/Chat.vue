@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { useKyoshi } from "../shared/socket";
+import { useKyoshi, type Kyoshi } from "../shared/socket";
 import type { ChatEntry } from "../shared/types";
 import { pinnedEntry, tierColor, visibleEntries } from "./visibility";
 
-const { state } = useKyoshi();
+const props = defineProps<{ kyoshi?: Kyoshi }>();
+const { state } = props.kyoshi ?? useKyoshi();
 const entries = computed(() => visibleEntries(state));
 const pinned = computed(() => pinnedEntry(state));
 

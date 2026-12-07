@@ -22,6 +22,7 @@ export interface Kyoshi {
   clearError: () => void;
   sendCommand: (command: Command) => Promise<void>;
   runQuery: <T extends LogResult = LogResult>(query: LogQuery) => Promise<T>;
+  subscribe: (listener: (event: KyoshiEvent) => void) => () => void;
 }
 
 // Keeps the last known state while disconnected so a stream never flashes empty.
@@ -57,6 +58,7 @@ export function useKyoshi({
 
   const pendingResponses = new Map<number, { resolve: () => void; reject: (err: Error) => void }>();
   const pendingQueries = new Map<number, { resolve: (res: LogResult) => void; reject: (err: Error) => void }>();
+  const listeners = new Set<(event: KyoshiEvent) => void>();
 
   const rejectAllPending = (reason: string) => {
     for (const p of pendingResponses.values()) p.reject(new Error(reason));
@@ -88,6 +90,7 @@ export function useKyoshi({
           applyEvent(state, msg.event);
           if (applyThemeVars && msg.event.type === "theme_changed") applyTheme(msg.event.theme);
           onEvent?.(msg.event);
+          for (const listener of listeners) listener(msg.event);
           return;
         case "response": {
           const p = pendingResponses.get(msg.id);
@@ -160,7 +163,14 @@ export function useKyoshi({
     lastError.value = null;
   };
 
-  return { state, connected, lastError, clearError, sendCommand, runQuery };
+  const subscribe = (listener: (event: KyoshiEvent) => void): (() => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
+  };
+
+  return { state, connected, lastError, clearError, sendCommand, runQuery, subscribe };
 }
 
 let sharedDashboardClient: Kyoshi | null = null;

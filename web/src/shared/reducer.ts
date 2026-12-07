@@ -1,5 +1,20 @@
 import { DEFAULT_THEME } from "./theme";
-import type { KyoshiEvent, SessionState, StateSnapshot } from "./types";
+import type { HudLayout, KyoshiEvent, SessionState, StateSnapshot } from "./types";
+
+export function defaultHudLayout(): HudLayout {
+  return {
+    padding_px: 24,
+    gap_px: 12,
+    widgets: [
+      { id: "chat", enabled: true, zone: "bottom_left", align: "start", order: 0, scale_percent: 100, width_px: 380, max_height_px: 420 },
+      { id: "todo", enabled: true, zone: "top_left", align: "start", order: 0, scale_percent: 100, width_px: null, max_height_px: null },
+      { id: "ticker", enabled: true, zone: "top_center", align: "center", order: 0, scale_percent: 100, width_px: 900, max_height_px: null },
+      { id: "pomodoro", enabled: true, zone: "top_right", align: "end", order: 0, scale_percent: 100, width_px: null, max_height_px: null },
+      { id: "mascot", enabled: true, zone: "bottom_right", align: "end", order: 0, scale_percent: 100, width_px: null, max_height_px: null },
+      { id: "answer", enabled: true, zone: "bottom_center", align: "center", order: 0, scale_percent: 100, width_px: null, max_height_px: null },
+    ],
+  };
+}
 
 export const MAX_CHAT = 200;
 
@@ -38,6 +53,7 @@ export function emptySnapshot(): StateSnapshot {
     voice: { status: "idle", detail: null, restarts: 0 },
     health: { items: [], checked_at_ms: null, checking: false },
     theme: { ...DEFAULT_THEME },
+    hud: defaultHudLayout(),
     info: { overlay_port: 7878, hotkeys: { tick_task: "", start_pomodoro: "", toggle_voice: "" } },
     commands: [],
     settings: [],
@@ -118,6 +134,9 @@ export function applyEvent(snap: StateSnapshot, e: KyoshiEvent): void {
       return;
     case "theme_changed":
       snap.theme = e.theme;
+      return;
+    case "hud_layout_changed":
+      snap.hud = e.layout;
       return;
     case "mascot_enabled_changed":
       snap.mascot.enabled = e.enabled;

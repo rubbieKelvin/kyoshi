@@ -1,5 +1,5 @@
 // Mirrors kyoshi-core's serde output. Keep in sync with crates/kyoshi-core and bump PROTOCOL_VERSION there.
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 export type Role = "everyone" | "member" | "moderator" | "owner";
 
@@ -81,6 +81,38 @@ export interface Theme {
   panel_background: string;
   corner_radius: number;
   text_shadow: boolean;
+}
+
+export type HudWidgetId = "chat" | "todo" | "ticker" | "pomodoro" | "mascot" | "answer";
+
+export type HudZone =
+  | "top_left"
+  | "top_center"
+  | "top_right"
+  | "middle_left"
+  | "center"
+  | "middle_right"
+  | "bottom_left"
+  | "bottom_center"
+  | "bottom_right";
+
+export type HudAlign = "start" | "center" | "end";
+
+export interface HudWidgetConfig {
+  id: HudWidgetId;
+  enabled: boolean;
+  zone: HudZone;
+  align: HudAlign;
+  order: number;
+  scale_percent: number;
+  width_px: number | null;
+  max_height_px: number | null;
+}
+
+export interface HudLayout {
+  padding_px: number;
+  gap_px: number;
+  widgets: HudWidgetConfig[];
 }
 
 export type AnswerKind = "whatsup" | "about";
@@ -330,6 +362,7 @@ export interface StateSnapshot {
   voice: VoiceState;
   health: HealthState;
   theme: Theme;
+  hud: HudLayout;
   info: DaemonInfo;
   commands: CommandInfo[];
   settings: SettingInfo[];
@@ -367,6 +400,8 @@ export type Command =
   | { type: "delete_custom_command"; name: string }
   | { type: "set_setting"; key: string; value: SettingValue }
   | { type: "reset_setting"; key: string }
+  | { type: "set_hud_layout"; layout: HudLayout }
+  | { type: "reset_hud_layout" }
   | { type: "set_secret"; kind: SecretKind; value: string }
   | { type: "clear_secret"; kind: SecretKind }
   | { type: "sign_in"; account: AuthAccount }
@@ -464,6 +499,7 @@ export type KyoshiEvent =
   | { type: "pomodoro_highlighted" }
   | { type: "answer_shown"; answer: Answer }
   | { type: "theme_changed"; theme: Theme }
+  | { type: "hud_layout_changed"; layout: HudLayout }
   | { type: "mascot_play"; action: MascotAction }
   | { type: "mascot_enabled_changed"; enabled: boolean }
   | { type: "summary_changed"; state: SummaryState }
