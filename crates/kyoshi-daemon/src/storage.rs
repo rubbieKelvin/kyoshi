@@ -282,6 +282,7 @@ impl Storage {
     }
 
     /// Segments of a session whose start time is in `[from_ms, to_ms)`, oldest first.
+    #[allow(dead_code)]
     pub async fn transcript_between(&self, session: SessionId, from_ms: i64, to_ms: i64) -> Result<Vec<TranscriptSegment>> {
         let rows = sqlx::query("SELECT id, session_id, at_ms, text FROM transcript WHERE session_id = ? AND at_ms >= ? AND at_ms < ? ORDER BY at_ms, id")
             .bind(sid(session))
@@ -343,6 +344,7 @@ impl Storage {
     }
 
     /// The newest `limit` segments of a session, oldest first.
+    #[allow(dead_code)]
     pub async fn transcript_tail(&self, session: SessionId, limit: u32) -> Result<Vec<TranscriptSegment>> {
         let rows = sqlx::query("SELECT id, session_id, at_ms, text FROM (SELECT * FROM transcript WHERE session_id = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
             .bind(sid(session))

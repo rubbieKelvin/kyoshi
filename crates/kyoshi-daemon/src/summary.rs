@@ -269,6 +269,7 @@ pub fn age_label(at_ms: i64, now_ms: i64) -> String {
 }
 
 impl Latest {
+    #[allow(dead_code)]
     pub fn age_label(&self, now_ms: i64) -> String {
         return age_label(self.at_ms, now_ms);
     }
@@ -308,6 +309,7 @@ impl Summaries {
         return self.held().last_error.clone();
     }
 
+    #[allow(dead_code)]
     pub fn spend(&self) -> Usage {
         return self.held().spend;
     }
