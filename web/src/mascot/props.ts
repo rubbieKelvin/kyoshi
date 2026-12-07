@@ -34,7 +34,9 @@ function buildLaptop(): THREE.Group {
   lid.add(screen);
   g.add(lid);
 
-  g.position.set(0, -0.05, 0.06);
+  g.position.set(0, -0.04, 0.04);
+  g.rotation.x = 0.22;
+  g.scale.setScalar(1.35);
   return g;
 }
 
@@ -52,6 +54,7 @@ function buildComb(): THREE.Group {
     g.add(tooth);
   }
   g.rotation.z = 0.2;
+  g.scale.setScalar(1.85);
   return g;
 }
 
@@ -68,6 +71,7 @@ function buildWaterBottle(): THREE.Group {
   const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 12), capMat);
   cap.position.set(0, 0.195, 0);
   g.add(cap);
+  g.scale.setScalar(1.9);
   return g;
 }
 
@@ -85,6 +89,7 @@ function buildCoffee(): THREE.Group {
   handle.rotation.z = -Math.PI / 2;
   handle.position.set(0.055, 0.02, 0);
   g.add(handle);
+  g.scale.setScalar(1.9);
   return g;
 }
 
@@ -108,6 +113,8 @@ function buildBook(): THREE.Group {
   rightPage.position.set(0.075, 0.014, 0);
   rightPage.rotation.z = -0.22;
   g.add(rightPage);
+  g.rotation.x = 0.35;
+  g.scale.setScalar(1.55);
   return g;
 }
 
@@ -125,6 +132,7 @@ function buildMagnifyingGlass(): THREE.Group {
   const lens = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), lensMat);
   lens.position.set(0, 0.12, 0);
   g.add(lens);
+  g.scale.setScalar(1.85);
   return g;
 }
 
@@ -143,6 +151,8 @@ function buildGamepad(): THREE.Group {
   const btn = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), btnMat);
   btn.position.set(0.07, 0.04, 0.01);
   g.add(btn);
+  g.rotation.x = 0.35;
+  g.scale.setScalar(1.55);
   return g;
 }
 
@@ -163,6 +173,7 @@ function buildHeadphones(): THREE.Group {
     ring.position.set(s * 0.298, -0.04, 0);
     g.add(ring);
   }
+  g.scale.setScalar(1.3);
   return g;
 }
 
@@ -224,9 +235,11 @@ export class PropManager {
           : built.socket === "head"
             ? this.rig.headSocket
             : this.rig.chestSocket;
-    built.group.scale.setScalar(0.01);
-    parent.add(built.group);
-    this.activeMesh = built.group;
+    const container = new THREE.Group();
+    container.add(built.group);
+    container.scale.setScalar(0.01);
+    parent.add(container);
+    this.activeMesh = container;
     this.activeParent = parent;
     this.popProgress = 0;
     this.spawnSparkles(parent, 14);

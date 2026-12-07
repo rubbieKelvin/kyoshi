@@ -143,6 +143,7 @@ impl StateSnapshot {
             Event::MascotEnabledChanged { enabled } => self.mascot.enabled = *enabled,
             Event::MascotAiEnabledChanged { enabled } => self.mascot.ai_enabled = *enabled,
             Event::BrbModeChanged { enabled } => self.mascot.brb_mode = *enabled,
+            Event::MascotModelChanged { model } => self.mascot.model = model.clone(),
             Event::MascotDirect { mood, prop, .. } => {
                 if let Some(m) = mood {
                     self.mascot.mood = *m;

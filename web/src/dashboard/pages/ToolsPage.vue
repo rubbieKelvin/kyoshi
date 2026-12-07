@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-vue-next";
 import { useDashboard } from "@/shared/socket";
+import { VRM_CATALOG } from "@/mascot/vrmCatalog";
 import type { MascotAction, MascotMood, MascotProp, NoticeMode } from "@/shared/types";
 import Badge from "@/components/ui/Badge.vue";
 import Button from "@/components/ui/Button.vue";
@@ -381,6 +382,21 @@ const sendMascotSpeech = async () => {
             {{ state.mascot.brb_mode ? "Exit BRB" : "BRB" }}
           </Button>
         </form>
+
+        <div class="space-y-1.5">
+          <p class="text-xs font-medium text-muted-foreground">Character (VRM)</p>
+          <div class="flex flex-wrap gap-1.5">
+            <Button
+              v-for="vrm in VRM_CATALOG"
+              :key="vrm.file"
+              size="sm"
+              :variant="state.mascot.model === vrm.file ? 'default' : 'outline'"
+              @click="sendCommand({ type: 'set_mascot_model', model: vrm.file })"
+            >
+              {{ vrm.label }}
+            </Button>
+          </div>
+        </div>
 
         <div class="space-y-1.5">
           <p class="text-xs font-medium text-muted-foreground">Actions</p>

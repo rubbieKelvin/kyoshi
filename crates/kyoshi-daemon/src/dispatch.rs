@@ -75,6 +75,7 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             let events = rt.mascot.direct(None, Some(mood), None, None, &[], std::time::Instant::now());
             return publish(rt, events);
         }
+        Command::SetMascotModel { model } => return publish(rt, rt.mascot.set_model(&rt.storage, model).await?),
         Command::Obs { action } => return rt.obs.run(&action).await,
         Command::DeleteMessage { message_id } => {
             if !rt.storage.message_exists(&message_id).await? {

@@ -30,7 +30,11 @@ const COMPONENTS: Record<HudWidgetId, Component> = {
 </script>
 
 <template>
-  <div class="hud relative" :style="{ padding: `${layout.padding_px}px`, gap: `${layout.gap_px}px` }">
+  <div
+    class="hud relative"
+    :class="{ 'is-brb': isBrb }"
+    :style="{ padding: `${layout.padding_px}px`, gap: `${layout.gap_px}px` }"
+  >
     <Transition name="brb-fade">
       <BrbEnvironment v-if="isBrb" />
     </Transition>
@@ -63,7 +67,12 @@ const COMPONENTS: Record<HudWidgetId, Component> = {
   grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
   overflow: hidden;
 }
+.hud.is-brb {
+  background: #123524;
+}
 .zone {
+  position: relative;
+  z-index: 10;
   overflow: visible;
 }
 .widget {

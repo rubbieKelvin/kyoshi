@@ -1,4 +1,6 @@
+import type { VRM } from "@pixiv/three-vrm";
 import type * as THREE from "three";
+import type { VrmProfile } from "./vrmCatalog";
 
 export interface BoneRest {
   pos: THREE.Vector3;
@@ -8,28 +10,47 @@ export interface BoneRest {
   parentWorldQuat: THREE.Quaternion;
 }
 
+export interface FingerChain {
+  proximal?: THREE.Object3D;
+  intermediate?: THREE.Object3D;
+  distal?: THREE.Object3D;
+}
+
+export interface HandFingers {
+  thumb: FingerChain;
+  index: FingerChain;
+  middle: FingerChain;
+  ring: FingerChain;
+  little: FingerChain;
+}
+
 export interface MascotBones {
-  hips?: THREE.Bone;
-  spine?: THREE.Bone;
-  chest?: THREE.Bone;
-  neck?: THREE.Bone;
-  head?: THREE.Bone;
-  leftShoulder?: THREE.Bone;
-  leftUpperArm?: THREE.Bone;
-  leftLowerArm?: THREE.Bone;
-  leftHand?: THREE.Bone;
-  rightShoulder?: THREE.Bone;
-  rightUpperArm?: THREE.Bone;
-  rightLowerArm?: THREE.Bone;
-  rightHand?: THREE.Bone;
-  leftUpperLeg?: THREE.Bone;
-  leftLowerLeg?: THREE.Bone;
-  leftFoot?: THREE.Bone;
-  rightUpperLeg?: THREE.Bone;
-  rightLowerLeg?: THREE.Bone;
-  rightFoot?: THREE.Bone;
-  braids: THREE.Bone[];
-  bag?: THREE.Bone;
+  hips?: THREE.Object3D;
+  spine?: THREE.Object3D;
+  chest?: THREE.Object3D;
+  upperChest?: THREE.Object3D;
+  neck?: THREE.Object3D;
+  head?: THREE.Object3D;
+  leftEye?: THREE.Object3D;
+  rightEye?: THREE.Object3D;
+  leftShoulder?: THREE.Object3D;
+  leftUpperArm?: THREE.Object3D;
+  leftLowerArm?: THREE.Object3D;
+  leftHand?: THREE.Object3D;
+  rightShoulder?: THREE.Object3D;
+  rightUpperArm?: THREE.Object3D;
+  rightLowerArm?: THREE.Object3D;
+  rightHand?: THREE.Object3D;
+  leftUpperLeg?: THREE.Object3D;
+  leftLowerLeg?: THREE.Object3D;
+  leftFoot?: THREE.Object3D;
+  rightUpperLeg?: THREE.Object3D;
+  rightLowerLeg?: THREE.Object3D;
+  rightFoot?: THREE.Object3D;
+  leftFingers?: HandFingers;
+  rightFingers?: HandFingers;
+  braids: THREE.Object3D[];
+  bag?: THREE.Object3D;
 }
 
 export interface FaceControls {
@@ -51,6 +72,8 @@ export interface MascotRig {
   headSocket: THREE.Object3D;
   headTopAnchor: THREE.Object3D;
   hipsPosScale: number;
+  vrm?: VRM;
+  profile?: VrmProfile;
   mixer?: THREE.AnimationMixer;
   isExternalGlb: boolean;
   dispose: () => void;

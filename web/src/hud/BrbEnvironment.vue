@@ -1,22 +1,14 @@
 <template>
-  <div class="brb-env pointer-events-none fixed inset-0 -z-10 overflow-hidden select-none">
+  <div class="brb-env">
     <!-- Rich emerald-sage gradient sky -->
-    <div
-      class="absolute inset-0"
-      style="
-        background: radial-gradient(circle at 50% 42%, #52b788 0%, #2d6a4f 42%, #1b4332 76%, #0f291e 100%);
-      "
-    />
+    <div class="brb-sky" />
 
     <!-- Warm sunbeam halo behind centered mascot -->
-    <div
-      class="absolute left-1/2 top-1/2 h-[540px] w-[540px] -translate-x-1/2 -translate-y-1/2 rounded-full opacity-45 blur-3xl"
-      style="background: radial-gradient(circle, #b7e4c7 0%, rgba(116, 198, 157, 0.25) 48%, transparent 72%)"
-    />
+    <div class="brb-halo" />
 
     <!-- Stylized layered art hills & botanical silhouettes -->
     <svg
-      class="absolute inset-0 h-full w-full"
+      class="brb-art"
       viewBox="0 0 1920 1080"
       preserveAspectRatio="xMidYMid slice"
       fill="none"
@@ -66,11 +58,9 @@
     <span v-for="n in 14" :key="n" class="firefly" :style="fireflyStyle(n)" />
 
     <!-- Subtle BRB indicator pill at bottom center -->
-    <div class="absolute bottom-7 left-1/2 -translate-x-1/2">
-      <div
-        class="flex items-center gap-2.5 rounded-full border border-emerald-200/20 bg-emerald-950/65 px-5 py-2 text-xs font-semibold uppercase tracking-[0.22em] text-emerald-100/90 shadow-lg backdrop-blur-md"
-      >
-        <span class="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
+    <div class="brb-pill-wrap">
+      <div class="brb-pill">
+        <span class="brb-dot" />
         Be Right Back · Chat with Kyoshi
       </div>
     </div>
@@ -96,6 +86,73 @@ function fireflyStyle(n: number) {
 </script>
 
 <style scoped>
+.brb-env {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+.brb-sky {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 42%, #52b788 0%, #2d6a4f 42%, #1b4332 76%, #0f291e 100%);
+}
+
+.brb-halo {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 540px;
+  height: 540px;
+  transform: translate(-50%, -50%);
+  border-radius: 9999px;
+  opacity: 0.45;
+  filter: blur(48px);
+  background: radial-gradient(circle, #b7e4c7 0%, rgba(116, 198, 157, 0.25) 48%, transparent 72%);
+}
+
+.brb-art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.brb-pill-wrap {
+  position: absolute;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.brb-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 9999px;
+  border: 1px solid rgba(167, 243, 208, 0.24);
+  background: rgba(6, 32, 21, 0.72);
+  padding: 8px 20px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.2em;
+  color: rgba(209, 250, 229, 0.92);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(8px);
+}
+
+.brb-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background: #34d399;
+  animation: pulse-dot 1.8s ease-in-out infinite;
+}
+
 .firefly {
   position: absolute;
   border-radius: 9999px;
@@ -113,6 +170,18 @@ function fireflyStyle(n: number) {
   50% {
     transform: translateY(-22px) scale(1.2);
     opacity: 0.9;
+  }
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(0.9);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
   }
 }
 </style>

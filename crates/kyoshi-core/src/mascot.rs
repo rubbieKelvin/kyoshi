@@ -59,7 +59,9 @@ pub struct MascotSpeech {
     pub mood: MascotMood,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub const DEFAULT_MASCOT_MODEL: &str = "AstroNacho_VRM.vrm";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MascotState {
     /// Viewer `!commands` kill switch.
@@ -70,6 +72,8 @@ pub struct MascotState {
     pub brb_mode: bool,
     pub mood: MascotMood,
     pub prop: MascotProp,
+    /// Active VRM model filename under `/mascot/vrms/`.
+    pub model: String,
 }
 
 impl Default for MascotState {
@@ -80,6 +84,7 @@ impl Default for MascotState {
             brb_mode: false,
             mood: MascotMood::Neutral,
             prop: MascotProp::None,
+            model: DEFAULT_MASCOT_MODEL.into(),
         };
     }
 }

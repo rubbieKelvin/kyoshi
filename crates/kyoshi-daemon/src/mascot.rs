@@ -4,6 +4,7 @@ use crate::runtime::Runtime;
 use crate::storage::{Result, Storage};
 use kyoshi_core::{
     ChatMessage, Event, MascotAction, MascotMood, MascotProp, MascotSpeech, MascotState, MessageKind, PomodoroPhase,
+    mascot::DEFAULT_MASCOT_MODEL,
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -86,6 +87,7 @@ pub struct MascotService {
     brb_mode: Arc<AtomicBool>,
     mood: Arc<Mutex<MascotMood>>,
     prop: Arc<Mutex<MascotProp>>,
+    model: Arc<Mutex<String>>,
     speech_seq: Arc<AtomicU64>,
     mod_history: Arc<Mutex<ModerationHistory>>,
 }
@@ -100,6 +102,7 @@ impl MascotService {
             brb_mode: Arc::new(AtomicBool::new(false)),
             mood: Arc::default(),
             prop: Arc::default(),
+            model: Arc::new(Mutex::new(DEFAULT_MASCOT_MODEL.into())),
             speech_seq: Arc::new(AtomicU64::new(1)),
             mod_history: Arc::default(),
         };
@@ -130,6 +133,7 @@ impl MascotService {
             brb_mode: self.brb_mode(),
             mood: *self.mood.lock().unwrap_or_else(|e| e.into_inner()),
             prop: *self.prop.lock().unwrap_or_else(|e| e.into_inner()),
+            model: self.model.lock().unwrap_or_else(|e| e.into_inner()).clone(),
         };
     }
 
@@ -141,7 +145,24 @@ impl MascotService {
         if let Some(ai_enabled) = storage.mascot_ai_enabled().await? {
             self.ai_enabled.store(ai_enabled, Ordering::Relaxed);
         }
+        if let Some(model) = storage.mascot_model().await? {
+            *self.model.lock().unwrap_or_else(|e| e.into_inner()) = model;
+        }
         return Ok(());
+    }
+
+    pub async fn set_model(&self, storage: &Storage, model: String) -> Result<Vec<Event>> {
+        let clean = model.trim().to_string();
+        if clean.is_empty() {
+            return Ok(vec![]);
+        }
+        storage.set_mascot_model(&clean).await?;
+        let mut guard = self.model.lock().unwrap_or_else(|e| e.into_inner());
+        if *guard == clean {
+            return Ok(vec![]);
+        }
+        *guard = clean.clone();
+        return Ok(vec![Event::MascotModelChanged { model: clean }]);
     }
 
     pub async fn set_enabled(&self, storage: &Storage, enabled: bool) -> Result<Vec<Event>> {

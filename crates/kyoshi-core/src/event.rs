@@ -50,6 +50,7 @@ pub enum Event {
     MascotEnabledChanged { enabled: bool },
     MascotAiEnabledChanged { enabled: bool },
     BrbModeChanged { enabled: bool },
+    MascotModelChanged { model: String },
     /// Rich mascot directive (mood, prop, action, and/or moderated speech bubble).
     MascotDirect {
         action: Option<MascotAction>,

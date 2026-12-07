@@ -191,6 +191,7 @@ export interface MascotState {
   brb_mode: boolean;
   mood: MascotMood;
   prop: MascotProp;
+  model: string;
 }
 
 export interface QuotaState {
@@ -447,6 +448,7 @@ export type Command =
   | { type: "mascot_speak"; text: string; mood?: MascotMood | null; prop?: MascotProp | null }
   | { type: "mascot_set_prop"; prop: MascotProp }
   | { type: "mascot_set_mood"; mood: MascotMood }
+  | { type: "set_mascot_model"; model: string }
   | { type: "obs"; action: ObsAction }
   | { type: "delete_message"; message_id: string }
   | { type: "update_command"; name: string; patch: CommandPatch }
@@ -558,6 +560,7 @@ export type KyoshiEvent =
   | { type: "mascot_enabled_changed"; enabled: boolean }
   | { type: "mascot_ai_enabled_changed"; enabled: boolean }
   | { type: "brb_mode_changed"; enabled: boolean }
+  | { type: "mascot_model_changed"; model: string }
   | {
       type: "mascot_direct";
       action: MascotAction | null;

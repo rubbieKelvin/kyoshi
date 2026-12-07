@@ -1,70 +1,11 @@
+import { VRMHumanBoneName, VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/three-vrm";
 import * as THREE from "three";
-import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createProceduralCharacter } from "./proceduralCharacter";
-import type { BoneRest, MascotBones, MascotRig } from "./rig";
+import type { BoneRest, FingerChain, HandFingers, MascotBones, MascotRig } from "./rig";
+import { getVrmProfile } from "./vrmCatalog";
 
-const FBX_URL = "/mascot/Astrodisco.fbx";
-const GLB_URL = "/mascot/model.glb";
 const TARGET_HEIGHT = 1.68;
-
-function normalizeBoneName(name: string): string {
-  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
-}
-
-function matchBone(bones: THREE.Bone[], candidates: string[]): THREE.Bone | undefined {
-  for (const cand of candidates) {
-    const exact = bones.find((b) => normalizeBoneName(b.name) === cand);
-    if (exact) return exact;
-  }
-  for (const cand of candidates) {
-    const partial = bones.find((b) => normalizeBoneName(b.name).includes(cand));
-    if (partial) return partial;
-  }
-  return undefined;
-}
-
-function mapHumanoidBones(root: THREE.Object3D): MascotBones {
-  const all: THREE.Bone[] = [];
-  root.traverse((obj) => {
-    if ((obj as THREE.Bone).isBone) all.push(obj as THREE.Bone);
-  });
-  return {
-    hips: matchBone(all, ["mixamorighips", "hips", "pelvis", "root"]),
-    spine: matchBone(all, ["mixamorigspine", "spine", "spine1"]),
-    chest: matchBone(all, ["mixamorigspine2", "upperchest", "chest", "spine2"]),
-    neck: matchBone(all, ["mixamorigneck", "neck"]),
-    head: matchBone(all, ["mixamorighead", "head"]),
-    leftShoulder: matchBone(all, ["mixamorigleftshoulder", "leftshoulder", "shoulderl"]),
-    leftUpperArm: matchBone(all, ["mixamorigleftarm", "leftupperarm", "leftarm", "upperarml"]),
-    leftLowerArm: matchBone(all, ["mixamorigleftforearm", "leftlowerarm", "leftforearm", "lowerarml"]),
-    leftHand: matchBone(all, ["mixamoriglefthand", "lefthand", "handl"]),
-    rightShoulder: matchBone(all, ["mixamorigrightshoulder", "rightshoulder", "shoulderr"]),
-    rightUpperArm: matchBone(all, ["mixamorigrightarm", "rightupperarm", "rightarm", "upperarmr"]),
-    rightLowerArm: matchBone(all, ["mixamorigrightforearm", "rightlowerarm", "rightforearm", "lowerarmr"]),
-    rightHand: matchBone(all, ["mixamorigrighthand", "righthand", "handr"]),
-    leftUpperLeg: matchBone(all, ["mixamorigleftupleg", "leftupperleg", "leftupleg", "leftthigh", "upperlegl"]),
-    leftLowerLeg: matchBone(all, ["mixamorigleftleg", "leftlowerleg", "leftleg", "leftshin", "lowerlegl"]),
-    leftFoot: matchBone(all, ["mixamorigleftfoot", "leftfoot", "footl"]),
-    rightUpperLeg: matchBone(all, ["mixamorigrightupleg", "rightupperleg", "rightupleg", "rightthigh", "upperlegr"]),
-    rightLowerLeg: matchBone(all, ["mixamorigrightleg", "rightlowerleg", "rightleg", "rightshin", "lowerlegr"]),
-    rightFoot: matchBone(all, ["mixamorigrightfoot", "rightfoot", "footr"]),
-    braids: all.filter((b) => {
-      const n = normalizeBoneName(b.name);
-      return n.includes("braid") || n.includes("hair");
-    }),
-  };
-}
-
-async function probeAsset(url: string): Promise<boolean> {
-  try {
-    const res = await fetch(url, { method: "HEAD" });
-    const ct = res.headers.get("content-type") ?? "";
-    return res.ok && !ct.includes("text/html");
-  } catch {
-    return false;
-  }
-}
 
 function captureRestPoses(root: THREE.Object3D): Map<THREE.Object3D, BoneRest> {
   root.updateMatrixWorld(true);
@@ -85,46 +26,79 @@ function captureRestPoses(root: THREE.Object3D): Map<THREE.Object3D, BoneRest> {
   return restPoses;
 }
 
-function relaxWideArmPose(root: THREE.Object3D, bones: MascotBones): void {
-  if (!bones.leftUpperArm || !bones.leftLowerArm || !bones.rightUpperArm || !bones.rightLowerArm) return;
-  root.updateMatrixWorld(true);
-  const pUpper = new THREE.Vector3();
-  const pLower = new THREE.Vector3();
-  bones.leftUpperArm.getWorldPosition(pUpper);
-  bones.leftLowerArm.getWorldPosition(pLower);
-  const dx = Math.abs(pLower.x - pUpper.x);
-  const dy = Math.abs(pLower.y - pUpper.y);
-  // Wide T-pose / A-pose: lower arms closer to hips before recording rest pose
-  if (dx <= dy * 0.45) return;
+async function probeAsset(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { method: "HEAD" });
+    const ct = res.headers.get("content-type") ?? "";
+    return res.ok && !ct.includes("text/html");
+  } catch {
+    return false;
+  }
+}
 
-  const rest = captureRestPoses(root);
-  const rotateCharZ = (bone: THREE.Bone, rz: number) => {
-    const r = rest.get(bone);
-    if (!r) return;
-    const d = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, rz, "XYZ"));
-    const targetWorld = d.multiply(r.worldQuat.clone());
-    bone.quaternion.copy(r.parentWorldQuat.clone().invert().multiply(targetWorld));
+function getFingerChain(
+  vrm: VRM,
+  p: VRMHumanBoneName,
+  i: VRMHumanBoneName,
+  d: VRMHumanBoneName,
+): FingerChain {
+  return {
+    proximal: vrm.humanoid.getNormalizedBoneNode(p) ?? undefined,
+    intermediate: vrm.humanoid.getNormalizedBoneNode(i) ?? undefined,
+    distal: vrm.humanoid.getNormalizedBoneNode(d) ?? undefined,
   };
-  rotateCharZ(bones.leftUpperArm, -0.82);
-  rotateCharZ(bones.rightUpperArm, 0.82);
-  root.updateMatrixWorld(true);
 }
 
-function createToonGradient(): THREE.DataTexture {
-  const colors = new Uint8Array([140, 205, 255]);
-  const tex = new THREE.DataTexture(colors, 3, 1, THREE.RedFormat);
-  tex.minFilter = THREE.NearestFilter;
-  tex.magFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  tex.needsUpdate = true;
-  return tex;
+function mapVrmBones(vrm: VRM): MascotBones {
+  const b = (name: VRMHumanBoneName) => vrm.humanoid.getNormalizedBoneNode(name) ?? undefined;
+  const leftFingers: HandFingers = {
+    thumb: getFingerChain(vrm, VRMHumanBoneName.LeftThumbMetacarpal, VRMHumanBoneName.LeftThumbProximal, VRMHumanBoneName.LeftThumbDistal),
+    index: getFingerChain(vrm, VRMHumanBoneName.LeftIndexProximal, VRMHumanBoneName.LeftIndexIntermediate, VRMHumanBoneName.LeftIndexDistal),
+    middle: getFingerChain(vrm, VRMHumanBoneName.LeftMiddleProximal, VRMHumanBoneName.LeftMiddleIntermediate, VRMHumanBoneName.LeftMiddleDistal),
+    ring: getFingerChain(vrm, VRMHumanBoneName.LeftRingProximal, VRMHumanBoneName.LeftRingIntermediate, VRMHumanBoneName.LeftRingDistal),
+    little: getFingerChain(vrm, VRMHumanBoneName.LeftLittleProximal, VRMHumanBoneName.LeftLittleIntermediate, VRMHumanBoneName.LeftLittleDistal),
+  };
+  const rightFingers: HandFingers = {
+    thumb: getFingerChain(vrm, VRMHumanBoneName.RightThumbMetacarpal, VRMHumanBoneName.RightThumbProximal, VRMHumanBoneName.RightThumbDistal),
+    index: getFingerChain(vrm, VRMHumanBoneName.RightIndexProximal, VRMHumanBoneName.RightIndexIntermediate, VRMHumanBoneName.RightIndexDistal),
+    middle: getFingerChain(vrm, VRMHumanBoneName.RightMiddleProximal, VRMHumanBoneName.RightMiddleIntermediate, VRMHumanBoneName.RightMiddleDistal),
+    ring: getFingerChain(vrm, VRMHumanBoneName.RightRingProximal, VRMHumanBoneName.RightRingIntermediate, VRMHumanBoneName.RightRingDistal),
+    little: getFingerChain(vrm, VRMHumanBoneName.RightLittleProximal, VRMHumanBoneName.RightLittleIntermediate, VRMHumanBoneName.RightLittleDistal),
+  };
+
+  return {
+    hips: b(VRMHumanBoneName.Hips),
+    spine: b(VRMHumanBoneName.Spine),
+    chest: b(VRMHumanBoneName.Chest) ?? b(VRMHumanBoneName.Spine),
+    upperChest: b(VRMHumanBoneName.UpperChest),
+    neck: b(VRMHumanBoneName.Neck),
+    head: b(VRMHumanBoneName.Head),
+    leftEye: b(VRMHumanBoneName.LeftEye),
+    rightEye: b(VRMHumanBoneName.RightEye),
+    leftShoulder: b(VRMHumanBoneName.LeftShoulder),
+    leftUpperArm: b(VRMHumanBoneName.LeftUpperArm),
+    leftLowerArm: b(VRMHumanBoneName.LeftLowerArm),
+    leftHand: b(VRMHumanBoneName.LeftHand),
+    rightShoulder: b(VRMHumanBoneName.RightShoulder),
+    rightUpperArm: b(VRMHumanBoneName.RightUpperArm),
+    rightLowerArm: b(VRMHumanBoneName.RightLowerArm),
+    rightHand: b(VRMHumanBoneName.RightHand),
+    leftUpperLeg: b(VRMHumanBoneName.LeftUpperLeg),
+    leftLowerLeg: b(VRMHumanBoneName.LeftLowerLeg),
+    leftFoot: b(VRMHumanBoneName.LeftFoot),
+    rightUpperLeg: b(VRMHumanBoneName.RightUpperLeg),
+    rightLowerLeg: b(VRMHumanBoneName.RightLowerLeg),
+    rightFoot: b(VRMHumanBoneName.RightFoot),
+    leftFingers,
+    rightFingers,
+    braids: [],
+  };
 }
 
-function finalizeExternalRig(
-  model: THREE.Object3D,
-  animations: THREE.AnimationClip[],
-  fallbackTextureFix: boolean,
-): MascotRig {
+function finalizeVrmRig(vrm: VRM, modelFile: string): MascotRig {
+  VRMUtils.rotateVRM0(vrm);
+
+  const model = vrm.scene;
   const box = new THREE.Box3().setFromObject(model);
   const size = new THREE.Vector3();
   box.getSize(size);
@@ -138,36 +112,16 @@ function finalizeExternalRig(
   model.position.z -= center.z;
   model.position.y -= scaledBox.min.y;
 
-  let gradient: THREE.DataTexture | undefined;
-  if (fallbackTextureFix) {
-    gradient = createToonGradient();
-    model.traverse((obj) => {
-      if (!(obj as THREE.Mesh).isMesh) return;
-      const mesh = obj as THREE.Mesh;
-      const fixMat = (mat: THREE.Material): THREE.Material => {
-        const phong = mat as THREE.MeshPhongMaterial;
-        const hasLoadedMap = Boolean(phong.map && phong.map.image);
-        if (hasLoadedMap && phong.map) {
-          phong.map.colorSpace = THREE.SRGBColorSpace;
-          phong.color?.setHex(0xffffff);
-          return mat;
-        }
-        mat.dispose();
-        return new THREE.MeshToonMaterial({
-          color: 0xe6ddd2,
-          gradientMap: gradient,
-        });
-      };
-      if (Array.isArray(mesh.material)) mesh.material = mesh.material.map(fixMat);
-      else if (mesh.material) mesh.material = fixMat(mesh.material);
-    });
-  }
-
   const root = new THREE.Group();
   root.add(model);
 
-  const bones = mapHumanoidBones(model);
-  relaxWideArmPose(root, bones);
+  const bones = mapVrmBones(vrm);
+  const profile = getVrmProfile(modelFile);
+
+  // Relax VRM T-pose arms down to natural standing rest pose before capturing restPoses
+  if (bones.leftUpperArm) bones.leftUpperArm.rotation.z = profile.armRelaxZ;
+  if (bones.rightUpperArm) bones.rightUpperArm.rotation.z = -profile.armRelaxZ;
+
   const restPoses = captureRestPoses(root);
 
   const attachSocket = (parent: THREE.Object3D, localOffset: THREE.Vector3): THREE.Object3D => {
@@ -182,32 +136,17 @@ function finalizeExternalRig(
     return socket;
   };
 
-  const rightHandSocket = attachSocket(bones.rightHand ?? bones.chest ?? root, new THREE.Vector3(0, -0.04, 0.05));
-  const leftHandSocket = attachSocket(bones.leftHand ?? bones.chest ?? root, new THREE.Vector3(0, -0.04, 0.05));
-  const chestSocket = attachSocket(bones.chest ?? root, new THREE.Vector3(0, 0.06, 0.34));
-  const headSocket = attachSocket(bones.head ?? root, new THREE.Vector3(0, 0.22, 0));
+  const rightHandSocket = attachSocket(bones.rightHand ?? bones.chest ?? root, new THREE.Vector3(0, -0.02, 0.08));
+  const leftHandSocket = attachSocket(bones.leftHand ?? bones.chest ?? root, new THREE.Vector3(0, -0.02, 0.08));
+  const chestSocket = attachSocket(bones.chest ?? root, new THREE.Vector3(0, -0.04, 0.44));
+  const headSocket = attachSocket(bones.head ?? root, new THREE.Vector3(0, 0.24, 0));
 
   const headTopAnchor = new THREE.Object3D();
   headTopAnchor.position.set(0, TARGET_HEIGHT + 0.15, 0);
   root.add(headTopAnchor);
 
-  const playableClip = animations.find((clip) => clip.duration > 0.1);
-  const mixer = playableClip ? new THREE.AnimationMixer(model) : undefined;
-  if (mixer && playableClip) {
-    mixer.clipAction(playableClip).play();
-  }
-
   const dispose = () => {
-    mixer?.stopAllAction();
-    gradient?.dispose();
-    root.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const m = obj as THREE.Mesh;
-        m.geometry?.dispose();
-        if (Array.isArray(m.material)) m.material.forEach((mat) => mat.dispose());
-        else m.material?.dispose();
-      }
-    });
+    VRMUtils.deepDispose(vrm.scene);
   };
 
   return {
@@ -221,30 +160,27 @@ function finalizeExternalRig(
     headSocket,
     headTopAnchor,
     hipsPosScale: scale,
-    mixer,
+    vrm,
+    profile,
     isExternalGlb: true,
     dispose,
   };
 }
 
-export async function loadMascotRig(): Promise<MascotRig> {
+export async function loadMascotRig(modelFile = "AstroNacho_VRM.vrm"): Promise<MascotRig> {
+  const url = `/mascot/vrms/${encodeURIComponent(modelFile)}`;
   try {
-    if (await probeAsset(FBX_URL)) {
-      const hasTexture27 = await probeAsset("/mascot/texture_27.png");
-      const manager = new THREE.LoadingManager();
-      const loader = new FBXLoader(manager);
-      loader.setResourcePath("/mascot/");
-      const group = await loader.loadAsync(FBX_URL);
-      return finalizeExternalRig(group, group.animations, !hasTexture27);
-    }
-
-    if (await probeAsset(GLB_URL)) {
+    if (await probeAsset(url)) {
       const loader = new GLTFLoader();
-      const gltf = await loader.loadAsync(GLB_URL);
-      return finalizeExternalRig(gltf.scene, gltf.animations, false);
+      loader.register((parser) => new VRMLoaderPlugin(parser));
+      const gltf = await loader.loadAsync(url);
+      const vrm = gltf.userData.vrm as VRM | undefined;
+      if (vrm) {
+        return finalizeVrmRig(vrm, modelFile);
+      }
     }
-  } catch {
-    return createProceduralCharacter();
+  } catch (err) {
+    console.warn(`Failed to load VRM ${modelFile}, falling back to procedural character:`, err);
   }
   return createProceduralCharacter();
 }

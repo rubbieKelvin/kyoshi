@@ -27,8 +27,33 @@ let animator: MascotAnimator | undefined;
 let shadowMesh: THREE.Mesh | undefined;
 let raf = 0;
 let last = 0;
+let loadSeq = 0;
 
 const pendingActions: MascotAction[] = [];
+
+async function swapRig(modelFile: string) {
+  if (!scene) return;
+  const seq = ++loadSeq;
+  const nextRig = await loadMascotRig(modelFile);
+  if (seq !== loadSeq || !scene) {
+    nextRig.dispose();
+    return;
+  }
+  propManager?.dispose();
+  if (rig) {
+    scene.remove(rig.root);
+    rig.dispose();
+  }
+  rig = nextRig;
+  scene.add(rig.root);
+  propManager = new PropManager(rig);
+  animator = new MascotAnimator(rig);
+  animator.setMood(client.state.mascot.mood);
+  animator.setProp(client.state.mascot.prop);
+  propManager.setProp(client.state.mascot.prop);
+  animator.setSpeaking(activeSpeech.value !== null);
+  pendingActions.splice(0).forEach((a) => animator!.play(a));
+}
 
 function showSpeech(speech: MascotSpeech) {
   activeSpeech.value = speech;
@@ -82,6 +107,13 @@ watch(
     propManager?.setProp(m.prop);
   },
   { deep: true },
+);
+
+watch(
+  () => client.state.mascot.model,
+  (nextModel) => {
+    if (nextModel) void swapRig(nextModel);
+  },
 );
 
 watch(isBrb, (brb) => {
@@ -145,17 +177,7 @@ onMounted(async () => {
   shadowMesh.visible = isBrb.value;
   scene.add(shadowMesh);
 
-  rig = await loadMascotRig();
-  scene.add(rig.root);
-
-  propManager = new PropManager(rig);
-  animator = new MascotAnimator(rig);
-
-  // Sync initial snapshot state
-  animator.setMood(client.state.mascot.mood);
-  animator.setProp(client.state.mascot.prop);
-  propManager.setProp(client.state.mascot.prop);
-  pendingActions.splice(0).forEach((a) => animator!.play(a));
+  await swapRig(client.state.mascot.model);
 
   resizeRenderer();
   resizeObserver = new ResizeObserver(() => resizeRenderer());
@@ -165,6 +187,7 @@ onMounted(async () => {
 });
 
 onBeforeUnmount(() => {
+  loadSeq++;
   unsub?.();
   cancelAnimationFrame(raf);
   if (speechTimer !== undefined) window.clearTimeout(speechTimer);
@@ -181,22 +204,53 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="relative flex select-none flex-col items-center justify-end overflow-visible"
+    class="mascot-wrap"
     :style="{
-      width: isBrb ? '320px' : '210px',
-      height: isBrb ? '390px' : '250px',
+      width: isBrb ? '320px' : '220px',
+      height: isBrb ? '410px' : '265px',
     }"
   >
-    <div class="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center">
+    <div class="bubble-slot">
       <SpeechBubble :speech="activeSpeech" />
     </div>
     <canvas
       ref="canvas"
-      class="block"
+      class="mascot-canvas"
       :style="{
-        width: isBrb ? '320px' : '210px',
-        height: isBrb ? '330px' : '215px',
+        width: isBrb ? '320px' : '220px',
+        height: isBrb ? '340px' : '225px',
       }"
     />
   </div>
 </template>
+
+<style scoped>
+.mascot-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  overflow: visible;
+  user-select: none;
+}
+
+.bubble-slot {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  pointer-events: none;
+  display: flex;
+  justify-content: center;
+  width: max-content;
+  max-width: 270px;
+}
+
+.mascot-canvas {
+  position: relative;
+  z-index: 1;
+  display: block;
+}
+</style>

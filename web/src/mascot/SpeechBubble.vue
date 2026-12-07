@@ -6,56 +6,113 @@ const props = defineProps<{
   speech: MascotSpeech | null;
 }>();
 
-const accentClass = computed(() => {
+const moodDotColor = computed(() => {
   switch (props.speech?.mood) {
     case "excited":
     case "hyped":
-      return "border-amber-400/70 shadow-amber-500/20";
+      return "#f59e0b";
     case "curious":
-      return "border-sky-400/70 shadow-sky-500/20";
+      return "#0ea5e9";
     case "playful":
-      return "border-purple-400/70 shadow-purple-500/20";
+      return "#a855f7";
     case "happy":
-      return "border-emerald-400/70 shadow-emerald-500/20";
+      return "#10b981";
     default:
-      return "border-white/25 shadow-black/40";
+      return "#18181b";
   }
 });
 </script>
 
 <template>
-  <Transition name="bubble-pop">
-    <div v-if="speech" :key="speech.id" class="pointer-events-none relative max-w-[260px]">
-      <div
-        class="rounded-2xl border px-3.5 py-2 text-center text-[13px] font-medium leading-snug text-white shadow-xl backdrop-blur-md"
-        :class="accentClass"
-        style="background: rgba(15, 23, 20, 0.88)"
-      >
-        {{ speech.text }}
+  <Transition name="comic-pop">
+    <div v-if="speech" :key="speech.id" class="comic-wrap">
+      <div class="comic-bubble">
+        <span class="mood-dot" :style="{ backgroundColor: moodDotColor }" />
+        <span class="comic-text">{{ speech.text }}</span>
       </div>
-      <div
-        class="mx-auto -mt-1.5 h-3 w-3 rotate-45 border-b border-r"
-        :class="accentClass"
-        style="background: rgba(15, 23, 20, 0.88)"
-      />
+      <svg
+        class="comic-tail"
+        width="26"
+        height="14"
+        viewBox="0 0 26 14"
+        fill="none"
+        xmlns="http://www.w3.org/2000/svg"
+      >
+        <path
+          d="M4 0 L13 12 L22 0"
+          fill="#fffdf4"
+          stroke="#18181b"
+          stroke-width="3"
+          stroke-linejoin="round"
+          stroke-linecap="round"
+        />
+        <path d="M6 0 L20 0" stroke="#fffdf4" stroke-width="4" />
+      </svg>
     </div>
   </Transition>
 </template>
 
 <style scoped>
-.bubble-pop-enter-active {
-  transition:
-    opacity 0.22s ease,
-    transform 0.28s cubic-bezier(0.22, 1.35, 0.36, 1);
+.comic-wrap {
+  pointer-events: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  max-width: 260px;
 }
-.bubble-pop-leave-active {
-  transition:
-    opacity 0.2s ease,
-    transform 0.2s ease;
+
+.comic-bubble {
+  position: relative;
+  background: #fffdf4;
+  border: 3px solid #18181b;
+  border-radius: 18px;
+  padding: 8px 14px;
+  text-align: center;
+  box-shadow: 4px 4px 0 #18181b;
 }
-.bubble-pop-enter-from,
-.bubble-pop-leave-to {
+
+.mood-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+.comic-text {
+  color: #18181b;
+  font-family: "Comic Sans MS", "Chalkboard SE", "Marker Felt", ui-rounded, system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: 0.01em;
+  vertical-align: middle;
+}
+
+.comic-tail {
+  display: block;
+  width: 26px;
+  height: 14px;
+  margin-top: -3px;
+  overflow: visible;
+  filter: drop-shadow(3px 3px 0 #18181b);
+}
+
+.comic-pop-enter-active {
+  transition:
+    opacity 0.18s ease,
+    transform 0.26s cubic-bezier(0.22, 1.4, 0.36, 1);
+}
+.comic-pop-leave-active {
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease;
+}
+.comic-pop-enter-from,
+.comic-pop-leave-to {
   opacity: 0;
-  transform: translateY(8px) scale(0.86);
+  transform: translateY(8px) scale(0.82);
 }
 </style>
