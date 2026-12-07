@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { Eye, EyeOff, Pin, PinOff, Send, Sparkles, Trash2, X } from "lucide-vue-next";
+import { Eye, EyeOff, Pause, Pin, PinOff, Play, Send, Sparkles, Trash2, X } from "lucide-vue-next";
 import { useDashboard } from "@/shared/socket";
+import { TRAFFIC_RANGES, useTrafficSimulator } from "@/dashboard/trafficSimulator";
 import type { ChatEntry, ModerationAction, Role } from "@/shared/types";
 import Badge from "@/components/ui/Badge.vue";
 import Button from "@/components/ui/Button.vue";
@@ -12,6 +13,7 @@ import CardHeader from "@/components/ui/CardHeader.vue";
 import CardTitle from "@/components/ui/CardTitle.vue";
 import Input from "@/components/ui/Input.vue";
 import Select from "@/components/ui/Select.vue";
+import Separator from "@/components/ui/Separator.vue";
 
 const { state, sendCommand } = useDashboard();
 
@@ -19,6 +21,9 @@ const newWord = ref("");
 const simName = ref("Ada");
 const simRole = ref<Role>("member");
 const simText = ref("");
+
+const { trafficLevel, trafficUsers, trafficMessages, trafficRunning, trafficCount, toggleTraffic } =
+  useTrafficSimulator();
 
 const moderate = (message_id: string, action: ModerationAction) =>
   sendCommand({ type: "moderate", message_id, action });
@@ -172,7 +177,7 @@ const formatTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "
           <CardTitle>Simulate Chat</CardTitle>
           <CardDescription>Test chat overlays & !commands without going live</CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent class="space-y-4">
           <form class="space-y-3" @submit.prevent="simulate">
             <div class="grid grid-cols-2 gap-2">
               <Input v-model="simName" placeholder="Author name" />
@@ -190,6 +195,60 @@ const formatTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "
               </Button>
             </div>
           </form>
+
+          <Separator />
+
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Traffic Simulator
+              </span>
+              <Badge v-if="trafficRunning" variant="success">{{ trafficCount }} sent</Badge>
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5">
+              <Button
+                v-for="(meta, key) in TRAFFIC_RANGES"
+                :key="key"
+                type="button"
+                size="sm"
+                :variant="trafficLevel === key ? 'default' : 'outline'"
+                class="text-xs capitalize"
+                @click="trafficLevel = key"
+              >
+                {{ key }}
+              </Button>
+            </div>
+            <p class="text-[11px] text-muted-foreground">
+              Interval: {{ TRAFFIC_RANGES[trafficLevel].label }}
+            </p>
+
+            <div class="space-y-1">
+              <label class="text-xs text-muted-foreground">Users (comma-separated)</label>
+              <Input v-model="trafficUsers" placeholder="Ada, Kai, Milo…" />
+            </div>
+
+            <div class="space-y-1">
+              <label class="text-xs text-muted-foreground">Messages (one per line)</label>
+              <textarea
+                v-model="trafficMessages"
+                rows="4"
+                class="w-full rounded-md border border-input bg-background px-3 py-2 text-xs ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                placeholder="One chat line per line…"
+              />
+            </div>
+
+            <Button
+              type="button"
+              class="w-full"
+              :variant="trafficRunning ? 'destructive' : 'secondary'"
+              @click="toggleTraffic"
+            >
+              <Pause v-if="trafficRunning" class="size-4" />
+              <Play v-else class="size-4" />
+              {{ trafficRunning ? "Stop Traffic" : "Start Traffic" }}
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>

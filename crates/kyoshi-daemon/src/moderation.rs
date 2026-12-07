@@ -86,6 +86,17 @@ pub fn sanitize(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut prev_space = true;
     for ch in raw.chars() {
+        if ch == '—' || ch == '–' {
+            if out.ends_with(' ') {
+                out.pop();
+            }
+            if !out.is_empty() && !out.ends_with(',') && !out.ends_with('.') {
+                out.push(',');
+            }
+            out.push(' ');
+            prev_space = true;
+            continue;
+        }
         if ch.is_control() || matches!(ch, '*' | '_' | '`' | '#' | '~' | '<' | '>') {
             if !prev_space {
                 out.push(' ');
@@ -219,8 +230,8 @@ mod tests {
     fn allows_clean_friendly_speech_and_clips() {
         let mut hist = ModerationHistory::default();
         let t = Instant::now();
-        let res = moderate_speech("Welcome in! *Grabbing* some coffee while we debug this.", &[], &mut hist, t);
-        assert_eq!(res.unwrap(), "Welcome in! Grabbing some coffee while we debug this.");
+        let res = moderate_speech("Welcome in! *Grabbing* some coffee — while we debug this.", &[], &mut hist, t);
+        assert_eq!(res.unwrap(), "Welcome in! Grabbing some coffee, while we debug this.");
     }
 
     #[test]
