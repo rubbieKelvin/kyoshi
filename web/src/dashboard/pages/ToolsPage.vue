@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from "vue";
+import { useRoute } from "vue-router";
 import {
   ArrowDown,
   ArrowUp,
@@ -29,7 +30,15 @@ import Input from "@/components/ui/Input.vue";
 import Select from "@/components/ui/Select.vue";
 import Switch from "@/components/ui/Switch.vue";
 
+const route = useRoute();
 const { state, sendCommand } = useDashboard();
+
+type StreamTool = "todo" | "ticker" | "pomodoro" | "mascot";
+const selectedTool = computed<StreamTool>(() => {
+  const q = String(route.query.tool ?? "todo");
+  if (q === "ticker" || q === "pomodoro" || q === "mascot") return q;
+  return "todo";
+});
 
 const newTask = ref("");
 const noticeText = ref("");
@@ -151,9 +160,9 @@ const updateBrbMascotScale = (raw: string) => {
 </script>
 
 <template>
-  <div class="grid gap-6 lg:grid-cols-2">
+  <div class="space-y-6">
     <!-- To-Do List -->
-    <Card>
+    <Card v-if="selectedTool === 'todo'">
       <CardHeader>
         <CardTitle>To-Do List</CardTitle>
         <CardDescription>Manage stream tasks synced to /overlay/todo</CardDescription>
@@ -240,7 +249,7 @@ const updateBrbMascotScale = (raw: string) => {
     </Card>
 
     <!-- Notice Ticker -->
-    <Card>
+    <Card v-else-if="selectedTool === 'ticker'">
       <CardHeader class="flex flex-row items-center justify-between">
         <div>
           <CardTitle>Notice Ticker</CardTitle>
@@ -300,7 +309,7 @@ const updateBrbMascotScale = (raw: string) => {
     </Card>
 
     <!-- Pomodoro -->
-    <Card>
+    <Card v-else-if="selectedTool === 'pomodoro'">
       <CardHeader class="flex flex-row items-center justify-between">
         <div>
           <CardTitle>Pomodoro Timer</CardTitle>
@@ -337,7 +346,7 @@ const updateBrbMascotScale = (raw: string) => {
     </Card>
 
     <!-- Mascot -->
-    <Card>
+    <Card v-else-if="selectedTool === 'mascot'">
       <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div class="flex items-center gap-2">

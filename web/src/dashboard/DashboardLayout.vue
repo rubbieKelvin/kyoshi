@@ -4,6 +4,7 @@ import { useRoute, useRouter } from "vue-router";
 import {
   Activity,
   CheckCircle2,
+  ChevronDown,
   Coffee,
   History,
   LayoutDashboard,
@@ -30,16 +31,32 @@ const { state, connected, lastError, clearError, sendCommand } = useDashboard();
 
 const isDark = ref(true);
 const nowMs = ref(Date.now());
+const toolsMenuOpen = ref(false);
+const toolsMenuPos = ref({ left: 0, top: 0 });
+const toolsTabRef = ref<HTMLElement | null>(null);
 let timerId: number | undefined;
+
+const toolSubItems = [
+  { key: "todo", label: "To-Do List" },
+  { key: "ticker", label: "Notice Ticker" },
+  { key: "pomodoro", label: "Pomodoro Timer" },
+  { key: "mascot", label: "3D Mascot" },
+];
+
+const onWindowClick = () => {
+  toolsMenuOpen.value = false;
+};
 
 onMounted(() => {
   isDark.value = document.documentElement.classList.contains("dark");
+  window.addEventListener("click", onWindowClick);
   timerId = window.setInterval(() => {
     nowMs.value = Date.now();
   }, 1000);
 });
 
 onUnmounted(() => {
+  window.removeEventListener("click", onWindowClick);
   if (timerId !== undefined) clearInterval(timerId);
 });
 
@@ -101,8 +118,29 @@ const healthIssues = computed(() =>
 );
 
 const navigate = (to: string) => {
+  toolsMenuOpen.value = false;
   router.push(to);
 };
+
+const toggleToolsMenu = (ev: MouseEvent) => {
+  ev.stopPropagation();
+  if (toolsMenuOpen.value) {
+    toolsMenuOpen.value = false;
+    return;
+  }
+  const el = (ev.currentTarget as HTMLElement) ?? toolsTabRef.value;
+  if (el) {
+    const rect = el.getBoundingClientRect();
+    toolsMenuPos.value = { left: rect.left, top: rect.bottom };
+  }
+  toolsMenuOpen.value = true;
+};
+
+const activeToolLabel = computed(() => {
+  if (route.path !== "/tools") return "Stream Tools";
+  const key = String(route.query.tool ?? "todo");
+  return toolSubItems.find((t) => t.key === key)?.label ?? "Stream Tools";
+});
 </script>
 
 <template>
@@ -184,34 +222,75 @@ const navigate = (to: string) => {
     <!-- Horizontal Navigation Tabs -->
     <nav class="shrink-0 overflow-x-auto border-b bg-background px-6">
       <div class="mx-auto flex max-w-6xl items-center gap-1">
-        <button
-          v-for="item in navTabs"
-          :key="item.to"
-          :class="[
-            'relative flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-xs font-medium tracking-wide transition-colors cursor-pointer',
-            route.path === item.to
-              ? 'border-primary text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground',
-          ]"
-          @click="navigate(item.to)"
-        >
-          <component :is="item.icon" class="size-3.5 shrink-0" />
-          <span>{{ item.label }}</span>
-          <span
-            v-if="item.to === '/chat' && state.session.chat.length > 0"
-            class="border bg-secondary px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground tabular-nums"
+        <template v-for="item in navTabs" :key="item.to">
+          <button
+            v-if="item.to === '/tools'"
+            ref="toolsTabRef"
+            :class="[
+              'relative flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-xs font-medium tracking-wide transition-colors cursor-pointer',
+              route.path === '/tools'
+                ? 'border-primary text-foreground'
+                : 'border-transparent text-muted-foreground hover:text-foreground',
+            ]"
+            @click="toggleToolsMenu"
           >
-            {{ state.session.chat.length }}
-          </span>
-          <span
-            v-if="item.to === '/diagnostics' && healthIssues > 0"
-            class="border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] leading-none text-amber-400 tabular-nums"
+            <component :is="item.icon" class="size-3.5 shrink-0" />
+            <span>{{ activeToolLabel }}</span>
+            <ChevronDown
+              class="size-3.5 shrink-0 transition-transform"
+              :class="toolsMenuOpen ? 'rotate-180' : ''"
+            />
+          </button>
+          <button
+            v-else
+            :class="[
+              'relative flex shrink-0 items-center gap-2 border-b-2 px-4 py-3 text-xs font-medium tracking-wide transition-colors cursor-pointer',
+              route.path === item.to
+                ? 'border-primary text-foreground'
+                : 'border-transparent text-muted-foreground hover:text-foreground',
+            ]"
+            @click="navigate(item.to)"
           >
-            {{ healthIssues }}
-          </span>
-        </button>
+            <component :is="item.icon" class="size-3.5 shrink-0" />
+            <span>{{ item.label }}</span>
+            <span
+              v-if="item.to === '/chat' && state.session.chat.length > 0"
+              class="border bg-secondary px-1.5 py-0.5 text-[10px] leading-none text-muted-foreground tabular-nums"
+            >
+              {{ state.session.chat.length }}
+            </span>
+            <span
+              v-if="item.to === '/diagnostics' && healthIssues > 0"
+              class="border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[10px] leading-none text-amber-400 tabular-nums"
+            >
+              {{ healthIssues }}
+            </span>
+          </button>
+        </template>
       </div>
     </nav>
+
+    <!-- Stream Tools Dropdown Menu -->
+    <div
+      v-if="toolsMenuOpen"
+      class="fixed z-50 min-w-48 border bg-card py-1 text-card-foreground"
+      :style="{ left: `${toolsMenuPos.left}px`, top: `${toolsMenuPos.top}px` }"
+      @click.stop
+    >
+      <button
+        v-for="tool in toolSubItems"
+        :key="tool.key"
+        :class="[
+          'flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-medium transition-colors cursor-pointer',
+          route.path === '/tools' && (route.query.tool ?? 'todo') === tool.key
+            ? 'bg-accent text-accent-foreground'
+            : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
+        ]"
+        @click="navigate(`/tools?tool=${tool.key}`)"
+      >
+        <span>{{ tool.label }}</span>
+      </button>
+    </div>
 
     <!-- Error Banner -->
     <div
