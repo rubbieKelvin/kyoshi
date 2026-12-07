@@ -58,6 +58,6 @@ const COMPONENTS: Record<HudWidgetId, Component> = {
   overflow: visible;
 }
 .widget {
-  max-height: 100%;
+  flex-shrink: 0;
 }
 </style>

@@ -33,7 +33,7 @@ const offset = computed(() => CIRC * progress(p.value, now.value));
 </script>
 
 <template>
-  <div class="pomo" :class="[p.phase, p.status, { highlighted }]">
+  <div v-if="p.status !== 'idle'" class="pomo" :class="[p.phase, p.status, { highlighted }]">
     <div class="dial">
       <svg viewBox="0 0 48 48" width="48" height="48">
         <circle class="track" cx="24" cy="24" :r="RING_R" />

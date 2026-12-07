@@ -46,11 +46,8 @@ const SPA_ROUTES: [&str; 8] = ["", "chat", "tools", "hud", "sessions", "commands
 /// routes serve `index.html`.
 async fn static_handler(uri: Uri) -> Response {
     let raw_path = uri.path().trim_matches('/');
-    let path = raw_path.strip_prefix("overlay").unwrap_or(raw_path).trim_matches('/');
-    let candidates = [path.to_string(), format!("{path}/index.html").trim_start_matches('/').to_string()];
-    for candidate in candidates {
-        let candidate = if candidate.is_empty() { "index.html".to_string() } else { candidate };
-        if let Some(file) = Overlays::get(&candidate) {
+    if !raw_path.starts_with("overlay") && SPA_ROUTES.contains(&raw_path) {
+        if let Some(file) = Overlays::get("index.html") {
             return (
                 [
                     (header::CONTENT_TYPE, file.metadata.mimetype().to_string()),
@@ -61,8 +58,11 @@ async fn static_handler(uri: Uri) -> Response {
                 .into_response();
         }
     }
-    if !raw_path.starts_with("overlay") && SPA_ROUTES.contains(&raw_path) {
-        if let Some(file) = Overlays::get("index.html") {
+    let path = raw_path.strip_prefix("overlay").unwrap_or(raw_path).trim_matches('/');
+    let candidates = [path.to_string(), format!("{path}/index.html").trim_start_matches('/').to_string()];
+    for candidate in candidates {
+        let candidate = if candidate.is_empty() { "index.html".to_string() } else { candidate };
+        if let Some(file) = Overlays::get(&candidate) {
             return (
                 [
                     (header::CONTENT_TYPE, file.metadata.mimetype().to_string()),
