@@ -55,10 +55,16 @@ function createRoundedBox(w: number, h: number, d: number): THREE.BoxGeometry {
 }
 
 function recordRest(obj: THREE.Object3D, map: Map<THREE.Object3D, BoneRest>): void {
+  const worldQuat = new THREE.Quaternion();
+  const parentWorldQuat = new THREE.Quaternion();
+  obj.getWorldQuaternion(worldQuat);
+  if (obj.parent) obj.parent.getWorldQuaternion(parentWorldQuat);
   map.set(obj, {
     pos: obj.position.clone(),
     quat: obj.quaternion.clone(),
     scale: obj.scale.clone(),
+    worldQuat,
+    parentWorldQuat,
   });
 }
 
@@ -321,8 +327,8 @@ export function createProceduralCharacter(): MascotRig {
     return { shoulder, upperArm, lowerArm, hand, socket };
   }
 
-  const leftArm = buildArm(-1);
-  const rightArm = buildArm(1);
+  const rightArm = buildArm(-1);
+  const leftArm = buildArm(1);
 
   // --- Legs & Chunky Sneakers ---
   function buildLeg(side: -1 | 1) {
@@ -421,6 +427,7 @@ export function createProceduralCharacter(): MascotRig {
     bag: bagBone,
   };
 
+  root.updateMatrixWorld(true);
   root.traverse((obj) => recordRest(obj, restPoses));
 
   const dispose = () => {
@@ -445,6 +452,7 @@ export function createProceduralCharacter(): MascotRig {
     chestSocket,
     headSocket,
     headTopAnchor,
+    hipsPosScale: 1,
     isExternalGlb: false,
     dispose,
   };

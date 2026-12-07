@@ -4,6 +4,8 @@ export interface BoneRest {
   pos: THREE.Vector3;
   quat: THREE.Quaternion;
   scale: THREE.Vector3;
+  worldQuat: THREE.Quaternion;
+  parentWorldQuat: THREE.Quaternion;
 }
 
 export interface MascotBones {
@@ -48,6 +50,7 @@ export interface MascotRig {
   chestSocket: THREE.Object3D;
   headSocket: THREE.Object3D;
   headTopAnchor: THREE.Object3D;
+  hipsPosScale: number;
   mixer?: THREE.AnimationMixer;
   isExternalGlb: boolean;
   dispose: () => void;

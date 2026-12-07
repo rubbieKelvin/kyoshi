@@ -23,6 +23,7 @@ const ACTION_DURATIONS: Record<MascotAction, number> = {
 
 const tmpEuler = new THREE.Euler();
 const tmpQuat = new THREE.Quaternion();
+const tmpParentInv = new THREE.Quaternion();
 
 export class MascotAnimator {
   private mood: MascotMood = "neutral";
@@ -66,7 +67,9 @@ export class MascotAnimator {
     if (!rest) return;
     tmpEuler.set(rx, ry, rz, "XYZ");
     tmpQuat.setFromEuler(tmpEuler);
-    tmpQuat.premultiply(rest.quat);
+    tmpQuat.multiply(rest.worldQuat);
+    tmpParentInv.copy(rest.parentWorldQuat).invert();
+    tmpQuat.premultiply(tmpParentInv);
     bone.quaternion.slerp(tmpQuat, blend);
   }
 
@@ -74,7 +77,8 @@ export class MascotAnimator {
     if (!bone) return;
     const rest = this.rig.restPoses.get(bone);
     if (!rest) return;
-    bone.position.lerp(new THREE.Vector3(rest.pos.x + dx, rest.pos.y + dy, rest.pos.z + dz), blend);
+    const s = bone === this.rig.root ? 1 : 1 / (this.rig.hipsPosScale || 1);
+    bone.position.lerp(new THREE.Vector3(rest.pos.x + dx * s, rest.pos.y + dy * s, rest.pos.z + dz * s), blend);
   }
 
   update(dt: number): void {
@@ -106,10 +110,10 @@ export class MascotAnimator {
     let spineRot = [breath * 0.03, 0, 0];
     let chestRot = [breath * 0.04, 0, 0];
     let headRot = [Math.sin(t * 0.9) * 0.04, Math.sin(t * 0.55) * 0.09, Math.sin(t * 0.7) * 0.03];
-    let lUpperArm = [0.05, 0, 0.22 + breath * 0.03];
-    let lLowerArm = [-0.28, 0, 0.08];
-    let rUpperArm = [0.05, 0, -0.22 - breath * 0.03];
-    let rLowerArm = [-0.28, 0, -0.08];
+    let lUpperArm = [0.05, 0, -0.22 - breath * 0.03];
+    let lLowerArm = [-0.28, 0, -0.08];
+    let rUpperArm = [0.05, 0, 0.22 + breath * 0.03];
+    let rLowerArm = [-0.28, 0, 0.08];
     let lUpperLeg = [0, 0, 0.04];
     let lLowerLeg = [0, 0, 0];
     let rUpperLeg = [0, 0, -0.04];
@@ -140,20 +144,20 @@ export class MascotAnimator {
     // Prop-holding posture when idle
     if (this.activeAction === null && this.prop !== "none") {
       if (this.prop === "laptop" || this.prop === "gamepad") {
-        lUpperArm = [-0.55, 0.25, 0.18];
-        lLowerArm = [-0.75, 0, 0.25];
-        rUpperArm = [-0.55, -0.25, -0.18];
-        rLowerArm = [-0.75, 0, -0.25];
+        lUpperArm = [-0.55, -0.25, -0.18];
+        lLowerArm = [-0.75, 0, -0.25];
+        rUpperArm = [-0.55, 0.25, 0.18];
+        rLowerArm = [-0.75, 0, 0.25];
         headRot[0] += 0.12;
       } else if (this.prop === "book") {
-        lUpperArm = [-0.6, 0.22, 0.12];
-        lLowerArm = [-0.65, 0, 0.2];
-        rUpperArm = [-0.6, -0.22, -0.12];
-        rLowerArm = [-0.65, 0, -0.2];
+        lUpperArm = [-0.6, -0.22, -0.12];
+        lLowerArm = [-0.65, 0, -0.2];
+        rUpperArm = [-0.6, 0.22, 0.12];
+        rLowerArm = [-0.65, 0, 0.2];
         headRot[0] += 0.18;
       } else if (this.prop === "water_bottle" || this.prop === "coffee" || this.prop === "comb" || this.prop === "magnifying_glass") {
-        rUpperArm = [-0.45, -0.1, -0.28];
-        rLowerArm = [-0.72, 0, -0.1];
+        rUpperArm = [-0.45, 0.1, 0.28];
+        rLowerArm = [-0.72, 0, 0.1];
       }
     }
 
@@ -164,15 +168,15 @@ export class MascotAnimator {
       const p = ae / ACTION_DURATIONS.jump;
       const arc = Math.sin(p * Math.PI);
       rootY = arc * 0.42;
-      lUpperArm = [-0.5 * arc, 0, 0.22 + 1.1 * arc];
-      rUpperArm = [-0.5 * arc, 0, -0.22 - 1.1 * arc];
-      lUpperLeg = [-0.4 * arc, 0, 0.05];
+      lUpperArm = [-0.5 * arc, 0, -0.22 - 1.1 * arc];
+      rUpperArm = [-0.5 * arc, 0, 0.22 + 1.1 * arc];
+      lUpperLeg = [-0.4 * arc, 0, -0.05];
       lLowerLeg = [0.7 * arc, 0, 0];
-      rUpperLeg = [-0.4 * arc, 0, -0.05];
+      rUpperLeg = [-0.4 * arc, 0, 0.05];
       rLowerLeg = [0.7 * arc, 0, 0];
     } else if (a === "wave") {
       const w = Math.sin(ae * 10);
-      rUpperArm = [-0.35, 0.2, -2.1 + w * 0.25];
+      rUpperArm = [-0.35, -0.2, -2.1 + w * 0.25];
       rLowerArm = [-0.45, 0, -0.4 + w * 0.35];
       headRot[2] = -0.14;
     } else if (a === "dance") {
@@ -182,10 +186,10 @@ export class MascotAnimator {
       hipsPos[1] = Math.abs(beat) * 0.06;
       hipsRot[2] = step * 0.14;
       chestRot[1] = -step * 0.22;
-      lUpperArm = [-0.7 + beat * 0.4, 0.2, 0.7];
-      lLowerArm = [-0.9, 0, 0.2];
-      rUpperArm = [-0.7 - beat * 0.4, -0.2, -0.7];
-      rLowerArm = [-0.9, 0, -0.2];
+      lUpperArm = [-0.7 + beat * 0.4, -0.2, 0.7];
+      lLowerArm = [-0.9, 0, -0.2];
+      rUpperArm = [-0.7 - beat * 0.4, 0.2, -0.7];
+      rLowerArm = [-0.9, 0, 0.2];
       headRot[2] = step * 0.15;
     } else if (a === "spin") {
       const p = ae / ACTION_DURATIONS.spin;
@@ -197,8 +201,8 @@ export class MascotAnimator {
       hipsPos[1] = -0.06 + Math.sin(t * 1.4) * 0.015;
       spineRot[0] = 0.24;
       headRot = [0.35 + Math.sin(t * 1.4) * 0.04, 0.08, 0.12];
-      lUpperArm = [0.15, 0, 0.12];
-      rUpperArm = [0.15, 0, -0.12];
+      lUpperArm = [0.15, 0, -0.12];
+      rUpperArm = [0.15, 0, 0.12];
     } else if (a === "nod") {
       headRot[0] = 0.25 * Math.abs(Math.sin(ae * 8));
     } else if (a === "laugh") {
@@ -206,16 +210,16 @@ export class MascotAnimator {
       hipsPos[1] = Math.abs(ch) * 0.04;
       chestRot[0] = -0.16 + ch * 0.08;
       headRot[0] = -0.22 + ch * 0.1;
-      lUpperArm = [-0.4, 0.3, 0.35];
-      lLowerArm = [-0.9, 0, 0.3];
-      rUpperArm = [-0.4, -0.3, -0.35];
-      rLowerArm = [-0.9, 0, -0.3];
+      lUpperArm = [-0.4, -0.3, -0.35];
+      lLowerArm = [-0.9, 0, -0.3];
+      rUpperArm = [-0.4, 0.3, 0.35];
+      rLowerArm = [-0.9, 0, 0.3];
     } else if (a === "think") {
       headRot = [-0.08, 0.2, 0.18];
       rUpperArm = [-0.95, 0.3, -0.35];
       rLowerArm = [-1.45, 0, 0.3];
-      lUpperArm = [-0.2, 0.2, 0.25];
-      lLowerArm = [-0.7, 0, 0.4];
+      lUpperArm = [-0.2, -0.2, -0.25];
+      lLowerArm = [-0.7, 0, -0.4];
     } else if (a === "surprised") {
       const env = Math.sin((ae / ACTION_DURATIONS.surprised) * Math.PI);
       rootY = env * 0.12;
@@ -226,18 +230,18 @@ export class MascotAnimator {
     } else if (a === "celebrate") {
       const jump = Math.abs(Math.sin(ae * 6.5));
       rootY = jump * 0.2;
-      lUpperArm = [-0.3, 0.2, 2.3 + Math.sin(ae * 10) * 0.2];
-      rUpperArm = [-0.3, -0.2, -2.3 - Math.sin(ae * 10) * 0.2];
+      lUpperArm = [-0.3, -0.2, 2.1 + Math.sin(ae * 10) * 0.2];
+      rUpperArm = [-0.3, 0.2, -2.1 - Math.sin(ae * 10) * 0.2];
       headRot[0] = -0.12;
     } else if (a === "type") {
       const tapL = Math.sin(ae * 18) * 0.12;
       const tapR = Math.cos(ae * 18) * 0.12;
       spineRot[0] = 0.12;
       headRot[0] = 0.18;
-      lUpperArm = [-0.65, 0.28, 0.15];
-      lLowerArm = [-0.85 + tapL, 0, 0.22];
-      rUpperArm = [-0.65, -0.28, -0.15];
-      rLowerArm = [-0.85 + tapR, 0, -0.22];
+      lUpperArm = [-0.65, -0.28, -0.15];
+      lLowerArm = [-0.85 + tapL, 0, -0.22];
+      rUpperArm = [-0.65, 0.28, 0.15];
+      rLowerArm = [-0.85 + tapR, 0, 0.22];
     } else if (a === "brush_hair") {
       const stroke = Math.sin(ae * 6);
       headRot[2] = -0.18 + stroke * 0.08;
@@ -246,26 +250,26 @@ export class MascotAnimator {
     } else if (a === "drink") {
       const sip = Math.sin(Math.min(1, ae / ACTION_DURATIONS.drink) * Math.PI);
       headRot[0] = -0.28 * sip;
-      rUpperArm = [-1.1 * sip - 0.2, 0.25 * sip, -0.35];
-      rLowerArm = [-1.25 * sip - 0.3, 0, 0.2 * sip];
+      rUpperArm = [-1.1 * sip - 0.2, 0.25 * sip, 0.25];
+      rLowerArm = [-1.25 * sip - 0.3, 0, -0.2 * sip];
     } else if (a === "read") {
       headRot[0] = 0.22 + Math.sin(ae * 2) * 0.04;
       headRot[1] = Math.sin(ae * 1.5) * 0.12;
-      lUpperArm = [-0.65, 0.22, 0.15];
-      lLowerArm = [-0.75, 0, 0.22];
-      rUpperArm = [-0.65, -0.22, -0.15];
-      rLowerArm = [-0.75, 0, -0.22];
+      lUpperArm = [-0.65, -0.22, -0.15];
+      lLowerArm = [-0.75, 0, -0.22];
+      rUpperArm = [-0.65, 0.22, 0.15];
+      rLowerArm = [-0.75, 0, 0.22];
     } else if (a === "inspect") {
       spineRot[0] = 0.2;
       headRot = [0.06, -0.15, 0.12];
-      rUpperArm = [-1.05, 0.32, -0.25];
-      rLowerArm = [-0.95, 0, 0.15];
+      rUpperArm = [-1.05, 0.32, 0.2];
+      rLowerArm = [-0.95, 0, -0.15];
     } else if (a === "chill") {
       hipsRot[2] = Math.sin(ae * 2) * 0.06;
       headRot[2] = Math.sin(ae * 1.6) * 0.1;
-      lUpperArm = [0.1, 0, 0.35];
-      rUpperArm = [-0.45, -0.15, -0.35];
-      rLowerArm = [-0.85, 0, -0.1];
+      lUpperArm = [0.1, 0, -0.28];
+      rUpperArm = [-0.45, 0.15, 0.28];
+      rLowerArm = [-0.85, 0, 0.1];
     }
 
     // Apply transforms
