@@ -342,7 +342,8 @@ pub async fn handle_chat_message(
         }
     }
     rt.bus.publish(Event::AnswerShown { answer: ans.clone() });
-    rt.bot.send(&format!("@{} {}", message.author.name, ans.text));
+    let mention = message.author.name.trim_start_matches('@');
+    rt.bot.send(&format!("@{mention} {}", ans.text));
     return Some(ans);
 }
 
@@ -531,7 +532,7 @@ mod tests {
         let ans1 = handle_chat_message(&rt, &gate, &fake, &msg_from("u1", "Ada", "what are we working on in this stream?"), t0, 1_000).await;
         assert!(ans1.is_some());
         assert!(matches!(sub.try_recv().unwrap(), Event::AnswerShown { .. }));
-        let req = &fake.seen.lock().unwrap()[0];
+        let req = fake.seen.lock().unwrap()[0].clone();
         assert_eq!(req.stream_topic.as_deref(), Some("Building the unified HUD overlay"));
         assert!(req.text.contains("we just wired up the HUD grid"));
 

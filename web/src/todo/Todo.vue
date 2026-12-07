@@ -51,7 +51,7 @@ const view = computed(() => selectItems(state.session.todo, { expanded: ui.expan
 </script>
 
 <template>
-  <div class="todo">
+  <div v-if="view.items.length > 0" class="todo">
     <TransitionGroup tag="ul" name="row" class="list">
       <li
         v-for="t in view.items"
@@ -72,7 +72,11 @@ const view = computed(() => selectItems(state.session.todo, { expanded: ui.expan
 
 <style scoped>
 .todo {
-  padding: 12px;
+  padding: 12px 16px;
+  border-radius: var(--k-radius);
+  background: var(--k-panel);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  backdrop-filter: blur(8px);
   font-size: var(--k-widget-font-size, 24px);
   text-shadow: var(--k-shadow);
 }
@@ -82,18 +86,20 @@ const view = computed(() => selectItems(state.session.todo, { expanded: ui.expan
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 li {
   display: flex;
   align-items: center;
   gap: 10px;
+  padding: 4px 8px;
+  border-radius: calc(var(--k-radius) / 2);
 }
 .box {
   flex: none;
   width: 22px;
   height: 22px;
-  border: 2px solid var(--k-text);
+  border: 2px solid rgb(255 255 255 / 0.65);
   border-radius: calc(var(--k-radius) / 2);
   display: grid;
   place-items: center;
@@ -104,7 +110,7 @@ li {
   animation: pop 0.35s ease-out;
 }
 .done {
-  opacity: 0.6;
+  opacity: 0.55;
 }
 .done .title {
   text-decoration: line-through;
@@ -116,6 +122,7 @@ li {
 .active {
   font-weight: 700;
   color: #ffd54a;
+  background: rgb(255 213 74 / 0.1);
 }
 .active .box {
   border-color: #ffd54a;

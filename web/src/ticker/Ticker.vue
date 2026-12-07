@@ -41,13 +41,16 @@ const current = computed(() => lanes.value.static[rotationIndex(now.value, lanes
 .bar {
   border-radius: var(--k-radius);
   background: var(--k-panel);
-  padding: 8px 18px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  backdrop-filter: blur(8px);
+  padding: 10px 20px;
   overflow: hidden;
   white-space: nowrap;
 }
 .static {
   text-align: center;
   white-space: normal;
+  border-left: 4px solid var(--k-accent);
 }
 .track {
   display: inline-flex;

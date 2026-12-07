@@ -1,11 +1,24 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, onBeforeUnmount, reactive } from "vue";
 import { useKyoshi, type Kyoshi } from "../shared/socket";
-import type { ChatEntry } from "../shared/types";
+import type { ChatEntry, KyoshiEvent } from "../shared/types";
+import { ChimeLimiter, playChime } from "./chime";
 import { pinnedEntry, tierColor, visibleEntries } from "./visibility";
 
 const props = defineProps<{ kyoshi?: Kyoshi }>();
-const { state } = props.kyoshi ?? useKyoshi();
+const limiter = new ChimeLimiter();
+const brokenAvatars = reactive(new Set<string>());
+
+function onEvent(e: KyoshiEvent) {
+  if (e.type === "chat_message" && limiter.shouldChime(e.message.author.id)) {
+    playChime();
+  }
+}
+
+const { state } = props.kyoshi ?? useKyoshi({ onEvent });
+const unsub = props.kyoshi?.subscribe(onEvent);
+onBeforeUnmount(() => unsub?.());
+
 const entries = computed(() => visibleEntries(state));
 const pinned = computed(() => pinnedEntry(state));
 
@@ -28,6 +41,23 @@ function nameClass(e: ChatEntry): string {
   const b = e.message.author.badges;
   return b.owner ? "owner" : b.moderator ? "mod" : b.member ? "member" : "";
 }
+
+const AVATAR_COLORS = ["#e06c75", "#e5c07b", "#98c379", "#56b6c2", "#61afef", "#c678dd", "#ff6b4a"];
+
+function avatarInitial(name: string): string {
+  const clean = name.replace(/^@+/, "").trim();
+  return (clean[0] ?? "?").toUpperCase();
+}
+
+function avatarColor(name: string): string {
+  let hash = 0;
+  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
+  return AVATAR_COLORS[Math.abs(hash) % AVATAR_COLORS.length];
+}
+
+function hasAvatar(e: ChatEntry): boolean {
+  return Boolean(e.message.author.avatar_url) && !brokenAvatars.has(e.message.id);
+}
 </script>
 
 <template>
@@ -46,7 +76,15 @@ function nameClass(e: ChatEntry): string {
           :style="{ '--tier': tierColor(e.message.kind.tier) }"
         >
           <div class="super-head">
-            <img v-if="e.message.author.avatar_url" :src="e.message.author.avatar_url" alt="" />
+            <img
+              v-if="hasAvatar(e)"
+              :src="e.message.author.avatar_url!"
+              alt=""
+              @error="brokenAvatars.add(e.message.id)"
+            />
+            <span v-else class="avatar-fallback" :style="{ background: avatarColor(e.message.author.name) }">
+              {{ avatarInitial(e.message.author.name) }}
+            </span>
             <span class="name">{{ e.message.author.name }}</span>
             <span class="amount">{{ e.message.kind.amount_display }}</span>
           </div>
@@ -59,9 +97,19 @@ function nameClass(e: ChatEntry): string {
         </div>
 
         <div v-else class="line">
-          <img v-if="e.message.author.avatar_url" :src="e.message.author.avatar_url" alt="" />
-          <span class="name" :class="nameClass(e)">{{ e.message.author.name }}</span>
-          <span class="text">{{ e.message.text }}</span>
+          <img
+            v-if="hasAvatar(e)"
+            :src="e.message.author.avatar_url!"
+            alt=""
+            @error="brokenAvatars.add(e.message.id)"
+          />
+          <span v-else class="avatar-fallback" :style="{ background: avatarColor(e.message.author.name) }">
+            {{ avatarInitial(e.message.author.name) }}
+          </span>
+          <div class="msg-body">
+            <span class="name" :class="nameClass(e)">{{ e.message.author.name }}</span>
+            <span class="text">{{ e.message.text }}</span>
+          </div>
         </div>
       </li>
     </TransitionGroup>
@@ -71,7 +119,7 @@ function nameClass(e: ChatEntry): string {
 <style scoped>
 .chat {
   height: 100%;
-  padding: 12px;
+  padding: 10px;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -96,18 +144,44 @@ li {
 }
 .line {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: var(--k-radius);
+  background: var(--k-panel);
+  border: 1px solid rgb(255 255 255 / 0.08);
+  backdrop-filter: blur(8px);
+}
+.msg-body {
+  min-width: 0;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.msg-body .name {
+  margin-right: 8px;
+}
+img,
+.avatar-fallback {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  margin-top: 2px;
 }
 img {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  align-self: center;
+  object-fit: cover;
+}
+.avatar-fallback {
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #111;
+  text-shadow: none;
 }
 .name {
-  font-weight: 600;
-  opacity: 0.85;
+  font-weight: 700;
+  opacity: 0.9;
 }
 .name.member {
   color: #2ba640;
@@ -121,10 +195,10 @@ img {
   color: #ffd600;
   opacity: 1;
 }
-.highlighted {
-  background: rgb(255 214 74 / 0.22);
-  outline: 2px solid var(--k-accent);
-  padding: 4px 8px;
+.highlighted .line {
+  background: rgb(255 214 74 / 0.24);
+  border-color: var(--k-accent);
+  box-shadow: 0 0 12px rgb(255 214 74 / 0.25);
 }
 .super {
   border-radius: var(--k-radius);
@@ -136,7 +210,7 @@ img {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 10px;
+  padding: 6px 12px;
   background: var(--tier);
   color: #111;
 }
@@ -145,10 +219,10 @@ img {
   font-weight: 700;
 }
 .super-body {
-  padding: 6px 10px 8px;
+  padding: 8px 12px;
 }
 .announce {
-  padding: 6px 10px;
+  padding: 8px 12px;
   border-radius: var(--k-radius);
   background: #0f9d58;
   font-weight: 600;
@@ -161,13 +235,16 @@ img {
   display: flex;
   align-items: baseline;
   gap: 8px;
-  padding: 8px 10px;
+  padding: 8px 12px;
   border-radius: var(--k-radius);
   background: var(--k-panel);
+  border: 1px solid rgb(255 255 255 / 0.1);
   border-left: 4px solid var(--k-accent);
+  backdrop-filter: blur(8px);
 }
 .pin-label {
   font-size: 12px;
+  font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--k-accent);

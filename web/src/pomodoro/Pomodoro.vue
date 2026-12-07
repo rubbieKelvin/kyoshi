@@ -6,7 +6,7 @@ import { dots, formatClock, label, progress, remainingSecs } from "./view";
 
 const props = defineProps<{ kyoshi?: Kyoshi }>();
 
-const RING_R = 54;
+const RING_R = 20;
 const CIRC = 2 * Math.PI * RING_R;
 const HIGHLIGHT_MS = 3000;
 
@@ -34,24 +34,28 @@ const offset = computed(() => CIRC * progress(p.value, now.value));
 
 <template>
   <div class="pomo" :class="[p.phase, p.status, { highlighted }]">
-    <div class="label">{{ label(p) }}</div>
     <div class="dial">
-      <svg viewBox="0 0 120 120" width="200" height="200">
-        <circle class="track" cx="60" cy="60" :r="RING_R" />
+      <svg viewBox="0 0 48 48" width="48" height="48">
+        <circle class="track" cx="24" cy="24" :r="RING_R" />
         <circle
           class="bar"
-          cx="60"
-          cy="60"
+          cx="24"
+          cy="24"
           :r="RING_R"
           :stroke-dasharray="CIRC"
           :stroke-dashoffset="offset"
-          transform="rotate(-90 60 60)"
+          transform="rotate(-90 24 24)"
         />
       </svg>
-      <div class="clock">{{ clock }}</div>
     </div>
-    <div class="dots">
-      <span v-for="(d, i) in dots(p)" :key="i" class="dot" :class="d" />
+    <div class="meta">
+      <div class="top-row">
+        <span class="label">{{ label(p) }}</span>
+        <div class="dots">
+          <span v-for="(d, i) in dots(p)" :key="i" class="dot" :class="d" />
+        </div>
+      </div>
+      <div class="clock">{{ clock }}</div>
     </div>
   </div>
 </template>
@@ -59,14 +63,16 @@ const offset = computed(() => CIRC * progress(p.value, now.value));
 <style scoped>
 .pomo {
   --accent: var(--k-accent);
-  width: 240px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  padding: 10px 16px;
+  border-radius: var(--k-radius);
+  background: var(--k-panel);
+  border: 1px solid rgb(255 255 255 / 0.1);
+  backdrop-filter: blur(8px);
   text-shadow: var(--k-shadow);
-  transition: transform 0.3s ease;
+  transition: transform 0.3s ease, box-shadow 0.3s ease;
 }
 .short_break {
   --accent: #3ecf8e;
@@ -76,52 +82,61 @@ const offset = computed(() => CIRC * progress(p.value, now.value));
 }
 .paused,
 .idle {
-  opacity: 0.75;
+  opacity: 0.78;
 }
 .highlighted {
-  transform: scale(1.12);
-  filter: drop-shadow(0 0 14px var(--accent));
-}
-.label {
-  font-size: var(--k-widget-font-size, 22px);
-  font-weight: 700;
-  color: var(--accent);
+  transform: scale(1.06);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .dial {
-  position: relative;
-  width: 200px;
-  height: 200px;
+  flex: none;
+  width: 48px;
+  height: 48px;
 }
 .track {
-  fill: rgb(0 0 0 / 0.45);
-  stroke: rgb(255 255 255 / 0.18);
-  stroke-width: 8;
+  fill: rgb(0 0 0 / 0.35);
+  stroke: rgb(255 255 255 / 0.16);
+  stroke-width: 4.5;
 }
 .bar {
   fill: none;
   stroke: var(--accent);
-  stroke-width: 8;
+  stroke-width: 4.5;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.25s linear;
 }
-.clock {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  font-size: 46px;
+.meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.top-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.label {
+  font-size: var(--k-widget-font-size, 15px);
   font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--accent);
+}
+.clock {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.05;
   font-variant-numeric: tabular-nums;
 }
 .dots {
   display: flex;
-  gap: 8px;
+  gap: 5px;
 }
 .dot {
-  width: 12px;
-  height: 12px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  border: 2px solid rgb(255 255 255 / 0.7);
+  border: 1.5px solid rgb(255 255 255 / 0.65);
 }
 .dot.done {
   background: var(--accent);
@@ -129,6 +144,6 @@ const offset = computed(() => CIRC * progress(p.value, now.value));
 }
 .dot.current {
   border-color: var(--accent);
-  box-shadow: 0 0 8px var(--accent);
+  box-shadow: 0 0 6px var(--accent);
 }
 </style>
