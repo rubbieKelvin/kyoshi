@@ -102,7 +102,7 @@ const updateSpacing = (field: "padding_px" | "gap_px", raw: string | number | un
 
 const updateOptionalPx = (
   id: HudWidgetId,
-  field: "width_px" | "max_height_px",
+  field: "font_size_px" | "width_px" | "max_height_px",
   raw: string | number | undefined,
 ) => {
   const str = String(raw ?? "").trim();
@@ -365,13 +365,36 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
 
             <!-- Scale -->
             <div class="space-y-1.5">
-              <label class="text-xs font-medium text-muted-foreground">Scale (%)</label>
+              <div class="flex items-center justify-between">
+                <label class="text-xs font-medium text-muted-foreground">Scale</label>
+                <span class="font-mono text-xs font-medium">{{ selectedWidget.scale_percent }}%</span>
+              </div>
+              <input
+                type="range"
+                min="50"
+                max="500"
+                step="10"
+                :value="selectedWidget.scale_percent"
+                class="w-full accent-primary cursor-pointer"
+                @input="updateWidget(selectedWidget.id, { scale_percent: Number(($event.target as HTMLInputElement).value) })"
+              />
+              <div class="flex justify-between text-[10px] text-muted-foreground">
+                <span>50%</span>
+                <span>100%</span>
+                <span>500%</span>
+              </div>
+            </div>
+
+            <!-- Font Size -->
+            <div class="space-y-1.5">
+              <label class="text-xs font-medium text-muted-foreground">Font Size (px)</label>
               <Input
                 type="number"
-                min="50"
-                max="200"
-                :model-value="selectedWidget.scale_percent"
-                @update:model-value="updateWidget(selectedWidget.id, { scale_percent: Math.round(Number($event) || 100) })"
+                min="10"
+                max="120"
+                placeholder="Default"
+                :model-value="selectedWidget.font_size_px ?? ''"
+                @update:model-value="updateOptionalPx(selectedWidget.id, 'font_size_px', $event)"
               />
             </div>
 

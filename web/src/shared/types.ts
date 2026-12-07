@@ -105,6 +105,7 @@ export interface HudWidgetConfig {
   align: HudAlign;
   order: number;
   scale_percent: number;
+  font_size_px: number | null;
   width_px: number | null;
   max_height_px: number | null;
 }

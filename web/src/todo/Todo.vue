@@ -73,7 +73,7 @@ const view = computed(() => selectItems(state.session.todo, { expanded: ui.expan
 <style scoped>
 .todo {
   padding: 12px;
-  font-size: 20px;
+  font-size: var(--k-widget-font-size, 24px);
   text-shadow: var(--k-shadow);
 }
 .list {

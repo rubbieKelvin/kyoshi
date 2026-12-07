@@ -53,8 +53,9 @@ pub struct HudWidgetConfig {
     pub zone: HudZone,
     pub align: HudAlign,
     pub order: u32,
-    /// Percentage scale (50..=200), 100 is normal.
+    /// Percentage scale (50..=500), 100 is normal.
     pub scale_percent: u32,
+    pub font_size_px: Option<u32>,
     pub width_px: Option<u32>,
     pub max_height_px: Option<u32>,
 }
@@ -68,6 +69,7 @@ impl Default for HudWidgetConfig {
             align: HudAlign::Start,
             order: 0,
             scale_percent: 100,
+            font_size_px: None,
             width_px: None,
             max_height_px: None,
         };
@@ -84,6 +86,7 @@ impl HudWidgetConfig {
                 align: HudAlign::Center,
                 order: 0,
                 scale_percent: 100,
+                font_size_px: None,
                 width_px: Some(900),
                 max_height_px: None,
             },
@@ -94,6 +97,7 @@ impl HudWidgetConfig {
                 align: HudAlign::Start,
                 order: 0,
                 scale_percent: 100,
+                font_size_px: None,
                 width_px: None,
                 max_height_px: None,
             },
@@ -104,6 +108,7 @@ impl HudWidgetConfig {
                 align: HudAlign::End,
                 order: 0,
                 scale_percent: 100,
+                font_size_px: None,
                 width_px: None,
                 max_height_px: None,
             },
@@ -114,6 +119,7 @@ impl HudWidgetConfig {
                 align: HudAlign::Start,
                 order: 0,
                 scale_percent: 100,
+                font_size_px: None,
                 width_px: Some(380),
                 max_height_px: Some(420),
             },
@@ -124,6 +130,7 @@ impl HudWidgetConfig {
                 align: HudAlign::Center,
                 order: 0,
                 scale_percent: 100,
+                font_size_px: None,
                 width_px: None,
                 max_height_px: None,
             },
@@ -133,7 +140,8 @@ impl HudWidgetConfig {
                 zone: HudZone::BottomRight,
                 align: HudAlign::End,
                 order: 0,
-                scale_percent: 100,
+                scale_percent: 150,
+                font_size_px: None,
                 width_px: None,
                 max_height_px: None,
             },
@@ -141,7 +149,8 @@ impl HudWidgetConfig {
     }
 
     fn normalized(mut self) -> Self {
-        self.scale_percent = self.scale_percent.clamp(50, 200);
+        self.scale_percent = self.scale_percent.clamp(50, 500);
+        self.font_size_px = self.font_size_px.map(|f| f.clamp(10, 120));
         self.width_px = self.width_px.map(|w| w.clamp(120, 3840));
         self.max_height_px = self.max_height_px.map(|h| h.clamp(80, 2160));
         return self;
@@ -212,9 +221,15 @@ mod tests {
                 HudWidgetConfig {
                     id: HudWidgetId::Chat,
                     scale_percent: 10,
+                    font_size_px: Some(200),
                     width_px: Some(20),
                     max_height_px: Some(9999),
                     ..HudWidgetConfig::default_for(HudWidgetId::Chat)
+                },
+                HudWidgetConfig {
+                    id: HudWidgetId::Todo,
+                    scale_percent: 900,
+                    ..HudWidgetConfig::default_for(HudWidgetId::Todo)
                 },
                 HudWidgetConfig::default_for(HudWidgetId::Chat),
             ],
@@ -226,8 +241,11 @@ mod tests {
         assert_eq!(layout.widgets.len(), HudWidgetId::ALL.len());
         let chat = layout.widgets.iter().find(|w| w.id == HudWidgetId::Chat).unwrap();
         assert_eq!(chat.scale_percent, 50);
+        assert_eq!(chat.font_size_px, Some(120));
         assert_eq!(chat.width_px, Some(120));
         assert_eq!(chat.max_height_px, Some(2160));
+        let todo = layout.widgets.iter().find(|w| w.id == HudWidgetId::Todo).unwrap();
+        assert_eq!(todo.scale_percent, 500);
     }
 
     #[test]

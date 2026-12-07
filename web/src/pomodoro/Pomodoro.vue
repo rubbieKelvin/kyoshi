@@ -83,7 +83,7 @@ const offset = computed(() => CIRC * progress(p.value, now.value));
   filter: drop-shadow(0 0 14px var(--accent));
 }
 .label {
-  font-size: 20px;
+  font-size: var(--k-widget-font-size, 22px);
   font-weight: 700;
   color: var(--accent);
 }

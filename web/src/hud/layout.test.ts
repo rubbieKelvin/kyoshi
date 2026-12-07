@@ -47,14 +47,16 @@ describe("HUD layout helpers", () => {
     });
   });
 
-  it("computes widget box styles for scale and dimensions", () => {
+  it("computes widget box styles for scale, font size, and dimensions", () => {
     const layout = defaultHudLayout();
     const chat = layout.widgets.find((w) => w.id === "chat")!;
-    chat.scale_percent = 120;
+    chat.scale_percent = 320;
+    chat.font_size_px = 28;
     chat.align = "end";
-    const style = widgetBoxStyle(chat);
+    const style = widgetBoxStyle(chat) as Record<string, string>;
     expect(style.alignSelf).toBe("flex-end");
-    expect(style.zoom).toBe("1.2");
+    expect(style.zoom).toBe("3.2");
+    expect(style["--k-widget-font-size"]).toBe("28px");
     expect(style.width).toBe("380px");
     expect(style.height).toBe("420px");
     expect(style.maxHeight).toBe("420px");

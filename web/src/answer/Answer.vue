@@ -54,7 +54,7 @@ onBeforeUnmount(() => unsub?.());
   gap: 12px;
 }
 .title {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 700;
   color: var(--accent);
 }
@@ -64,7 +64,7 @@ onBeforeUnmount(() => unsub?.());
 }
 .text {
   margin: 6px 0 0;
-  font-size: 22px;
+  font-size: var(--k-widget-font-size, 26px);
   line-height: 1.3;
 }
 .pop-enter-active,

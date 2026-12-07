@@ -79,6 +79,9 @@ export function widgetBoxStyle(w: HudWidgetConfig): CSSProperties {
   if (w.scale_percent !== 100) {
     style.zoom = String(w.scale_percent / 100);
   }
+  if (w.font_size_px !== null) {
+    (style as Record<string, string>)["--k-widget-font-size"] = `${w.font_size_px}px`;
+  }
   if (w.width_px !== null) {
     style.width = `${w.width_px}px`;
   }

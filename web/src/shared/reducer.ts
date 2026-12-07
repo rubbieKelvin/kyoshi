@@ -6,12 +6,12 @@ export function defaultHudLayout(): HudLayout {
     padding_px: 24,
     gap_px: 12,
     widgets: [
-      { id: "chat", enabled: true, zone: "bottom_left", align: "start", order: 0, scale_percent: 100, width_px: 380, max_height_px: 420 },
-      { id: "todo", enabled: true, zone: "top_left", align: "start", order: 0, scale_percent: 100, width_px: null, max_height_px: null },
-      { id: "ticker", enabled: true, zone: "top_center", align: "center", order: 0, scale_percent: 100, width_px: 900, max_height_px: null },
-      { id: "pomodoro", enabled: true, zone: "top_right", align: "end", order: 0, scale_percent: 100, width_px: null, max_height_px: null },
-      { id: "mascot", enabled: true, zone: "bottom_right", align: "end", order: 0, scale_percent: 100, width_px: null, max_height_px: null },
-      { id: "answer", enabled: true, zone: "bottom_center", align: "center", order: 0, scale_percent: 100, width_px: null, max_height_px: null },
+      { id: "chat", enabled: true, zone: "bottom_left", align: "start", order: 0, scale_percent: 100, font_size_px: null, width_px: 380, max_height_px: 420 },
+      { id: "todo", enabled: true, zone: "top_left", align: "start", order: 0, scale_percent: 100, font_size_px: null, width_px: null, max_height_px: null },
+      { id: "ticker", enabled: true, zone: "top_center", align: "center", order: 0, scale_percent: 100, font_size_px: null, width_px: 900, max_height_px: null },
+      { id: "pomodoro", enabled: true, zone: "top_right", align: "end", order: 0, scale_percent: 100, font_size_px: null, width_px: null, max_height_px: null },
+      { id: "mascot", enabled: true, zone: "bottom_right", align: "end", order: 0, scale_percent: 150, font_size_px: null, width_px: null, max_height_px: null },
+      { id: "answer", enabled: true, zone: "bottom_center", align: "center", order: 0, scale_percent: 100, font_size_px: null, width_px: null, max_height_px: null },
     ],
   };
 }

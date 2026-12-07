@@ -34,7 +34,7 @@ const current = computed(() => lanes.value.static[rotationIndex(now.value, lanes
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  font-size: 26px;
+  font-size: var(--k-widget-font-size, 30px);
   font-weight: 600;
   text-shadow: var(--k-shadow);
 }

@@ -76,7 +76,7 @@ function nameClass(e: ChatEntry): string {
   flex-direction: column;
   justify-content: flex-end;
   gap: 8px;
-  font-size: 18px;
+  font-size: var(--k-widget-font-size, 22px);
   text-shadow: var(--k-shadow);
 }
 .list {
