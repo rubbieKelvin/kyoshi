@@ -96,7 +96,7 @@ onMounted(async () => {
       <CardContent class="space-y-2 max-h-[72vh] overflow-y-auto">
         <button
           :class="[
-            'w-full rounded-lg border p-3 text-left text-sm transition-colors cursor-pointer',
+            'w-full rounded-none border p-3 text-left text-sm transition-colors cursor-pointer',
             selectedSession === null ? 'border-primary bg-accent' : 'bg-background/50 hover:bg-accent/50',
           ]"
           @click="selectSession(null)"
@@ -109,7 +109,7 @@ onMounted(async () => {
           v-for="s in sessions"
           :key="s.info.id"
           :class="[
-            'rounded-lg border p-3 transition-colors cursor-pointer',
+            'rounded-none border p-3 transition-colors cursor-pointer',
             selectedSession === s.info.id ? 'border-primary bg-accent' : 'bg-background/50 hover:bg-accent/50',
           ]"
           @click="selectSession(s.info.id)"
@@ -151,12 +151,12 @@ onMounted(async () => {
     <!-- Voice Log, Summaries & Commands -->
     <Card class="lg:col-span-2">
       <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div class="flex items-center gap-1 rounded-lg bg-secondary p-1">
+        <div class="flex items-center gap-1 rounded-none border bg-secondary p-1">
           <button
             v-for="tab in (['transcript', 'summaries', 'commands'] as const)"
             :key="tab"
             :class="[
-              'rounded-md px-3 py-1.5 text-xs font-medium capitalize transition-colors cursor-pointer',
+              'rounded-none px-3 py-1.5 text-xs font-medium capitalize transition-colors cursor-pointer',
               activeTab === tab ? 'bg-background text-foreground shadow-xs' : 'text-muted-foreground hover:text-foreground',
             ]"
             @click="activeTab = tab"
@@ -183,7 +183,7 @@ onMounted(async () => {
           <div v-if="transcript.length === 0" class="py-10 text-center text-sm text-muted-foreground">
             No transcript segments found.
           </div>
-          <div v-for="(line, i) in transcript" :key="i" class="rounded-lg border bg-background/50 p-3 text-sm">
+          <div v-for="(line, i) in transcript" :key="i" class="rounded-none border bg-background/50 p-3 text-sm">
             <span class="mr-2 text-xs text-muted-foreground tabular-nums">
               #{{ line.session }} · {{ new Date(line.at_ms).toLocaleTimeString() }}
             </span>
@@ -195,7 +195,7 @@ onMounted(async () => {
           <div v-if="summaries.length === 0" class="py-10 text-center text-sm text-muted-foreground">
             No summaries recorded yet.
           </div>
-          <div v-for="(sum, i) in summaries" :key="i" class="rounded-lg border bg-background/50 p-3 space-y-1.5">
+          <div v-for="(sum, i) in summaries" :key="i" class="rounded-none border bg-background/50 p-3 space-y-1.5">
             <div class="flex items-center gap-2">
               <Badge variant="secondary">{{ sum.kind }}</Badge>
               <span class="text-xs text-muted-foreground">#{{ sum.session }} · {{ formatDate(sum.at_ms) }}</span>
@@ -214,7 +214,7 @@ onMounted(async () => {
           <div
             v-for="(cmd, i) in commandHistory"
             :key="i"
-            class="flex items-center justify-between gap-2 rounded-lg border bg-background/50 p-2.5 text-sm"
+            class="flex items-center justify-between gap-2 rounded-none border bg-background/50 p-2.5 text-sm"
           >
             <div class="min-w-0">
               <span class="font-medium">{{ cmd.user }}</span>

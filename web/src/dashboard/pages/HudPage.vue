@@ -167,7 +167,7 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
           <a
             href="/overlay/hud"
             target="_blank"
-            class="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+            class="inline-flex h-8 items-center gap-1.5 rounded-none border border-input bg-background px-3 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
           >
             <ExternalLink class="size-3.5" />
             Preview
@@ -191,7 +191,7 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
         </CardHeader>
         <CardContent class="space-y-4">
           <div
-            class="relative aspect-video w-full overflow-hidden rounded-lg border bg-zinc-950/90 p-3"
+            class="relative aspect-video w-full overflow-hidden rounded-none border bg-neutral-950 p-3"
           >
             <!-- Subtle 16:9 stream frame guides -->
             <div class="grid h-full w-full grid-cols-3 grid-rows-3 gap-2">
@@ -199,7 +199,7 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
                 v-for="zone in HUD_ZONES"
                 :key="zone"
                 :class="[
-                  'flex flex-col gap-1.5 rounded-md border border-dashed p-2 transition-colors cursor-pointer overflow-hidden',
+                  'flex flex-col gap-1.5 rounded-none border border-dashed p-2 transition-colors cursor-pointer overflow-hidden',
                   dragOverZone === zone
                     ? 'border-primary bg-primary/15'
                     : 'border-border/60 bg-background/20 hover:border-border hover:bg-background/35',
@@ -225,7 +225,7 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
                   draggable="true"
                   :style="{ alignSelf: alignToFlex(w.align) }"
                   :class="[
-                    'flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-medium shadow-sm transition-all',
+                    'flex items-center gap-1.5 rounded-none border px-2.5 py-1.5 text-xs font-medium transition-all',
                     selectedId === w.id
                       ? 'border-primary bg-primary text-primary-foreground ring-2 ring-primary/40'
                       : 'border-border bg-card text-foreground hover:border-primary/60',
@@ -281,7 +281,7 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
               v-for="w in layout.widgets"
               :key="w.id"
               :class="[
-                'flex items-center justify-between gap-2 rounded-lg border px-3 py-2 cursor-pointer transition-colors',
+                'flex items-center justify-between gap-2 rounded-none border px-3 py-2.5 cursor-pointer transition-colors',
                 selectedId === w.id
                   ? 'border-primary bg-primary/10'
                   : 'bg-background/50 hover:bg-accent/50',

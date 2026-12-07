@@ -77,7 +77,7 @@ onMounted(loadLogs);
             <span>{{ state.quota.used.toLocaleString() }} used</span>
             <span>{{ state.quota.budget.toLocaleString() }} daily budget</span>
           </div>
-          <div class="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
+          <div class="h-2 w-full overflow-hidden rounded-none bg-secondary">
             <div
               class="h-full bg-emerald-500 transition-all"
               :style="{ width: `${Math.min(100, (state.quota.used / Math.max(1, state.quota.budget)) * 100)}%` }"

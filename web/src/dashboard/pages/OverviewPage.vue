@@ -232,7 +232,7 @@ const copyUrl = async (name: string) => {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div class="h-2 w-full overflow-hidden rounded-full bg-secondary">
+          <div class="h-1.5 w-full overflow-hidden rounded-none bg-secondary">
             <div
               class="h-full bg-emerald-500 transition-all"
               :style="{ width: `${Math.min(100, (state.quota.used / Math.max(1, state.quota.budget)) * 100)}%` }"
@@ -262,7 +262,7 @@ const copyUrl = async (name: string) => {
           <div
             v-for="item in state.health.items"
             :key="item.id"
-            class="flex items-center justify-between gap-3 rounded-lg border bg-background/50 p-3"
+            class="flex items-center justify-between gap-3 rounded-none border bg-background/50 p-3.5"
           >
             <div class="flex items-start gap-2.5 min-w-0">
               <CheckCircle2 v-if="item.status === 'ok'" class="mt-0.5 size-4 shrink-0 text-emerald-400" />
@@ -290,7 +290,7 @@ const copyUrl = async (name: string) => {
           <div
             v-for="o in overlays"
             :key="o.name"
-            class="flex items-center justify-between gap-2 rounded-lg border bg-background/50 px-3 py-2"
+            class="flex items-center justify-between gap-2 rounded-none border bg-background/50 px-3.5 py-2.5"
           >
             <div class="min-w-0">
               <p class="text-sm font-medium">{{ o.label }}</p>
@@ -304,7 +304,7 @@ const copyUrl = async (name: string) => {
               <a
                 :href="`/overlay/${o.name}`"
                 target="_blank"
-                class="inline-flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                class="inline-flex h-9 w-9 items-center justify-center rounded-none text-muted-foreground hover:bg-accent hover:text-foreground"
                 title="Open in new tab"
               >
                 <ExternalLink class="size-4" />

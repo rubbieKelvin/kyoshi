@@ -69,7 +69,7 @@ const onSettingChange = async (s: SettingInfo, val: SettingValue) => {
 
 <template>
   <div class="space-y-6">
-    <div v-if="needsRestart" class="flex items-center justify-between rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+    <div v-if="needsRestart" class="flex items-center justify-between rounded-none border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm">
       <span class="text-amber-300">Some changed settings require restarting kyoshid to take effect.</span>
       <Button size="sm" variant="outline" @click="sendCommand({ type: 'restart_daemon' })">Restart Daemon</Button>
     </div>
@@ -84,7 +84,7 @@ const onSettingChange = async (s: SettingInfo, val: SettingValue) => {
         <div
           v-for="acc in accountList"
           :key="acc.key"
-          class="flex items-center justify-between gap-3 rounded-lg border bg-background/50 p-3.5"
+          class="flex items-center justify-between gap-3 rounded-none border bg-background/50 p-4"
         >
           <div class="min-w-0">
             <div class="flex items-center gap-2">
@@ -127,7 +127,7 @@ const onSettingChange = async (s: SettingInfo, val: SettingValue) => {
         <div
           v-for="sec in secretMeta"
           :key="sec.kind"
-          class="flex flex-col gap-2 rounded-lg border bg-background/50 p-3 sm:flex-row sm:items-center sm:justify-between"
+          class="flex flex-col gap-2 rounded-none border bg-background/50 p-3.5 sm:flex-row sm:items-center sm:justify-between"
         >
           <div>
             <div class="flex items-center gap-2">
@@ -170,7 +170,7 @@ const onSettingChange = async (s: SettingInfo, val: SettingValue) => {
         <div
           v-for="s in items"
           :key="s.key"
-          class="flex flex-col gap-2 rounded-lg border bg-background/50 p-3 sm:flex-row sm:items-center sm:justify-between"
+          class="flex flex-col gap-2 rounded-none border bg-background/50 p-3.5 sm:flex-row sm:items-center sm:justify-between"
         >
           <div class="min-w-0 space-y-0.5">
             <div class="flex items-center gap-2">

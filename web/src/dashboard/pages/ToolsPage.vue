@@ -175,7 +175,7 @@ const updateBrbMascotScale = (raw: string) => {
             v-for="(task, index) in state.session.todo.tasks"
             :key="task.id"
             :class="[
-              'flex items-center justify-between gap-2 rounded-lg border p-2.5',
+              'flex items-center justify-between gap-2 rounded-none border p-3',
               state.session.todo.active === task.id ? 'border-emerald-500/50 bg-emerald-500/10' : 'bg-background/50',
             ]"
           >
@@ -275,7 +275,7 @@ const updateBrbMascotScale = (raw: string) => {
           <div
             v-for="notice in state.session.notices"
             :key="notice.id"
-            class="flex items-center justify-between gap-2 rounded-lg border bg-background/50 p-2.5"
+            class="flex items-center justify-between gap-2 rounded-none border bg-background/50 p-3"
           >
             <div class="min-w-0 space-y-0.5">
               <p class="truncate text-sm">{{ notice.text }}</p>

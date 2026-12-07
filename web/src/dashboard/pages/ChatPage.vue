@@ -81,7 +81,7 @@ const formatTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "
           v-for="entry in state.session.chat"
           :key="entry.message.id"
           :class="[
-            'group flex items-start justify-between gap-3 rounded-lg border p-3 transition-colors',
+            'group flex items-start justify-between gap-3 rounded-none border p-3.5 transition-colors',
             entry.hidden ? 'opacity-45 bg-muted/30' : 'bg-background/50',
             entry.highlighted ? 'border-amber-500/50 bg-amber-500/10' : '',
             isPinned(entry) ? 'border-emerald-500/50 bg-emerald-500/10' : '',
@@ -233,7 +233,7 @@ const formatTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "
               <textarea
                 v-model="trafficMessages"
                 rows="4"
-                class="w-full rounded-md border border-input bg-background px-3 py-2 text-xs ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                class="w-full rounded-none border border-input bg-background px-3.5 py-2 text-xs placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 placeholder="One chat line per line…"
               />
             </div>
