@@ -4,9 +4,10 @@
 
 use crate::runtime::Runtime;
 use crate::summary::{DeepSeek, Summariser, SummaryKind, SummaryRequest};
-use kyoshi_core::{Answer, AnswerKind, Event};
-use std::collections::HashMap;
+use kyoshi_core::{Answer, AnswerKind, ChatMessage, Event};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 const MAX_WORDS: usize = 40;
 /// A cut-off to protect against a model that ignores the length it was given.
@@ -14,6 +15,7 @@ const HARD_MAX_WORDS: usize = 55;
 /// How much of what was said since the last summary goes into `!whatsup`.
 const RECENT_CHARS: usize = 3_000;
 const NOTHING_YET: &str = "Nothing to report yet, check back in a few minutes.";
+const STREAM_QUESTION_COOLDOWN: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Default)]
 pub struct AnswerCache {
@@ -151,6 +153,232 @@ pub fn ask(rt: &Runtime, kind: AnswerKind) {
     });
 }
 
+/// Returns true when a chat message is asking what the stream is working on or what is going on.
+pub fn is_stream_question(text: &str) -> bool {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || trimmed.starts_with('!') || trimmed.len() > 240 {
+        return false;
+    }
+    let normalized: String = trimmed
+        .to_lowercase()
+        .chars()
+        .map(|c| if c.is_alphanumeric() || c == '\'' || c.is_whitespace() { c } else { ' ' })
+        .collect();
+    let compact = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    const STANDALONE: [&str; 6] = [
+        "catch me up",
+        "tldr",
+        "tl dr",
+        "what did i miss",
+        "what have i missed",
+        "anyone know what",
+    ];
+    if STANDALONE.iter().any(|p| compact.contains(p)) {
+        return true;
+    }
+
+    let asks_what = ["what", "whats", "what's", "wut"]
+        .iter()
+        .any(|w| compact.split_whitespace().any(|tok| tok == *w));
+    if !asks_what {
+        return false;
+    }
+
+    const TARGETS: [&str; 13] = [
+        "working on",
+        "work on",
+        "building",
+        "making",
+        "coding",
+        "doing",
+        "stream about",
+        "this stream",
+        "going on",
+        "happening",
+        "up to",
+        "project is this",
+        "is this project",
+    ];
+    return TARGETS.iter().any(|t| compact.contains(t));
+}
+
+#[derive(Debug, Default)]
+pub struct StreamQuestionGate {
+    asked_users: HashSet<String>,
+    last_answered: Option<Instant>,
+}
+
+impl StreamQuestionGate {
+    pub fn reset(&mut self) {
+        self.asked_users.clear();
+        self.last_answered = None;
+    }
+
+    pub fn can_answer(&self, author_id: &str, now: Instant) -> bool {
+        if author_id.is_empty() || self.asked_users.contains(author_id) {
+            return false;
+        }
+        if let Some(last) = self.last_answered {
+            if now.saturating_duration_since(last) < STREAM_QUESTION_COOLDOWN {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    pub fn record(&mut self, author_id: &str, now: Instant) -> bool {
+        if !self.can_answer(author_id, now) {
+            return false;
+        }
+        self.asked_users.insert(author_id.to_string());
+        self.last_answered = Some(now);
+        return true;
+    }
+}
+
+/// Builds an answer for a viewer's natural-language question using the stream's dashboard
+/// title/topic, active task, latest rolling summary (if any), and transcript.
+pub async fn answer_stream_question(rt: &Runtime, summariser: &impl Summariser, now_ms: i64) -> Option<Answer> {
+    let cfg = rt.cfg();
+    let session = rt.sessions.current().await.ok()?;
+    let stream = session.id;
+    let latest = rt.storage.summaries(stream, "rolling").await.ok().and_then(|all| all.into_iter().last());
+    let after_id = latest.as_ref().map(|s| s.through_id).unwrap_or(0);
+    let since = rt.storage.transcript_after(stream, after_id, 200).await.unwrap_or_default();
+    let said_raw = since.iter().map(|s| s.text.as_str()).collect::<Vec<_>>().join(" ");
+    let said: String = said_raw.chars().rev().take(RECENT_CHARS).collect::<Vec<_>>().into_iter().rev().collect();
+
+    let has_title = !session.title.trim().is_empty();
+    let has_topic = !session.topic.trim().is_empty();
+    if latest.is_none() && said.trim().is_empty() && !has_title && !has_topic {
+        return None;
+    }
+
+    let active_task = rt
+        .storage
+        .todo(stream)
+        .await
+        .ok()
+        .and_then(|todo| todo.active.and_then(|id| todo.tasks.into_iter().find(|t| t.id == id && !t.done)))
+        .map(|t| t.title);
+
+    let material = match (&latest, said.trim().is_empty()) {
+        (Some(sum), false) => format!("Latest rolling summary: {}\nSaid since then: {}", sum.summary, said),
+        (Some(sum), true) => format!("Latest rolling summary: {}", sum.summary),
+        (None, false) => format!("Recent transcript: {}", said),
+        (None, true) => "No transcript yet; use the stream title, topic, and active task.".to_string(),
+    };
+
+    let request = SummaryRequest {
+        kind: SummaryKind::AnswerRecent,
+        text: material,
+        stream_title: Some(session.title.clone()),
+        stream_topic: Some(session.topic.clone()),
+        active_task,
+        previous: None,
+    };
+
+    let text = match summariser.summarise(&request).await {
+        Ok(done) => {
+            let text = limit_words(&done.summary.summary, HARD_MAX_WORDS);
+            let spent = crate::storage::StoredSummary {
+                session: stream,
+                kind: "answer".into(),
+                at_ms: now_ms,
+                through_id: 0,
+                summary: text.clone(),
+                topics: vec![],
+                current_task: None,
+                input_hit: done.usage.input_hit,
+                input_miss: done.usage.input_miss,
+                output: done.usage.output,
+            };
+            if let Err(e) = rt.storage.add_summary(&spent).await {
+                tracing::error!("recording stream question answer usage: {e}");
+            }
+            crate::digest::publish(rt, stream).await;
+            text
+        }
+        Err(e) => {
+            tracing::warn!("answering stream question: {e}");
+            if let Some(sum) = latest {
+                limit_words(&sum.summary, MAX_WORDS)
+            } else if has_topic {
+                limit_words(session.topic.trim(), MAX_WORDS)
+            } else if has_title {
+                limit_words(session.title.trim(), MAX_WORDS)
+            } else {
+                return None;
+            }
+        }
+    };
+
+    return finish(rt, text, None, AnswerKind::Whatsup, cfg.summary.answer_seconds).await;
+}
+
+pub async fn handle_chat_message(
+    rt: &Runtime,
+    gate: &tokio::sync::Mutex<StreamQuestionGate>,
+    summariser: &impl Summariser,
+    message: &ChatMessage,
+    now: Instant,
+    now_ms: i64,
+) -> Option<Answer> {
+    if !is_stream_question(&message.text) {
+        return None;
+    }
+    {
+        let g = gate.lock().await;
+        if !g.can_answer(&message.author.id, now) {
+            return None;
+        }
+    }
+    let ans = answer_stream_question(rt, summariser, now_ms).await?;
+    {
+        let mut g = gate.lock().await;
+        if !g.record(&message.author.id, now) {
+            return None;
+        }
+    }
+    rt.bus.publish(Event::AnswerShown { answer: ans.clone() });
+    rt.bot.send(&format!("@{} {}", message.author.name, ans.text));
+    return Some(ans);
+}
+
+/// Watches chat for viewers asking what the stream is working on and replies automatically
+/// (once per person, with a 5-minute global cooldown).
+pub fn spawn(rt: &Runtime) {
+    let rt = rt.clone();
+    let mut events = rt.bus.subscribe();
+    let shutdown = rt.shutdown.clone();
+    let gate = Arc::new(tokio::sync::Mutex::new(StreamQuestionGate::default()));
+    rt.clone().tasks.spawn(async move {
+        loop {
+            let ev = tokio::select! {
+                _ = shutdown.cancelled() => return,
+                ev = events.recv() => ev,
+            };
+            match ev {
+                Ok(Event::SessionOpened { .. }) => {
+                    gate.lock().await.reset();
+                }
+                Ok(Event::ChatMessage { message }) => {
+                    let rt = rt.clone();
+                    let gate = gate.clone();
+                    rt.clone().tasks.spawn(async move {
+                        let deepseek = DeepSeek::new(rt.secrets.clone(), rt.settings.clone());
+                        handle_chat_message(&rt, &gate, &deepseek, &message, Instant::now(), crate::notices::now_ms())
+                            .await;
+                    });
+                }
+                Err(tokio::sync::broadcast::error::RecvError::Closed) => return,
+                _ => {}
+            }
+        }
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,5 +487,66 @@ mod tests {
         rt.storage.set_word_filter(&["darn".to_string()]).await.unwrap();
         let fake = Fake::saying("Well, darn it all.");
         assert_eq!(answer(&rt, &fake, AnswerKind::About, 1_000).await, None);
+    }
+
+    #[test]
+    fn detects_stream_questions_and_ignores_commands_or_unrelated_chat() {
+        assert!(is_stream_question("what are we working on in this stream?"));
+        assert!(is_stream_question("Hey, what's going on?"));
+        assert!(is_stream_question("What are you building today?"));
+        assert!(is_stream_question("can someone catch me up"));
+        assert!(is_stream_question("what is this stream about"));
+
+        assert!(!is_stream_question("!whatsup"));
+        assert!(!is_stream_question("!about"));
+        assert!(!is_stream_question("what a cool feature!"));
+        assert!(!is_stream_question("i am working on my own app"));
+        assert!(!is_stream_question(""));
+    }
+
+    #[tokio::test]
+    async fn answers_viewer_questions_once_per_person_with_5_min_global_cooldown() {
+        use kyoshi_core::{Author, Badges, MessageKind, Platform};
+
+        let rt = rt().await;
+        let session = rt.sessions.id().await.unwrap();
+        rt.sessions.update(Some("Kyoshi Stream".into()), Some("Building the unified HUD overlay".into())).await.unwrap();
+        rt.storage.add_segment(session, 1, 0.0, 1.0, "we just wired up the HUD grid").await.unwrap();
+
+        let fake = Fake::saying("We are building the unified HUD overlay in Kyoshi.");
+        let gate = tokio::sync::Mutex::new(StreamQuestionGate::default());
+        let mut sub = rt.bus.subscribe();
+
+        let msg_from = |id: &str, name: &str, text: &str| ChatMessage {
+            id: format!("m-{id}-{text}"),
+            platform: Platform::YouTube,
+            author: Author { id: id.into(), name: name.into(), avatar_url: None, badges: Badges::default() },
+            text: text.into(),
+            kind: MessageKind::Text,
+            published_at_ms: 1_000,
+        };
+
+        let t0 = Instant::now();
+        // First viewer asks -> answered using stream description + transcript (even without a rolling summary).
+        let ans1 = handle_chat_message(&rt, &gate, &fake, &msg_from("u1", "Ada", "what are we working on in this stream?"), t0, 1_000).await;
+        assert!(ans1.is_some());
+        assert!(matches!(sub.try_recv().unwrap(), Event::AnswerShown { .. }));
+        let req = &fake.seen.lock().unwrap()[0];
+        assert_eq!(req.stream_topic.as_deref(), Some("Building the unified HUD overlay"));
+        assert!(req.text.contains("we just wired up the HUD grid"));
+
+        // Second viewer asks within 5 minutes -> blocked by global cooldown.
+        let t1 = t0 + Duration::from_secs(120);
+        let ans2 = handle_chat_message(&rt, &gate, &fake, &msg_from("u2", "Bob", "what's going on?"), t1, 2_000).await;
+        assert!(ans2.is_none());
+
+        // First viewer asks again after 5 minutes -> blocked because once per person.
+        let t2 = t0 + Duration::from_secs(301);
+        let ans3 = handle_chat_message(&rt, &gate, &fake, &msg_from("u1", "Ada", "what are we building?"), t2, 3_000).await;
+        assert!(ans3.is_none());
+
+        // Second viewer asks after 5 minutes -> allowed (their earlier attempt during global cooldown didn't burn their allowance).
+        let ans4 = handle_chat_message(&rt, &gate, &fake, &msg_from("u2", "Bob", "what's going on?"), t2, 4_000).await;
+        assert!(ans4.is_some());
     }
 }

@@ -234,6 +234,7 @@ async fn main() {
     supervisor::spawn(&rt);
     voice::spawn(&rt);
     digest::spawn(&rt);
+    answer::spawn(&rt);
     health::spawn(&rt);
 
     tokio::select! {
