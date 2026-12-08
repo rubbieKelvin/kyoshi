@@ -8,7 +8,7 @@ use crate::notice::{Notice, NoticeId};
 use crate::obs::ObsState;
 use crate::pomodoro::{PomodoroPhase, PomodoroState};
 use crate::quota::QuotaState;
-use crate::session::{SessionInfo, SessionState};
+use crate::session::{ScreenSnapshotInfo, SessionInfo, SessionState};
 use crate::settings::SettingInfo;
 use crate::state::DaemonInfo;
 use crate::summary::{Answer, SummaryState};
@@ -79,4 +79,6 @@ pub enum Event {
     SecretsChanged { secrets: SecretsState },
     /// A setting changed (in the app or in the config file). `info` carries what clients derive from them.
     SettingsChanged { settings: Vec<SettingInfo>, info: DaemonInfo },
+    /// A new compressed screenshot and its derived visual context were logged to the open session.
+    ScreenContextUpdated { snapshot: ScreenSnapshotInfo },
 }

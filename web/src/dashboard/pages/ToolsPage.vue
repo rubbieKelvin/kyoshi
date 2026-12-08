@@ -4,6 +4,7 @@ import { useRoute } from "vue-router";
 import {
   ArrowDown,
   ArrowUp,
+  Camera,
   Check,
   Coffee,
   MessageSquare,
@@ -160,6 +161,20 @@ const updateBrbMascotScale = (raw: string) => {
 
 type TelemetryFilter = "all" | MascotDecisionSource;
 const telemetryFilter = ref<TelemetryFilter>("all");
+
+const formatBytes = (bytes: number) => `${Math.round(bytes / 1024)} KB`;
+const capturingScreen = ref(false);
+const captureScreenNow = async () => {
+  capturingScreen.value = true;
+  try {
+    await sendCommand({ type: "capture_screen_now" });
+  } finally {
+    capturingScreen.value = false;
+  }
+};
+const recentScreenSnapshots = computed(() =>
+  [...(state.session.screen_snapshots ?? [])].reverse().slice(0, 8),
+);
 
 const sourceLabels: Record<MascotDecisionSource, string> = {
   ai_director: "AI Director",
@@ -591,6 +606,48 @@ const formatTelemetryTime = (ms: number) =>
             <summary class="cursor-pointer select-none hover:text-foreground">View context</summary>
             <pre class="mt-2 whitespace-pre-wrap break-words border bg-card p-3 font-mono text-[11px] leading-relaxed text-foreground/85">{{ entry.context }}</pre>
           </details>
+        </div>
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader class="flex flex-row items-center justify-between gap-2">
+        <div>
+          <CardTitle class="flex items-center gap-2">
+            <Camera class="size-4 text-primary" />
+            Screen Context Log
+          </CardTitle>
+          <CardDescription>
+            Compressed screenshots logged in this session (auto-pruned after the next stream ends).
+          </CardDescription>
+        </div>
+        <Button size="sm" variant="outline" :disabled="capturingScreen" @click="captureScreenNow">
+          <Camera class="size-3.5" />
+          {{ capturingScreen ? "Capturing..." : "Capture Now" }}
+        </Button>
+      </CardHeader>
+      <CardContent class="space-y-3">
+        <p v-if="!recentScreenSnapshots.length" class="py-4 text-center text-sm text-muted-foreground">
+          No screen snapshots logged in this session yet.
+        </p>
+        <div
+          v-for="snap in recentScreenSnapshots"
+          :key="snap.id"
+          class="flex flex-col gap-3 rounded-none border bg-background/50 p-3 sm:flex-row"
+        >
+          <a :href="snap.image_url" target="_blank" class="shrink-0 overflow-hidden border bg-black/40 sm:w-44">
+            <img :src="snap.image_url" :alt="snap.activity || 'Screen snapshot'" class="h-24 w-full object-cover" />
+          </a>
+          <div class="min-w-0 flex-1 space-y-1.5">
+            <div class="flex flex-wrap items-center gap-1.5 text-xs">
+              <Badge v-if="snap.activity" variant="secondary">{{ snap.activity }}</Badge>
+              <Badge v-if="snap.vibe" variant="outline">{{ snap.vibe }}</Badge>
+              <span class="font-mono text-muted-foreground">
+                {{ new Date(snap.at_ms).toLocaleTimeString() }} · {{ snap.width }}×{{ snap.height }} · {{ formatBytes(snap.bytes) }}
+              </span>
+            </div>
+            <p class="text-sm text-foreground/90">{{ snap.summary }}</p>
+          </div>
         </div>
       </CardContent>
     </Card>

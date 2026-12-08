@@ -24,6 +24,7 @@ mod queries;
 mod quota;
 mod router;
 mod runtime;
+mod screen;
 mod sessions;
 mod settings;
 mod signin;
@@ -240,6 +241,7 @@ async fn main() {
     voice::spawn(&rt);
     digest::spawn(&rt);
     answer::spawn(&rt);
+    screen::spawn(&rt);
     health::spawn(&rt);
 
     tokio::select! {

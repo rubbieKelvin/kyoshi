@@ -20,14 +20,50 @@ const { state, sendCommand } = useDashboard();
 const secretInputs = reactive<Record<SecretKind, string>>({
   google_client_secret: "",
   deepseek_key: "",
+  vision_key: "",
   obs_password: "",
 });
 
 const secretMeta: { kind: SecretKind; label: string; description: string }[] = [
   { kind: "google_client_secret", label: "Google OAuth Client Secret", description: "Required for YouTube sign-in" },
-  { kind: "deepseek_key", label: "DeepSeek API Key", description: "Used for live stream summaries" },
+  { kind: "deepseek_key", label: "DeepSeek API Key", description: "Used for live stream summaries & AI Director" },
+  { kind: "vision_key", label: "Vision API Key", description: "Used for screen context analysis (Gemini, OpenAI, or custom endpoint)" },
   { kind: "obs_password", label: "OBS WebSocket Password", description: "Used to connect to OBS Studio" },
 ];
+
+const visionPresets = [
+  {
+    id: "gemini",
+    label: "Gemini 2.5 Flash (Google)",
+    provider_url: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-2.5-flash",
+  },
+  {
+    id: "openai",
+    label: "GPT-4o Mini (OpenAI)",
+    provider_url: "https://api.openai.com/v1",
+    model: "gpt-4o-mini",
+  },
+  {
+    id: "ollama",
+    label: "Local Ollama (qwen2.5vl)",
+    provider_url: "http://127.0.0.1:11434/v1",
+    model: "qwen2.5vl",
+  },
+];
+
+const activeVisionPreset = computed(() => {
+  const url = String(state.settings.find((s) => s.key === "screen.provider_url")?.value ?? "");
+  const model = String(state.settings.find((s) => s.key === "screen.model")?.value ?? "");
+  return visionPresets.find((p) => p.provider_url === url && p.model === model)?.id ?? "custom";
+});
+
+const applyVisionPreset = async (id: string) => {
+  const preset = visionPresets.find((p) => p.id === id);
+  if (!preset) return;
+  await sendCommand({ type: "set_setting", key: "screen.provider_url", value: preset.provider_url });
+  await sendCommand({ type: "set_setting", key: "screen.model", value: preset.model });
+};
 
 const saveSecret = async (kind: SecretKind) => {
   const value = secretInputs[kind].trim();
@@ -392,6 +428,23 @@ const onSelectFile = async (e: Event) => {
         <CardTitle class="capitalize">{{ group }}</CardTitle>
       </CardHeader>
       <CardContent class="space-y-3">
+        <div
+          v-if="group.toLowerCase() === 'screen context'"
+          class="flex flex-col gap-2 rounded-none border bg-background/50 p-3.5 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div class="min-w-0 space-y-0.5">
+            <p class="text-sm font-medium">Vision model preset</p>
+            <p class="text-xs text-muted-foreground">Quickly pick a vision-capable provider and model, or customize below.</p>
+          </div>
+          <Select
+            :model-value="activeVisionPreset"
+            class="w-full sm:w-56"
+            @update:model-value="(val) => applyVisionPreset(String(val))"
+          >
+            <option v-for="p in visionPresets" :key="p.id" :value="p.id">{{ p.label }}</option>
+            <option value="custom">Custom</option>
+          </Select>
+        </div>
         <div
           v-for="s in items"
           :key="s.key"

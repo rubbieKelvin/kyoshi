@@ -29,6 +29,7 @@ pub enum SecretKind {
     GoogleClientSecret,
     ObsPassword,
     DeepseekKey,
+    VisionKey,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -36,6 +37,8 @@ pub struct SecretsState {
     pub google_client_secret: bool,
     pub obs_password: bool,
     pub deepseek_key: bool,
+    #[serde(default)]
+    pub vision_key: bool,
 }
 
 /// The two Google accounts: yours, which reads chat, and the bot's, which replies.

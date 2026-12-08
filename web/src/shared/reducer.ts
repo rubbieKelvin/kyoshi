@@ -44,6 +44,7 @@ export function emptySession(): SessionState {
     todo: { tasks: [], active: null },
     notices: [],
     summary: { rolling: null, stream: null, error: null, spend_micro_usd: 0 },
+    screen_snapshots: [],
     previous: null,
   };
 }
@@ -68,7 +69,7 @@ export function emptySnapshot(): StateSnapshot {
       streamer: { status: "signed_out", channel: null, detail: null },
       bot: { status: "signed_out", channel: null, detail: null },
     },
-    secrets: { google_client_secret: false, obs_password: false, deepseek_key: false },
+    secrets: { google_client_secret: false, obs_password: false, deepseek_key: false, vision_key: false },
   };
 }
 
@@ -198,6 +199,14 @@ export function applyEvent(snap: StateSnapshot, e: KyoshiEvent): void {
     case "settings_changed":
       snap.settings = e.settings;
       snap.info = e.info;
+      return;
+    case "screen_context_updated":
+      if (snap.session.info.id === e.snapshot.session_id) {
+        const list = snap.session.screen_snapshots ?? (snap.session.screen_snapshots = []);
+        if (!list.some((s) => s.id === e.snapshot.id)) {
+          list.push(e.snapshot);
+        }
+      }
       return;
     // Transient effects: pages that animate them listen separately.
     case "task_highlighted":

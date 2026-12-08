@@ -6,8 +6,8 @@ use crate::notices::now_ms;
 use crate::runtime::Runtime;
 use crate::storage::{Result, Storage};
 use kyoshi_core::{
-    CommandError, Event, Platform, PomodoroAction, SessionId, SessionInfo, SessionSource, SessionState, SessionStatus,
-    YoutubeStatus,
+    CommandError, Event, Platform, PomodoroAction, SessionId, SessionInfo, SessionSource,
+    SessionState, SessionStatus, YoutubeStatus,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -27,12 +27,18 @@ pub struct Sessions {
 }
 
 fn invalid(reason: &str) -> CommandError {
-    return CommandError::Invalid { reason: reason.into() };
+    return CommandError::Invalid {
+        reason: reason.into(),
+    };
 }
 
 impl Sessions {
     pub fn new(storage: Storage, bus: EventBus) -> Self {
-        return Self { storage, bus, open: Arc::default() };
+        return Self {
+            storage,
+            bus,
+            open: Arc::default(),
+        };
     }
 
     /// The open session, opening a planned one if there is none.
@@ -61,7 +67,9 @@ impl Sessions {
     async fn reload(&self, open: &mut Option<SessionInfo>, id: SessionId) -> Result<SessionInfo> {
         let fresh = self.storage.session(id).await?.unwrap_or_default();
         if open.as_ref() != Some(&fresh) {
-            self.bus.publish(Event::SessionChanged { info: fresh.clone() });
+            self.bus.publish(Event::SessionChanged {
+                info: fresh.clone(),
+            });
         }
         *open = Some(fresh.clone());
         return Ok(fresh);
@@ -74,7 +82,9 @@ impl Sessions {
         if info.status == SessionStatus::Live {
             return Ok(info);
         }
-        self.storage.set_session_status(info.id, SessionStatus::Live, now_ms()).await?;
+        self.storage
+            .set_session_status(info.id, SessionStatus::Live, now_ms())
+            .await?;
         tracing::info!(session = %info.id, "session live");
         return self.reload(&mut open, info.id).await;
     }
@@ -86,7 +96,9 @@ impl Sessions {
         if info.status != SessionStatus::Live {
             return Ok(None);
         }
-        self.storage.set_session_status(info.id, SessionStatus::Ended, now_ms()).await?;
+        self.storage
+            .set_session_status(info.id, SessionStatus::Ended, now_ms())
+            .await?;
         tracing::info!(session = %info.id, "session ended");
         *open = None;
         return Ok(Some(self.ensure(&mut open).await?));
@@ -102,19 +114,29 @@ impl Sessions {
         let named = source.title.as_deref().filter(|t| !t.trim().is_empty());
         if let (true, Some(title)) = (info.title.trim().is_empty(), named) {
             let title: String = title.trim().chars().take(MAX_TITLE_CHARS).collect();
-            self.storage.update_session(info.id, Some(&title), None).await?;
+            self.storage
+                .update_session(info.id, Some(&title), None)
+                .await?;
         }
         tracing::info!(session = %info.id, chat = %source.live_chat_id, "broadcast linked");
         self.reload(&mut open, info.id).await?;
         return Ok(());
     }
 
-    pub async fn update(&self, title: Option<String>, topic: Option<String>) -> std::result::Result<(), CommandError> {
-        let clean = |v: Option<String>, max: usize| v.map(|t| t.trim().chars().take(max).collect::<String>());
+    pub async fn update(
+        &self,
+        title: Option<String>,
+        topic: Option<String>,
+    ) -> std::result::Result<(), CommandError> {
+        let clean = |v: Option<String>, max: usize| {
+            v.map(|t| t.trim().chars().take(max).collect::<String>())
+        };
         let (title, topic) = (clean(title, MAX_TITLE_CHARS), clean(topic, MAX_TOPIC_CHARS));
         let mut open = self.open.lock().await;
         let info = self.ensure(&mut open).await?;
-        self.storage.update_session(info.id, title.as_deref(), topic.as_deref()).await?;
+        self.storage
+            .update_session(info.id, title.as_deref(), topic.as_deref())
+            .await?;
         self.reload(&mut open, info.id).await?;
         return Ok(());
     }
@@ -124,7 +146,9 @@ impl Sessions {
         let mut open = self.open.lock().await;
         let info = self.ensure(&mut open).await?;
         if info.status != SessionStatus::Planned {
-            return Err(invalid("only a stream that hasn't started can take over the last one's tasks"));
+            return Err(invalid(
+                "only a stream that hasn't started can take over the last one's tasks",
+            ));
         }
         if info.carried_over {
             return Err(invalid("already carried over"));
@@ -164,13 +188,16 @@ pub async fn state(rt: &Runtime) -> Result<SessionState> {
         todo: s.todo(info.id).await?,
         notices: s.notices(info.id).await?,
         summary: rt.digest.state(),
+        screen_snapshots: s.screen_snapshots(info.id).await?,
         previous,
         info,
     });
 }
 
 async fn publish_opened(rt: &Runtime) -> std::result::Result<(), CommandError> {
-    rt.bus.publish(Event::SessionOpened { state: Box::new(state(rt).await?) });
+    rt.bus.publish(Event::SessionOpened {
+        state: Box::new(state(rt).await?),
+    });
     return Ok(());
 }
 
@@ -188,6 +215,18 @@ pub async fn end(rt: &Runtime) -> std::result::Result<(), CommandError> {
         rt.bus.publish(e);
     }
     rt.answers.clear();
+    if let Ok(current) = rt.sessions.current().await {
+        let prev = rt
+            .storage
+            .previous_session(current.id)
+            .await
+            .ok()
+            .flatten()
+            .map(|p| p.id);
+        if let Err(e) = crate::screen::prune_except(&rt, current.id, prev).await {
+            tracing::warn!("pruning old session screenshots: {e}");
+        }
+    }
     rt.digest.reset();
     return publish_opened(rt).await;
 }
@@ -243,14 +282,24 @@ pub fn spawn_watcher(rt: &Runtime) {
 }
 
 async fn on_air(rt: &Runtime) {
-    let started = if rt.cfg().sessions.auto { rt.sessions.go_live().await.map(|_| ()) } else { Ok(()) };
+    let started = if rt.cfg().sessions.auto {
+        rt.sessions.go_live().await.map(|_| ())
+    } else {
+        Ok(())
+    };
     if let Err(e) = started {
         tracing::error!("taking the session live: {e}");
     }
     let Some(b) = rt.live_chat.broadcast() else {
         return;
     };
-    let source = SessionSource { platform: Platform::YouTube, live_chat_id: b.live_chat_id, broadcast_id: b.broadcast_id, title: b.title, linked_at_ms: now_ms() };
+    let source = SessionSource {
+        platform: Platform::YouTube,
+        live_chat_id: b.live_chat_id,
+        broadcast_id: b.broadcast_id,
+        title: b.title,
+        linked_at_ms: now_ms(),
+    };
     if let Err(e) = rt.sessions.link(source).await {
         tracing::error!("linking the broadcast: {e}");
     }
@@ -286,7 +335,13 @@ mod tests {
     }
 
     fn source(chat: &str, title: Option<&str>) -> SessionSource {
-        return SessionSource { platform: Platform::YouTube, live_chat_id: chat.into(), broadcast_id: None, title: title.map(Into::into), linked_at_ms: 1 };
+        return SessionSource {
+            platform: Platform::YouTube,
+            live_chat_id: chat.into(),
+            broadcast_id: None,
+            title: title.map(Into::into),
+            linked_at_ms: 1,
+        };
     }
 
     #[tokio::test]
@@ -294,9 +349,17 @@ mod tests {
         let rt = rt().await;
         let first = rt.sessions.current().await.unwrap();
         assert_eq!(first.status, SessionStatus::Planned);
-        assert_eq!(rt.sessions.id().await.unwrap(), first.id, "the same one until it ends");
+        assert_eq!(
+            rt.sessions.id().await.unwrap(),
+            first.id,
+            "the same one until it ends"
+        );
         rt.sessions.forget().await;
-        assert_eq!(rt.sessions.id().await.unwrap(), first.id, "found again after a restart");
+        assert_eq!(
+            rt.sessions.id().await.unwrap(),
+            first.id,
+            "found again after a restart"
+        );
         assert_eq!(end(&rt).await, Err(invalid("the stream hasn't started")));
     }
 
@@ -306,16 +369,41 @@ mod tests {
         let mut sub = rt.bus.subscribe();
         let first = rt.sessions.go_live().await.unwrap();
         assert!(first.started_at_ms.is_some());
-        assert!(matches!(sub.try_recv().unwrap(), Event::SessionChanged { info } if info.status == SessionStatus::Live));
+        assert!(
+            matches!(sub.try_recv().unwrap(), Event::SessionChanged { info } if info.status == SessionStatus::Live)
+        );
 
-        rt.sessions.link(source("chat-1", Some("Building the mascot"))).await.unwrap();
-        rt.sessions.link(source("chat-1", Some("ignored"))).await.unwrap();
-        rt.sessions.link(source("chat-2", Some("Second broadcast"))).await.unwrap();
+        rt.sessions
+            .link(source("chat-1", Some("Building the mascot")))
+            .await
+            .unwrap();
+        rt.sessions
+            .link(source("chat-1", Some("ignored")))
+            .await
+            .unwrap();
+        rt.sessions
+            .link(source("chat-2", Some("Second broadcast")))
+            .await
+            .unwrap();
         let info = rt.sessions.current().await.unwrap();
-        assert_eq!(info.title, "Building the mascot", "the first broadcast names it; later ones don't rename it");
-        assert_eq!(info.sources.len(), 2, "a rejoining broadcast is a second source of the same session");
+        assert_eq!(
+            info.title, "Building the mascot",
+            "the first broadcast names it; later ones don't rename it"
+        );
+        assert_eq!(
+            info.sources.len(),
+            2,
+            "a rejoining broadcast is a second source of the same session"
+        );
 
-        crate::dispatch::execute(&rt, Command::AddTask { title: "left over".into() }).await.unwrap();
+        crate::dispatch::execute(
+            &rt,
+            Command::AddTask {
+                title: "left over".into(),
+            },
+        )
+        .await
+        .unwrap();
         end(&rt).await.unwrap();
         let next = rt.sessions.current().await.unwrap();
         assert_ne!(next.id, first.id);
@@ -331,7 +419,10 @@ mod tests {
         let opened = opened.expect("clients are told about the new session");
         assert_eq!(opened.info.id, next.id);
         assert!(opened.todo.tasks.is_empty(), "the new session starts empty");
-        assert_eq!(opened.previous.as_ref().map(|p| (p.id, p.open_tasks)), Some((first.id, 1)));
+        assert_eq!(
+            opened.previous.as_ref().map(|p| (p.id, p.open_tasks)),
+            Some((first.id, 1))
+        );
         assert!(opened.can_carry_over());
     }
 
@@ -344,19 +435,50 @@ mod tests {
         s.complete_task(first, done.id).await.unwrap();
         s.add_task(first, "second").await.unwrap();
         s.add_task(first, "third").await.unwrap();
-        s.add_notice(first, "repo in description", NoticeMode::Scroll, None).await.unwrap();
-        s.add_notice(first, "back in 5", NoticeMode::Static, Some(i64::MAX)).await.unwrap();
+        s.add_notice(first, "repo in description", NoticeMode::Scroll, None)
+            .await
+            .unwrap();
+        s.add_notice(first, "back in 5", NoticeMode::Static, Some(i64::MAX))
+            .await
+            .unwrap();
         end(&rt).await.unwrap();
 
         let next = rt.sessions.id().await.unwrap();
         s.add_task(next, "new one").await.unwrap();
         carry_over(&rt).await.unwrap();
-        let titles: Vec<_> = s.todo(next).await.unwrap().tasks.into_iter().map(|t| t.title).collect();
-        assert_eq!(titles, ["new one", "second", "third"], "unfinished tasks only, in order, after what was there");
+        let titles: Vec<_> = s
+            .todo(next)
+            .await
+            .unwrap()
+            .tasks
+            .into_iter()
+            .map(|t| t.title)
+            .collect();
+        assert_eq!(
+            titles,
+            ["new one", "second", "third"],
+            "unfinished tasks only, in order, after what was there"
+        );
         let todo = s.todo(next).await.unwrap();
-        assert_eq!(todo.active, Some(todo.tasks[0].id), "with nothing active, the first unfinished task becomes active");
-        assert_eq!(s.notices(next).await.unwrap().iter().map(|n| n.text.as_str()).collect::<Vec<_>>(), ["repo in description"]);
-        assert_eq!(s.todo(first).await.unwrap().tasks.len(), 3, "the old session keeps its history");
+        assert_eq!(
+            todo.active,
+            Some(todo.tasks[0].id),
+            "with nothing active, the first unfinished task becomes active"
+        );
+        assert_eq!(
+            s.notices(next)
+                .await
+                .unwrap()
+                .iter()
+                .map(|n| n.text.as_str())
+                .collect::<Vec<_>>(),
+            ["repo in description"]
+        );
+        assert_eq!(
+            s.todo(first).await.unwrap().tasks.len(),
+            3,
+            "the old session keeps its history"
+        );
         assert_eq!(carry_over(&rt).await, Err(invalid("already carried over")));
         assert!(!state(&rt).await.unwrap().can_carry_over());
     }
@@ -365,25 +487,48 @@ mod tests {
     async fn only_ended_sessions_can_be_deleted_and_take_their_records_with_them() {
         let rt = rt().await;
         let first = rt.sessions.go_live().await.unwrap().id;
-        rt.storage.add_segment(first, 1, 0.0, 1.0, "said on the first stream").await.unwrap();
-        assert_eq!(delete(&rt, first).await, Err(invalid("only an ended stream can be deleted")));
+        rt.storage
+            .add_segment(first, 1, 0.0, 1.0, "said on the first stream")
+            .await
+            .unwrap();
+        assert_eq!(
+            delete(&rt, first).await,
+            Err(invalid("only an ended stream can be deleted"))
+        );
         end(&rt).await.unwrap();
         delete(&rt, first).await.unwrap();
         assert!(rt.storage.session(first).await.unwrap().is_none());
-        assert!(rt.storage.search_transcript("first", None, 5).await.unwrap().is_empty());
+        assert!(
+            rt.storage
+                .search_transcript("first", None, 5)
+                .await
+                .unwrap()
+                .is_empty()
+        );
         assert_eq!(delete(&rt, first).await, Err(CommandError::NotFound));
     }
 
     #[tokio::test]
     async fn automatic_mode_follows_the_broadcast_and_waits_out_the_rejoin_window() {
         let rt = rt().await;
-        rt.live_chat.set_broadcast(crate::runtime::Broadcast { live_chat_id: "chat-1".into(), broadcast_id: Some("b1".into()), title: Some("Live now".into()) });
+        rt.live_chat.set_broadcast(crate::runtime::Broadcast {
+            live_chat_id: "chat-1".into(),
+            broadcast_id: Some("b1".into()),
+            title: Some("Live now".into()),
+        });
         on_air(&rt).await;
         let live = rt.sessions.current().await.unwrap();
-        assert_eq!((live.status, live.title.as_str(), live.sources.len()), (SessionStatus::Live, "Live now", 1));
+        assert_eq!(
+            (live.status, live.title.as_str(), live.sources.len()),
+            (SessionStatus::Live, "Live now", 1)
+        );
 
         expire(&rt, Duration::from_secs(9 * 60)).await;
-        assert_eq!(rt.sessions.id().await.unwrap(), live.id, "still inside the ten-minute window");
+        assert_eq!(
+            rt.sessions.id().await.unwrap(),
+            live.id,
+            "still inside the ten-minute window"
+        );
         expire(&rt, Duration::from_secs(10 * 60)).await;
         let next = rt.sessions.current().await.unwrap();
         assert_ne!(next.id, live.id);
@@ -398,10 +543,17 @@ mod tests {
         rt.live_chat.set("chat-1".into());
         on_air(&rt).await;
         let info = rt.sessions.current().await.unwrap();
-        assert_eq!((info.status, info.sources.len()), (SessionStatus::Planned, 1));
+        assert_eq!(
+            (info.status, info.sources.len()),
+            (SessionStatus::Planned, 1)
+        );
         start(&rt).await.unwrap();
         expire(&rt, Duration::from_secs(24 * 3600)).await;
-        assert_eq!(rt.sessions.current().await.unwrap().status, SessionStatus::Live, "never ends by itself");
+        assert_eq!(
+            rt.sessions.current().await.unwrap().status,
+            SessionStatus::Live,
+            "never ends by itself"
+        );
         end(&rt).await.unwrap();
     }
 
@@ -410,10 +562,22 @@ mod tests {
         let rt = rt().await;
         rt.sessions.current().await.unwrap();
         let mut sub = rt.bus.subscribe();
-        rt.sessions.update(Some("  Mascot day ".into()), None).await.unwrap();
-        rt.sessions.update(None, Some("drawing sprites".into())).await.unwrap();
+        rt.sessions
+            .update(Some("  Mascot day ".into()), None)
+            .await
+            .unwrap();
+        rt.sessions
+            .update(None, Some("drawing sprites".into()))
+            .await
+            .unwrap();
         let info = rt.sessions.current().await.unwrap();
-        assert_eq!((info.title.as_str(), info.topic.as_str()), ("Mascot day", "drawing sprites"));
-        assert!(matches!(sub.try_recv().unwrap(), Event::SessionChanged { .. }));
+        assert_eq!(
+            (info.title.as_str(), info.topic.as_str()),
+            ("Mascot day", "drawing sprites")
+        );
+        assert!(matches!(
+            sub.try_recv().unwrap(),
+            Event::SessionChanged { .. }
+        ));
     }
 }

@@ -177,6 +177,13 @@ impl StateSnapshot {
                 self.settings = settings.clone();
                 self.info = info.clone();
             }
+            Event::ScreenContextUpdated { snapshot } => {
+                if session.info.id == snapshot.session_id
+                    && !session.screen_snapshots.iter().any(|s| s.id == snapshot.id)
+                {
+                    session.screen_snapshots.push(snapshot.clone());
+                }
+            }
             // Momentary effects with no state to mirror.
             Event::TaskHighlighted { .. }
             | Event::TodoExpanded { .. }

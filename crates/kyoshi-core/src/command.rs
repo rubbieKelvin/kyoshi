@@ -109,6 +109,8 @@ pub enum Command {
     RequestMicrophone,
     /// Downloads the speech model for the configured language, then rechecks.
     PrepareSpeech,
+    /// Captures a compressed screenshot now and derives visual context for the current session.
+    CaptureScreenNow,
     /// Deletes a session's transcript, summaries and cached answers; None is the open session. It can't
     /// recall what DeepSeek already received.
     WipeVoiceLog {

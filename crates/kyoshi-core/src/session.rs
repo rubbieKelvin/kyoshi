@@ -99,6 +99,21 @@ pub struct PreviousSession {
     pub lasting_notices: u32,
 }
 
+/// A compressed screen snapshot logged in a session along with the AI-derived visual context.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenSnapshotInfo {
+    pub id: i64,
+    pub session_id: SessionId,
+    pub at_ms: i64,
+    pub image_url: String,
+    pub width: u32,
+    pub height: u32,
+    pub bytes: u64,
+    pub summary: String,
+    pub vibe: String,
+    pub activity: String,
+}
+
 /// Everything that belongs to the open session. Clients replace it whole on `SessionOpened`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionState {
@@ -108,6 +123,8 @@ pub struct SessionState {
     pub todo: TodoList,
     pub notices: Vec<Notice>,
     pub summary: SummaryState,
+    #[serde(default)]
+    pub screen_snapshots: Vec<ScreenSnapshotInfo>,
     pub previous: Option<PreviousSession>,
 }
 

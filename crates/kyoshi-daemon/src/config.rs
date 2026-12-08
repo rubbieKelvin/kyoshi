@@ -27,6 +27,7 @@ pub struct Config {
     pub voice: VoiceConfig,
     pub sessions: SessionsConfig,
     pub summary: SummaryConfig,
+    pub screen: ScreenContextConfig,
     pub theme: ThemeConfig,
     pub hotkeys: HotkeyBindings,
     pub custom_commands: Vec<CustomCommand>,
@@ -269,6 +270,33 @@ impl Default for PomodoroConfig {
     }
 }
 
+/// Periodic compressed screen capture and vision-model context extraction.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(default)]
+pub struct ScreenContextConfig {
+    pub enabled: bool,
+    pub interval_secs: u64,
+    pub max_width: u32,
+    pub jpeg_quality: u8,
+    pub capture_in_brb: bool,
+    pub provider_url: String,
+    pub model: String,
+}
+
+impl Default for ScreenContextConfig {
+    fn default() -> Self {
+        return Self {
+            enabled: false,
+            interval_secs: 180,
+            max_width: 960,
+            jpeg_quality: 65,
+            capture_in_brb: false,
+            provider_url: "https://generativelanguage.googleapis.com/v1beta/openai".into(),
+            model: "gemini-2.5-flash".into(),
+        };
+    }
+}
+
 /// `[commands.<name>]` adjusts a built-in command; unset fields keep their defaults.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default)]
@@ -293,7 +321,7 @@ pub struct YouTubeConfig {
 
 impl Default for Config {
     fn default() -> Self {
-        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), voice: VoiceConfig::default(), sessions: SessionsConfig::default(), summary: SummaryConfig::default(), theme: ThemeConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
+        return Self { logging: LoggingConfig::default(), overlay: OverlayConfig::default(), youtube: YouTubeConfig::default(), commands: HashMap::new(), notices: NoticesConfig::default(), pomodoro: PomodoroConfig::default(), mascot: MascotConfig::default(), quota: QuotaConfig::default(), bot: BotConfig::default(), obs: ObsConfig::default(), voice: VoiceConfig::default(), sessions: SessionsConfig::default(), summary: SummaryConfig::default(), screen: ScreenContextConfig::default(), theme: ThemeConfig::default(), hotkeys: HotkeyBindings::default(), custom_commands: Vec::new(), data_dir: default_dir("data"), socket_path: kyoshi_core::paths::socket_path() };
     }
 }
 

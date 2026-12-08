@@ -15,7 +15,15 @@ const ACCOUNT_BOT_REFRESH: &str = "youtube-bot-refresh-token";
 pub const SECRET_CLIENT: &str = "google-client-secret";
 pub const SECRET_OBS: &str = "obs-websocket-password";
 pub const SECRET_DEEPSEEK: &str = "deepseek-api-key";
-const LEGACY_KEYS: [&str; 5] = [SECRET_CLIENT, SECRET_OBS, SECRET_DEEPSEEK, ACCOUNT_REFRESH, ACCOUNT_BOT_REFRESH];
+pub const SECRET_VISION: &str = "vision-api-key";
+const LEGACY_KEYS: [&str; 6] = [
+    SECRET_CLIENT,
+    SECRET_OBS,
+    SECRET_DEEPSEEK,
+    SECRET_VISION,
+    ACCOUNT_REFRESH,
+    ACCOUNT_BOT_REFRESH,
+];
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const YOUTUBE_SCOPE: &str = "https://www.googleapis.com/auth/youtube";

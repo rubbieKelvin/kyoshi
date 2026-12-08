@@ -31,6 +31,7 @@ pub fn spawn(rt: &Runtime, listener: TcpListener) {
     let app = Router::new()
         .route("/ws", get(ws_handler))
         .route("/media/brb", post(upload_brb_media).layer(DefaultBodyLimit::max(MAX_MEDIA_BYTES)))
+        .route("/media/screenshots/{session_id}/{name}", get(serve_screenshot))
         .route("/media/{name}", get(serve_media))
         .fallback(static_handler)
         .with_state(rt.clone());
@@ -205,6 +206,29 @@ fn parse_byte_range(range_header: &str, total: u64) -> Option<(u64, u64)> {
         end_s.parse::<u64>().ok()?.min(total - 1)
     };
     return (start <= end).then_some((start, end));
+}
+
+async fn serve_screenshot(
+    State(rt): State<Runtime>,
+    Path((session_id, name)): Path<(u64, String)>,
+) -> Response {
+    let valid_name = !name.is_empty()
+        && name.len() <= 128
+        && !name.contains("..")
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    if !valid_name {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let path = rt.config.data_dir.join("screenshots").join(session_id.to_string()).join(&name);
+    let Ok(bytes) = tokio::fs::read(&path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    return (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, media_mime(&name)), (header::CACHE_CONTROL, "public, max-age=3600")],
+        bytes,
+    )
+        .into_response();
 }
 
 async fn serve_media(State(rt): State<Runtime>, Path(name): Path<String>, headers: HeaderMap) -> Response {

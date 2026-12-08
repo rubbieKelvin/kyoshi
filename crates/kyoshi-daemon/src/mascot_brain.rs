@@ -238,6 +238,7 @@ pub struct StreamToolsContext<'a> {
     pub notices_summary: Option<String>,
     pub voice_summary: Option<String>,
     pub digest_snippet: Option<String>,
+    pub screen_summary: Option<String>,
     pub current_mood: MascotMood,
     pub current_prop: MascotProp,
 }
@@ -413,6 +414,9 @@ impl Buffers {
         }
         if let Some(digest) = ctx.digest_snippet.as_deref().filter(|s| !s.is_empty()) {
             out.push_str(&format!("Recent stream summary: {digest}\n"));
+        }
+        if let Some(screen) = ctx.screen_summary.as_deref().filter(|s| !s.is_empty()) {
+            out.push_str(&format!("Screen context: {screen}\n"));
         }
         out.push_str(&format!("Current mood: {:?}, current prop: {:?}\n", ctx.current_mood, ctx.current_prop));
         if !self.recent_decisions.is_empty() {
@@ -624,6 +628,19 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
         .ok()
         .and_then(|rows| rows.into_iter().last().map(|r| r.summary.chars().take(240).collect()));
 
+    let screen_summary = rt
+        .storage
+        .screen_snapshots(session.id)
+        .await
+        .ok()
+        .and_then(|snaps| snaps.into_iter().last())
+        .map(|s| {
+            let age_mins = ((now_ms - s.at_ms).max(0)) / 60_000;
+            let vibe = if s.vibe.trim().is_empty() { "unknown" } else { s.vibe.trim() };
+            let act = if s.activity.trim().is_empty() { "screen" } else { s.activity.trim() };
+            format!("[{age_mins}m ago] [{act}] (vibe: {vibe}) {}", s.summary)
+        });
+
     let state = rt.mascot.state();
     let streamer_channel = rt.auth.state().streamer.channel;
     let speech_worthy = bufs.speech_worthy_in_batch;
@@ -640,6 +657,7 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
         notices_summary,
         voice_summary,
         digest_snippet,
+        screen_summary,
         current_mood: state.mood,
         current_prop: state.prop,
     };
@@ -805,6 +823,13 @@ pub fn spawn(rt: &Runtime) {
                         bufs.push_tool_event(
                             if enabled { "BRB mode enabled" } else { "BRB mode disabled (streamer is back)" },
                             true,
+                            false,
+                        );
+                    }
+                    Ok(Event::ScreenContextUpdated { snapshot }) => {
+                        bufs.push_tool_event(
+                            format!("Screen context updated: [{}] (vibe: {}) {}", snapshot.activity, snapshot.vibe, snapshot.summary),
+                            false,
                             false,
                         );
                     }

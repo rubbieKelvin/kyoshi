@@ -1,6 +1,7 @@
 use kyoshi_core::{
-    Author, ChatEntry, ChatMessage, HudLayout, MessageKind, Notice, NoticeId, NoticeMode, Platform, SessionId,
-    SessionInfo, SessionSource, SessionStatus, Task, TaskId, TodoList,
+    Author, ChatEntry, ChatMessage, HudLayout, MessageKind, Notice, NoticeId, NoticeMode, Platform,
+    ScreenSnapshotInfo, SessionId, SessionInfo, SessionSource, SessionStatus, Task, TaskId,
+    TodoList,
 };
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
@@ -69,12 +70,14 @@ impl Storage {
 
     // sessions
 
-    const SESSION_COLUMNS: &'static str =
-        "id, title, topic, status, created_at_ms, started_at_ms, ended_at_ms, carried_over, quota_units";
+    const SESSION_COLUMNS: &'static str = "id, title, topic, status, created_at_ms, started_at_ms, ended_at_ms, carried_over, quota_units";
 
     /// The planned or live session, if there is one. Should there be several, the newest wins.
     pub async fn open_session(&self) -> Result<Option<SessionInfo>> {
-        let sql = format!("SELECT {} FROM sessions WHERE status != 'ended' ORDER BY id DESC LIMIT 1", Self::SESSION_COLUMNS);
+        let sql = format!(
+            "SELECT {} FROM sessions WHERE status != 'ended' ORDER BY id DESC LIMIT 1",
+            Self::SESSION_COLUMNS
+        );
         let Some(row) = sqlx::query(&sql).fetch_optional(&self.pool).await? else {
             return Ok(None);
         };
@@ -82,8 +85,15 @@ impl Storage {
     }
 
     pub async fn session(&self, session: SessionId) -> Result<Option<SessionInfo>> {
-        let sql = format!("SELECT {} FROM sessions WHERE id = ?", Self::SESSION_COLUMNS);
-        let Some(row) = sqlx::query(&sql).bind(sid(session)).fetch_optional(&self.pool).await? else {
+        let sql = format!(
+            "SELECT {} FROM sessions WHERE id = ?",
+            Self::SESSION_COLUMNS
+        );
+        let Some(row) = sqlx::query(&sql)
+            .bind(sid(session))
+            .fetch_optional(&self.pool)
+            .await?
+        else {
             return Ok(None);
         };
         return Ok(Some(self.with_sources(session_row(&row)).await?));
@@ -108,13 +118,27 @@ impl Storage {
     }
 
     pub async fn create_session(&self, now_ms: i64) -> Result<SessionInfo> {
-        let row = sqlx::query("INSERT INTO sessions (status, created_at_ms) VALUES ('planned', ?) RETURNING id").bind(now_ms).fetch_one(&self.pool).await?;
+        let row = sqlx::query(
+            "INSERT INTO sessions (status, created_at_ms) VALUES ('planned', ?) RETURNING id",
+        )
+        .bind(now_ms)
+        .fetch_one(&self.pool)
+        .await?;
         let id = SessionId(row.get::<i64, _>("id") as u64);
-        return Ok(SessionInfo { id, created_at_ms: now_ms, ..SessionInfo::default() });
+        return Ok(SessionInfo {
+            id,
+            created_at_ms: now_ms,
+            ..SessionInfo::default()
+        });
     }
 
     /// Moves a session to `status`, stamping when it started or ended the first time it gets there.
-    pub async fn set_session_status(&self, session: SessionId, status: SessionStatus, now_ms: i64) -> Result<()> {
+    pub async fn set_session_status(
+        &self,
+        session: SessionId,
+        status: SessionStatus,
+        now_ms: i64,
+    ) -> Result<()> {
         sqlx::query(
             "UPDATE sessions SET status = ?1,
                  started_at_ms = CASE WHEN ?1 = 'live' THEN COALESCE(started_at_ms, ?2) ELSE started_at_ms END,
@@ -129,7 +153,12 @@ impl Storage {
         return Ok(());
     }
 
-    pub async fn update_session(&self, session: SessionId, title: Option<&str>, topic: Option<&str>) -> Result<()> {
+    pub async fn update_session(
+        &self,
+        session: SessionId,
+        title: Option<&str>,
+        topic: Option<&str>,
+    ) -> Result<()> {
         sqlx::query("UPDATE sessions SET title = COALESCE(?, title), topic = COALESCE(?, topic) WHERE id = ?")
             .bind(title)
             .bind(topic)
@@ -140,7 +169,11 @@ impl Storage {
     }
 
     /// Links a broadcast to a session; returns false when it already was.
-    pub async fn add_session_source(&self, session: SessionId, source: &SessionSource) -> Result<bool> {
+    pub async fn add_session_source(
+        &self,
+        session: SessionId,
+        source: &SessionSource,
+    ) -> Result<bool> {
         let res = sqlx::query(
             "INSERT OR IGNORE INTO session_sources (session_id, platform, live_chat_id, broadcast_id, title, linked_at_ms) VALUES (?, ?, ?, ?, ?, ?)",
         )
@@ -157,12 +190,18 @@ impl Storage {
 
     /// Counts quota against whichever session is open.
     pub async fn add_open_session_quota(&self, units: u32) -> Result<()> {
-        sqlx::query("UPDATE sessions SET quota_units = quota_units + ? WHERE status != 'ended'").bind(i64::from(units)).execute(&self.pool).await?;
+        sqlx::query("UPDATE sessions SET quota_units = quota_units + ? WHERE status != 'ended'")
+            .bind(i64::from(units))
+            .execute(&self.pool)
+            .await?;
         return Ok(());
     }
 
     /// The newest ended session before `session`, with what could be carried over from it.
-    pub async fn previous_session(&self, session: SessionId) -> Result<Option<kyoshi_core::PreviousSession>> {
+    pub async fn previous_session(
+        &self,
+        session: SessionId,
+    ) -> Result<Option<kyoshi_core::PreviousSession>> {
         let row = sqlx::query(
             "SELECT s.id, s.title, s.ended_at_ms,
                  (SELECT COUNT(*) FROM tasks t WHERE t.session_id = s.id AND t.done = 0) open_tasks,
@@ -201,14 +240,20 @@ impl Storage {
             .execute(&mut *tx)
             .await?
             .rows_affected();
-        sqlx::query("UPDATE sessions SET carried_over = 1 WHERE id = ?").bind(sid(to)).execute(&mut *tx).await?;
+        sqlx::query("UPDATE sessions SET carried_over = 1 WHERE id = ?")
+            .bind(sid(to))
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         return Ok((tasks, notices));
     }
 
     /// Deletes a session and, through the foreign keys, everything recorded in it.
     pub async fn delete_session(&self, session: SessionId) -> Result<bool> {
-        let res = sqlx::query("DELETE FROM sessions WHERE id = ?").bind(sid(session)).execute(&self.pool).await?;
+        let res = sqlx::query("DELETE FROM sessions WHERE id = ?")
+            .bind(sid(session))
+            .execute(&self.pool)
+            .await?;
         return Ok(res.rows_affected() > 0);
     }
 
@@ -269,7 +314,14 @@ impl Storage {
         return Ok(res.rows_affected() > 0);
     }
 
-    pub async fn add_segment(&self, session: SessionId, at_ms: i64, start_s: f64, end_s: f64, text: &str) -> Result<i64> {
+    pub async fn add_segment(
+        &self,
+        session: SessionId,
+        at_ms: i64,
+        start_s: f64,
+        end_s: f64,
+        text: &str,
+    ) -> Result<i64> {
         let res = sqlx::query("INSERT INTO transcript (session_id, at_ms, start_s, end_s, text) VALUES (?, ?, ?, ?, ?)")
             .bind(sid(session))
             .bind(at_ms)
@@ -283,7 +335,12 @@ impl Storage {
 
     /// Segments of a session whose start time is in `[from_ms, to_ms)`, oldest first.
     #[allow(dead_code)]
-    pub async fn transcript_between(&self, session: SessionId, from_ms: i64, to_ms: i64) -> Result<Vec<TranscriptSegment>> {
+    pub async fn transcript_between(
+        &self,
+        session: SessionId,
+        from_ms: i64,
+        to_ms: i64,
+    ) -> Result<Vec<TranscriptSegment>> {
         let rows = sqlx::query("SELECT id, session_id, at_ms, text FROM transcript WHERE session_id = ? AND at_ms >= ? AND at_ms < ? ORDER BY at_ms, id")
             .bind(sid(session))
             .bind(from_ms)
@@ -294,7 +351,12 @@ impl Storage {
     }
 
     /// Segments saved after row `after_id`, oldest first; the newest `limit` if there are more.
-    pub async fn transcript_after(&self, session: SessionId, after_id: i64, limit: u32) -> Result<Vec<TranscriptSegment>> {
+    pub async fn transcript_after(
+        &self,
+        session: SessionId,
+        after_id: i64,
+        limit: u32,
+    ) -> Result<Vec<TranscriptSegment>> {
         let rows = sqlx::query("SELECT id, session_id, at_ms, text FROM (SELECT * FROM transcript WHERE session_id = ? AND id > ? ORDER BY id DESC LIMIT ?) ORDER BY id")
             .bind(sid(session))
             .bind(after_id)
@@ -326,11 +388,13 @@ impl Storage {
 
     /// A session's summaries of one kind (`rolling` or `stream`), oldest first.
     pub async fn summaries(&self, session: SessionId, kind: &str) -> Result<Vec<StoredSummary>> {
-        let rows = sqlx::query("SELECT * FROM summaries WHERE session_id = ? AND kind = ? ORDER BY at_ms, id")
-            .bind(sid(session))
-            .bind(kind)
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = sqlx::query(
+            "SELECT * FROM summaries WHERE session_id = ? AND kind = ? ORDER BY at_ms, id",
+        )
+        .bind(sid(session))
+        .bind(kind)
+        .fetch_all(&self.pool)
+        .await?;
         return rows.iter().map(summary_row).collect();
     }
 
@@ -340,12 +404,20 @@ impl Storage {
             .bind(sid(session))
             .fetch_one(&self.pool)
             .await?;
-        return Ok((r.get::<i64, _>("h") as u64, r.get::<i64, _>("m") as u64, r.get::<i64, _>("o") as u64));
+        return Ok((
+            r.get::<i64, _>("h") as u64,
+            r.get::<i64, _>("m") as u64,
+            r.get::<i64, _>("o") as u64,
+        ));
     }
 
     /// The newest `limit` segments of a session, oldest first.
     #[allow(dead_code)]
-    pub async fn transcript_tail(&self, session: SessionId, limit: u32) -> Result<Vec<TranscriptSegment>> {
+    pub async fn transcript_tail(
+        &self,
+        session: SessionId,
+        limit: u32,
+    ) -> Result<Vec<TranscriptSegment>> {
         let rows = sqlx::query("SELECT id, session_id, at_ms, text FROM (SELECT * FROM transcript WHERE session_id = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
             .bind(sid(session))
             .bind(i64::from(limit))
@@ -357,7 +429,12 @@ impl Storage {
     /// Full-text search over every session (or one), best match first. The words are matched as given,
     /// so characters FTS5 treats as syntax can't break the query; matching is stemmed, so "building"
     /// finds "build".
-    pub async fn search_transcript(&self, query: &str, session: Option<SessionId>, limit: u32) -> Result<Vec<TranscriptSegment>> {
+    pub async fn search_transcript(
+        &self,
+        query: &str,
+        session: Option<SessionId>,
+        limit: u32,
+    ) -> Result<Vec<TranscriptSegment>> {
         let terms: Vec<String> = query
             .split_whitespace()
             .map(|w| format!("\"{}\"", w.replace('"', "")))
@@ -381,7 +458,11 @@ impl Storage {
 
     /// Deletes a session's transcript and summaries, or all of them; returns how many segments went.
     pub async fn wipe_transcript(&self, session: Option<SessionId>) -> Result<u64> {
-        sqlx::query("DELETE FROM summaries WHERE ? IS NULL OR session_id = ?").bind(session.map(sid)).bind(session.map(sid)).execute(&self.pool).await?;
+        sqlx::query("DELETE FROM summaries WHERE ? IS NULL OR session_id = ?")
+            .bind(session.map(sid))
+            .bind(session.map(sid))
+            .execute(&self.pool)
+            .await?;
         let res = sqlx::query("DELETE FROM transcript WHERE ? IS NULL OR session_id = ?")
             .bind(session.map(sid))
             .bind(session.map(sid))
@@ -391,7 +472,12 @@ impl Storage {
     }
 
     /// The newest `limit` segments of one session, or of all of them (optionally before `before_id`), oldest first.
-    pub async fn transcript_lines(&self, session: Option<SessionId>, limit: u32, before_id: Option<i64>) -> Result<Vec<TranscriptSegment>> {
+    pub async fn transcript_lines(
+        &self,
+        session: Option<SessionId>,
+        limit: u32,
+        before_id: Option<i64>,
+    ) -> Result<Vec<TranscriptSegment>> {
         let rows = sqlx::query(
             "SELECT id, session_id, at_ms, text FROM (SELECT * FROM transcript WHERE (? IS NULL OR session_id = ?) AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?) ORDER BY id ASC",
         )
@@ -407,15 +493,24 @@ impl Storage {
 
     /// Every summary and answer of one session, or of all of them, oldest first.
     pub async fn summary_rows(&self, session: Option<SessionId>) -> Result<Vec<StoredSummary>> {
-        let rows = sqlx::query("SELECT * FROM summaries WHERE ? IS NULL OR session_id = ? ORDER BY at_ms, id")
-            .bind(session.map(sid))
-            .bind(session.map(sid))
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = sqlx::query(
+            "SELECT * FROM summaries WHERE ? IS NULL OR session_id = ? ORDER BY at_ms, id",
+        )
+        .bind(session.map(sid))
+        .bind(session.map(sid))
+        .fetch_all(&self.pool)
+        .await?;
         return rows.iter().map(summary_row).collect();
     }
 
-    pub async fn add_command_log(&self, session: SessionId, at_ms: i64, user: &str, text: &str, outcome: &str) -> Result<()> {
+    pub async fn add_command_log(
+        &self,
+        session: SessionId,
+        at_ms: i64,
+        user: &str,
+        text: &str,
+        outcome: &str,
+    ) -> Result<()> {
         sqlx::query("INSERT INTO command_log (session_id, at_ms, user, text, outcome) VALUES (?, ?, ?, ?, ?)")
             .bind(sid(session))
             .bind(at_ms)
@@ -428,7 +523,11 @@ impl Storage {
     }
 
     /// The newest `limit` commands of one session, or of all of them, oldest first.
-    pub async fn command_history(&self, session: Option<SessionId>, limit: u32) -> Result<Vec<kyoshi_core::CommandLine>> {
+    pub async fn command_history(
+        &self,
+        session: Option<SessionId>,
+        limit: u32,
+    ) -> Result<Vec<kyoshi_core::CommandLine>> {
         let rows = sqlx::query("SELECT session_id, at_ms, user, text, outcome FROM (SELECT * FROM command_log WHERE ? IS NULL OR session_id = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
             .bind(session.map(sid))
             .bind(session.map(sid))
@@ -437,7 +536,13 @@ impl Storage {
             .await?;
         return Ok(rows
             .iter()
-            .map(|r| kyoshi_core::CommandLine { at_ms: r.get("at_ms"), session: session_of(r), user: r.get("user"), text: r.get("text"), outcome: r.get("outcome") })
+            .map(|r| kyoshi_core::CommandLine {
+                at_ms: r.get("at_ms"),
+                session: session_of(r),
+                user: r.get("user"),
+                text: r.get("text"),
+                outcome: r.get("outcome"),
+            })
             .collect());
     }
 
@@ -510,7 +615,11 @@ impl Storage {
         .fetch_one(&self.pool)
         .await?;
         let id: i64 = row.get("id");
-        return Ok(Task { id: TaskId(id as u64), title: title.to_string(), done: false });
+        return Ok(Task {
+            id: TaskId(id as u64),
+            title: title.to_string(),
+            done: false,
+        });
     }
 
     /// Only a task of `session` is changed, so an id from another session can't reach across.
@@ -558,20 +667,34 @@ impl Storage {
     }
 
     pub async fn todo(&self, session: SessionId) -> Result<TodoList> {
-        let rows = sqlx::query("SELECT id, title, done FROM tasks WHERE session_id = ? ORDER BY position ASC, id ASC")
-            .bind(sid(session))
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = sqlx::query(
+            "SELECT id, title, done FROM tasks WHERE session_id = ? ORDER BY position ASC, id ASC",
+        )
+        .bind(sid(session))
+        .fetch_all(&self.pool)
+        .await?;
         let tasks = rows
             .into_iter()
-            .map(|r| Task { id: TaskId(r.get::<i64, _>("id") as u64), title: r.get("title"), done: r.get("done") })
+            .map(|r| Task {
+                id: TaskId(r.get::<i64, _>("id") as u64),
+                title: r.get("title"),
+                done: r.get("done"),
+            })
             .collect();
-        return Ok(TodoList { tasks, active: self.active_task(session).await? });
+        return Ok(TodoList {
+            tasks,
+            active: self.active_task(session).await?,
+        });
     }
 
     pub async fn active_task(&self, session: SessionId) -> Result<Option<TaskId>> {
-        let row = sqlx::query("SELECT active_task_id FROM sessions WHERE id = ?").bind(sid(session)).fetch_optional(&self.pool).await?;
-        return Ok(row.and_then(|r| r.get::<Option<i64>, _>("active_task_id")).map(|v| TaskId(v as u64)));
+        let row = sqlx::query("SELECT active_task_id FROM sessions WHERE id = ?")
+            .bind(sid(session))
+            .fetch_optional(&self.pool)
+            .await?;
+        return Ok(row
+            .and_then(|r| r.get::<Option<i64>, _>("active_task_id"))
+            .map(|v| TaskId(v as u64)));
     }
 
     pub async fn set_active_task(&self, session: SessionId, task: Option<TaskId>) -> Result<()> {
@@ -612,13 +735,22 @@ impl Storage {
     }
 
     pub async fn quota_used(&self, day: &str) -> Result<u32> {
-        let row = sqlx::query("SELECT units FROM quota_usage WHERE day = ?").bind(day).fetch_optional(&self.pool).await?;
+        let row = sqlx::query("SELECT units FROM quota_usage WHERE day = ?")
+            .bind(day)
+            .fetch_optional(&self.pool)
+            .await?;
         return Ok(row.map(|r| r.get::<i64, _>("units") as u32).unwrap_or(0));
     }
 
     // notices
 
-    pub async fn add_notice(&self, session: SessionId, text: &str, mode: NoticeMode, expires_at_ms: Option<i64>) -> Result<Notice> {
+    pub async fn add_notice(
+        &self,
+        session: SessionId,
+        text: &str,
+        mode: NoticeMode,
+        expires_at_ms: Option<i64>,
+    ) -> Result<Notice> {
         let row = sqlx::query("INSERT INTO notices (session_id, text, mode, expires_at_ms) VALUES (?, ?, ?, ?) RETURNING id")
             .bind(sid(session))
             .bind(text)
@@ -627,7 +759,12 @@ impl Storage {
             .fetch_one(&self.pool)
             .await?;
         let id: i64 = row.get("id");
-        return Ok(Notice { id: NoticeId(id as u64), text: text.to_string(), mode, expires_at_ms });
+        return Ok(Notice {
+            id: NoticeId(id as u64),
+            text: text.to_string(),
+            mode,
+            expires_at_ms,
+        });
     }
 
     /// A session's notices, oldest first.
@@ -641,7 +778,11 @@ impl Storage {
             .map(|r| Notice {
                 id: NoticeId(r.get::<i64, _>("id") as u64),
                 text: r.get("text"),
-                mode: if r.get::<String, _>("mode") == "static" { NoticeMode::Static } else { NoticeMode::Scroll },
+                mode: if r.get::<String, _>("mode") == "static" {
+                    NoticeMode::Static
+                } else {
+                    NoticeMode::Scroll
+                },
                 expires_at_ms: r.get("expires_at_ms"),
             })
             .collect());
@@ -658,29 +799,155 @@ impl Storage {
 
     /// Deletes every notice of a session and returns their ids.
     pub async fn clear_notices(&self, session: SessionId) -> Result<Vec<NoticeId>> {
-        let rows = sqlx::query("DELETE FROM notices WHERE session_id = ? RETURNING id").bind(sid(session)).fetch_all(&self.pool).await?;
-        return Ok(rows.into_iter().map(|r| NoticeId(r.get::<i64, _>("id") as u64)).collect());
+        let rows = sqlx::query("DELETE FROM notices WHERE session_id = ? RETURNING id")
+            .bind(sid(session))
+            .fetch_all(&self.pool)
+            .await?;
+        return Ok(rows
+            .into_iter()
+            .map(|r| NoticeId(r.get::<i64, _>("id") as u64))
+            .collect());
     }
 
     /// Deletes a session's notices whose expiry is at or before `now_ms` and returns their ids.
-    pub async fn take_expired_notices(&self, session: SessionId, now_ms: i64) -> Result<Vec<NoticeId>> {
+    pub async fn take_expired_notices(
+        &self,
+        session: SessionId,
+        now_ms: i64,
+    ) -> Result<Vec<NoticeId>> {
         let rows = sqlx::query("DELETE FROM notices WHERE session_id = ? AND expires_at_ms IS NOT NULL AND expires_at_ms <= ? RETURNING id")
             .bind(sid(session))
             .bind(now_ms)
             .fetch_all(&self.pool)
             .await?;
-        return Ok(rows.into_iter().map(|r| NoticeId(r.get::<i64, _>("id") as u64)).collect());
+        return Ok(rows
+            .into_iter()
+            .map(|r| NoticeId(r.get::<i64, _>("id") as u64))
+            .collect());
+    }
+
+    // screen context snapshots
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn insert_screen_snapshot(
+        &self,
+        session: SessionId,
+        at_ms: i64,
+        file_name: &str,
+        width: u32,
+        height: u32,
+        bytes: u64,
+        summary: &str,
+        vibe: &str,
+        activity: &str,
+    ) -> Result<ScreenSnapshotInfo> {
+        let row = sqlx::query(
+            "INSERT INTO screen_snapshots (session_id, at_ms, file_name, width, height, bytes, summary, vibe, activity)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        )
+        .bind(sid(session))
+        .bind(at_ms)
+        .bind(file_name)
+        .bind(i64::from(width))
+        .bind(i64::from(height))
+        .bind(bytes as i64)
+        .bind(summary)
+        .bind(vibe)
+        .bind(activity)
+        .fetch_one(&self.pool)
+        .await?;
+        let id = row.get::<i64, _>("id");
+        return Ok(ScreenSnapshotInfo {
+            id,
+            session_id: session,
+            at_ms,
+            image_url: format!("/media/screenshots/{}/{file_name}", session.0),
+            width,
+            height,
+            bytes,
+            summary: summary.to_string(),
+            vibe: vibe.to_string(),
+            activity: activity.to_string(),
+        });
+    }
+
+    pub async fn screen_snapshots(&self, session: SessionId) -> Result<Vec<ScreenSnapshotInfo>> {
+        let rows = sqlx::query(
+            "SELECT id, session_id, at_ms, file_name, width, height, bytes, summary, vibe, activity
+             FROM screen_snapshots WHERE session_id = ? ORDER BY at_ms ASC, id ASC",
+        )
+        .bind(sid(session))
+        .fetch_all(&self.pool)
+        .await?;
+        return Ok(rows
+            .into_iter()
+            .map(|r| {
+                let sess = SessionId(r.get::<i64, _>("session_id") as u64);
+                let file_name: String = r.get("file_name");
+                ScreenSnapshotInfo {
+                    id: r.get("id"),
+                    session_id: sess,
+                    at_ms: r.get("at_ms"),
+                    image_url: format!("/media/screenshots/{}/{file_name}", sess.0),
+                    width: r.get::<i64, _>("width").max(0) as u32,
+                    height: r.get::<i64, _>("height").max(0) as u32,
+                    bytes: r.get::<i64, _>("bytes").max(0) as u64,
+                    summary: r.get("summary"),
+                    vibe: r.get("vibe"),
+                    activity: r.get("activity"),
+                }
+            })
+            .collect());
+    }
+
+    /// Removes logged screen snapshots for sessions other than `keep_a` and `keep_b`, returning pruned session ids.
+    pub async fn prune_screen_snapshots_except(
+        &self,
+        keep_a: SessionId,
+        keep_b: Option<SessionId>,
+    ) -> Result<Vec<SessionId>> {
+        let rows = match keep_b {
+            Some(b) => sqlx::query(
+                "DELETE FROM screen_snapshots WHERE session_id NOT IN (?, ?) RETURNING session_id",
+            )
+            .bind(sid(keep_a))
+            .bind(sid(b))
+            .fetch_all(&self.pool)
+            .await?,
+            None => {
+                sqlx::query(
+                    "DELETE FROM screen_snapshots WHERE session_id != ? RETURNING session_id",
+                )
+                .bind(sid(keep_a))
+                .fetch_all(&self.pool)
+                .await?
+            }
+        };
+        let mut pruned: Vec<SessionId> = rows
+            .into_iter()
+            .map(|r| SessionId(r.get::<i64, _>("session_id") as u64))
+            .collect();
+        pruned.sort_by_key(|s| s.0);
+        pruned.dedup();
+        return Ok(pruned);
     }
 
     // overlay settings
 
     pub async fn pinned(&self, session: SessionId) -> Result<Option<String>> {
-        let row = sqlx::query("SELECT pinned_message_id FROM sessions WHERE id = ?").bind(sid(session)).fetch_optional(&self.pool).await?;
+        let row = sqlx::query("SELECT pinned_message_id FROM sessions WHERE id = ?")
+            .bind(sid(session))
+            .fetch_optional(&self.pool)
+            .await?;
         return Ok(row.and_then(|r| r.get("pinned_message_id")));
     }
 
     pub async fn set_pinned(&self, session: SessionId, message: Option<&str>) -> Result<()> {
-        sqlx::query("UPDATE sessions SET pinned_message_id = ? WHERE id = ?").bind(message).bind(sid(session)).execute(&self.pool).await?;
+        sqlx::query("UPDATE sessions SET pinned_message_id = ? WHERE id = ?")
+            .bind(message)
+            .bind(sid(session))
+            .execute(&self.pool)
+            .await?;
         return Ok(());
     }
 
@@ -720,7 +987,12 @@ impl Storage {
     }
 
     pub async fn set_mascot_enabled(&self, enabled: bool) -> Result<()> {
-        return self.put_state(KEY_MASCOT, Some(if enabled { "1" } else { "0" }.to_string())).await;
+        return self
+            .put_state(
+                KEY_MASCOT,
+                Some(if enabled { "1" } else { "0" }.to_string()),
+            )
+            .await;
     }
 
     pub async fn mascot_ai_enabled(&self) -> Result<Option<bool>> {
@@ -728,7 +1000,12 @@ impl Storage {
     }
 
     pub async fn set_mascot_ai_enabled(&self, enabled: bool) -> Result<()> {
-        return self.put_state(KEY_MASCOT_AI, Some(if enabled { "1" } else { "0" }.to_string())).await;
+        return self
+            .put_state(
+                KEY_MASCOT_AI,
+                Some(if enabled { "1" } else { "0" }.to_string()),
+            )
+            .await;
     }
 
     pub async fn mascot_model(&self) -> Result<Option<String>> {
@@ -736,7 +1013,9 @@ impl Storage {
     }
 
     pub async fn set_mascot_model(&self, model: &str) -> Result<()> {
-        return self.put_state(KEY_MASCOT_MODEL, Some(model.to_string())).await;
+        return self
+            .put_state(KEY_MASCOT_MODEL, Some(model.to_string()))
+            .await;
     }
 
     pub async fn hud_layout(&self) -> Result<HudLayout> {
@@ -748,7 +1027,10 @@ impl Storage {
 
     pub async fn set_hud_layout(&self, layout: &HudLayout) -> Result<()> {
         return self
-            .put_state(KEY_HUD_LAYOUT, Some(serde_json::to_string(&layout.clone().normalized())?))
+            .put_state(
+                KEY_HUD_LAYOUT,
+                Some(serde_json::to_string(&layout.clone().normalized())?),
+            )
             .await;
     }
 
@@ -849,7 +1131,12 @@ fn summary_row(r: &sqlx::sqlite::SqliteRow) -> Result<StoredSummary> {
 }
 
 fn segment_row(r: &sqlx::sqlite::SqliteRow) -> TranscriptSegment {
-    return TranscriptSegment { id: r.get("id"), session: session_of(r), at_ms: r.get("at_ms"), text: r.get("text") };
+    return TranscriptSegment {
+        id: r.get("id"),
+        session: session_of(r),
+        at_ms: r.get("at_ms"),
+        text: r.get("text"),
+    };
 }
 
 fn sid(s: SessionId) -> i64 {
@@ -984,10 +1271,22 @@ mod tests {
     #[tokio::test]
     async fn notices_persist_expire_and_clear() {
         let s = Storage::open_memory().await.unwrap();
-        let a = s.add_notice(A, "back in 5", NoticeMode::Static, Some(1_000)).await.unwrap();
-        let b = s.add_notice(A, "repo in description", NoticeMode::Scroll, None).await.unwrap();
-        let c = s.add_notice(A, "later", NoticeMode::Scroll, Some(5_000)).await.unwrap();
-        assert_eq!(s.notices(A).await.unwrap(), [a.clone(), b.clone(), c.clone()]);
+        let a = s
+            .add_notice(A, "back in 5", NoticeMode::Static, Some(1_000))
+            .await
+            .unwrap();
+        let b = s
+            .add_notice(A, "repo in description", NoticeMode::Scroll, None)
+            .await
+            .unwrap();
+        let c = s
+            .add_notice(A, "later", NoticeMode::Scroll, Some(5_000))
+            .await
+            .unwrap();
+        assert_eq!(
+            s.notices(A).await.unwrap(),
+            [a.clone(), b.clone(), c.clone()]
+        );
         assert!(s.take_expired_notices(A, 999).await.unwrap().is_empty());
         assert_eq!(s.take_expired_notices(A, 1_000).await.unwrap(), [a.id]);
         assert!(!s.remove_notice(A, a.id).await.unwrap());
@@ -1003,8 +1302,15 @@ mod tests {
         assert_eq!(s.add_quota_usage("2026-11-21", 5).await.unwrap(), 5);
         assert_eq!(s.add_quota_usage("2026-11-21", 20).await.unwrap(), 25);
         assert_eq!(s.add_quota_usage("2026-11-22", 1).await.unwrap(), 1);
-        assert_eq!(s.raise_quota_usage("2026-11-21", 10).await.unwrap(), 25, "never lowers");
-        assert_eq!(s.raise_quota_usage("2026-11-21", 10_000).await.unwrap(), 10_000);
+        assert_eq!(
+            s.raise_quota_usage("2026-11-21", 10).await.unwrap(),
+            25,
+            "never lowers"
+        );
+        assert_eq!(
+            s.raise_quota_usage("2026-11-21", 10_000).await.unwrap(),
+            10_000
+        );
         assert_eq!(s.quota_used("2026-11-21").await.unwrap(), 10_000);
     }
 
@@ -1021,34 +1327,97 @@ mod tests {
     async fn transcript_is_stored_ranged_searched_and_wiped() {
         let s = Storage::open_memory().await.unwrap();
         let b = s.create_session(0).await.unwrap().id;
-        s.add_segment(A, 1_000, 0.0, 2.0, "we are building the overlay today").await.unwrap();
-        s.add_segment(A, 5_000, 2.0, 4.0, "the Pomodoro timer is next").await.unwrap();
-        s.add_segment(b, 9_000, 0.0, 1.0, "another stream builds a mascot").await.unwrap();
+        s.add_segment(A, 1_000, 0.0, 2.0, "we are building the overlay today")
+            .await
+            .unwrap();
+        s.add_segment(A, 5_000, 2.0, 4.0, "the Pomodoro timer is next")
+            .await
+            .unwrap();
+        s.add_segment(b, 9_000, 0.0, 1.0, "another stream builds a mascot")
+            .await
+            .unwrap();
 
         let span = s.transcript_between(A, 0, 5_000).await.unwrap();
         assert_eq!(span.len(), 1, "the end of the range is exclusive");
         assert_eq!(s.transcript_tail(A, 1).await.unwrap()[0].at_ms, 5_000);
 
-        let hits = s.search_transcript("build overlay", None, 10).await.unwrap();
-        assert_eq!(hits.len(), 1, "every word must match, and building stems to build");
-        assert_eq!(s.search_transcript("build", None, 10).await.unwrap().len(), 2);
-        assert_eq!(s.search_transcript("build", Some(b), 10).await.unwrap().len(), 1);
-        assert!(s.search_transcript("pomodoro", None, 10).await.unwrap().len() == 1, "case-insensitive");
+        let hits = s
+            .search_transcript("build overlay", None, 10)
+            .await
+            .unwrap();
+        assert_eq!(
+            hits.len(),
+            1,
+            "every word must match, and building stems to build"
+        );
+        assert_eq!(
+            s.search_transcript("build", None, 10).await.unwrap().len(),
+            2
+        );
+        assert_eq!(
+            s.search_transcript("build", Some(b), 10)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            s.search_transcript("pomodoro", None, 10)
+                .await
+                .unwrap()
+                .len()
+                == 1,
+            "case-insensitive"
+        );
         for hostile in ["\"", "AND OR", "foo*", "a:b", "(", "-x NEAR"] {
-            s.search_transcript(hostile, None, 10).await.expect("FTS syntax in the query must not error");
+            s.search_transcript(hostile, None, 10)
+                .await
+                .expect("FTS syntax in the query must not error");
         }
-        assert!(s.search_transcript("   ", None, 10).await.unwrap().is_empty());
+        assert!(
+            s.search_transcript("   ", None, 10)
+                .await
+                .unwrap()
+                .is_empty()
+        );
 
-        let stored = StoredSummary { session: A, kind: "rolling".into(), at_ms: 9, through_id: 2, summary: "x".into(), topics: vec!["t".into()], current_task: None, input_hit: 1, input_miss: 2, output: 3 };
+        let stored = StoredSummary {
+            session: A,
+            kind: "rolling".into(),
+            at_ms: 9,
+            through_id: 2,
+            summary: "x".into(),
+            topics: vec!["t".into()],
+            current_task: None,
+            input_hit: 1,
+            input_miss: 2,
+            output: 3,
+        };
         s.add_summary(&stored).await.unwrap();
         assert_eq!(s.summaries(A, "rolling").await.unwrap(), [stored]);
         assert_eq!(s.summary_usage(A).await.unwrap(), (1, 2, 3));
-        assert_eq!(s.transcript_after(A, 1, 10).await.unwrap().len(), 1, "only rows after the given id");
+        assert_eq!(
+            s.transcript_after(A, 1, 10).await.unwrap().len(),
+            1,
+            "only rows after the given id"
+        );
 
         assert_eq!(s.wipe_transcript(Some(A)).await.unwrap(), 2);
-        assert!(s.summaries(A, "rolling").await.unwrap().is_empty(), "summaries go with the transcript");
-        assert!(s.search_transcript("overlay", None, 10).await.unwrap().is_empty(), "the search index is wiped too");
-        assert_eq!(s.search_transcript("mascot", None, 10).await.unwrap().len(), 1);
+        assert!(
+            s.summaries(A, "rolling").await.unwrap().is_empty(),
+            "summaries go with the transcript"
+        );
+        assert!(
+            s.search_transcript("overlay", None, 10)
+                .await
+                .unwrap()
+                .is_empty(),
+            "the search index is wiped too"
+        );
+        assert_eq!(
+            s.search_transcript("mascot", None, 10).await.unwrap().len(),
+            1
+        );
         assert_eq!(s.wipe_transcript(None).await.unwrap(), 1);
     }
 }
@@ -1061,28 +1430,62 @@ mod session_tests {
     async fn sessions_move_through_their_lifecycle_and_scope_their_records() {
         let s = Storage::open_memory().await.unwrap();
         let first = s.open_session().await.unwrap().unwrap();
-        assert_eq!((first.id, first.status), (SessionId(1), SessionStatus::Planned));
+        assert_eq!(
+            (first.id, first.status),
+            (SessionId(1), SessionStatus::Planned)
+        );
 
-        s.set_session_status(first.id, SessionStatus::Live, 100).await.unwrap();
-        s.set_session_status(first.id, SessionStatus::Live, 200).await.unwrap();
-        let src = SessionSource { platform: Platform::YouTube, live_chat_id: "c".into(), broadcast_id: Some("b".into()), title: Some("T".into()), linked_at_ms: 100 };
+        s.set_session_status(first.id, SessionStatus::Live, 100)
+            .await
+            .unwrap();
+        s.set_session_status(first.id, SessionStatus::Live, 200)
+            .await
+            .unwrap();
+        let src = SessionSource {
+            platform: Platform::YouTube,
+            live_chat_id: "c".into(),
+            broadcast_id: Some("b".into()),
+            title: Some("T".into()),
+            linked_at_ms: 100,
+        };
         assert!(s.add_session_source(first.id, &src).await.unwrap());
-        assert!(!s.add_session_source(first.id, &src).await.unwrap(), "linked once");
+        assert!(
+            !s.add_session_source(first.id, &src).await.unwrap(),
+            "linked once"
+        );
         s.add_open_session_quota(5).await.unwrap();
         let live = s.session(first.id).await.unwrap().unwrap();
-        assert_eq!((live.started_at_ms, live.sources, live.quota_units), (Some(100), vec![src], 5), "the first start counts");
+        assert_eq!(
+            (live.started_at_ms, live.sources, live.quota_units),
+            (Some(100), vec![src], 5),
+            "the first start counts"
+        );
 
         let task = s.add_task(first.id, "mine").await.unwrap();
-        s.set_session_status(first.id, SessionStatus::Ended, 300).await.unwrap();
+        s.set_session_status(first.id, SessionStatus::Ended, 300)
+            .await
+            .unwrap();
         assert!(s.open_session().await.unwrap().is_none());
         let next = s.create_session(400).await.unwrap();
         assert_eq!(s.open_session().await.unwrap().unwrap().id, next.id);
-        assert!(!s.complete_task(next.id, task.id).await.unwrap(), "a task can't be reached from another session");
+        assert!(
+            !s.complete_task(next.id, task.id).await.unwrap(),
+            "a task can't be reached from another session"
+        );
         assert!(s.todo(next.id).await.unwrap().tasks.is_empty());
 
         let prev = s.previous_session(next.id).await.unwrap().unwrap();
-        assert_eq!((prev.id, prev.open_tasks, prev.ended_at_ms), (first.id, 1, Some(300)));
+        assert_eq!(
+            (prev.id, prev.open_tasks, prev.ended_at_ms),
+            (first.id, 1, Some(300))
+        );
         let stats = s.session_stats().await.unwrap();
-        assert_eq!(stats.iter().map(|x| (x.info.id, x.tasks_total)).collect::<Vec<_>>(), [(next.id, 0), (first.id, 1)]);
+        assert_eq!(
+            stats
+                .iter()
+                .map(|x| (x.info.id, x.tasks_total))
+                .collect::<Vec<_>>(),
+            [(next.id, 0), (first.id, 1)]
+        );
     }
 }

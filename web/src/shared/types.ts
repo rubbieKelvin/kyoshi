@@ -277,14 +277,15 @@ export interface VoiceState {
 
 export type HealthStatus = "ok" | "warning" | "problem";
 export type AuthAccount = "streamer" | "bot";
-export type SecretKind = "google_client_secret" | "obs_password" | "deepseek_key";
+export type SecretKind = "google_client_secret" | "obs_password" | "deepseek_key" | "vision_key";
 export type SignInStatus = "signed_out" | "signing_in" | "signed_in" | "failed";
 
 export type HealthFix =
   | { type: "sign_in"; account: AuthAccount }
   | { type: "request_microphone" }
   | { type: "open_microphone_settings" }
-  | { type: "prepare_speech" };
+  | { type: "prepare_speech" }
+  | { type: "capture_screen_now" };
 
 export interface HealthItem {
   id: string;
@@ -315,6 +316,7 @@ export interface SecretsState {
   google_client_secret: boolean;
   obs_password: boolean;
   deepseek_key: boolean;
+  vision_key: boolean;
 }
 
 export type CommandAction =
@@ -417,6 +419,19 @@ export interface PreviousSession {
   lasting_notices: number;
 }
 
+export interface ScreenSnapshotInfo {
+  id: number;
+  session_id: number;
+  at_ms: number;
+  image_url: string;
+  width: number;
+  height: number;
+  bytes: number;
+  summary: string;
+  vibe: string;
+  activity: string;
+}
+
 export interface SessionState {
   info: SessionInfo;
   chat: ChatEntry[];
@@ -424,6 +439,7 @@ export interface SessionState {
   todo: TodoList;
   notices: Notice[];
   summary: SummaryState;
+  screen_snapshots?: ScreenSnapshotInfo[];
   previous: PreviousSession | null;
 }
 
@@ -508,6 +524,7 @@ export type Command =
   | { type: "check_health" }
   | { type: "request_microphone" }
   | { type: "prepare_speech" }
+  | { type: "capture_screen_now" }
   | { type: "wipe_voice_log"; session?: number | null }
   | { type: "restart_daemon" }
   | { type: "stop_daemon" }
@@ -620,7 +637,8 @@ export type KyoshiEvent =
   | { type: "commands_changed"; commands: CommandInfo[] }
   | { type: "auth_changed"; auth: AuthState }
   | { type: "secrets_changed"; secrets: SecretsState }
-  | { type: "settings_changed"; settings: SettingInfo[]; info: DaemonInfo };
+  | { type: "settings_changed"; settings: SettingInfo[]; info: DaemonInfo }
+  | { type: "screen_context_updated"; snapshot: ScreenSnapshotInfo };
 
 export type ServerMessage =
   | { type: "welcome"; protocol_version: number }

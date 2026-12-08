@@ -181,6 +181,12 @@ pub async fn execute(rt: &Runtime, command: Command) -> Result<(), CommandError>
             crate::health::prepare_speech(rt);
             return Ok(());
         }
+        Command::CaptureScreenNow => {
+            crate::screen::capture_once(rt)
+                .await
+                .map_err(|reason| CommandError::Invalid { reason })?;
+            return Ok(());
+        }
         Command::ToggleVoicePaused => {
             rt.voice.toggle_paused();
             return Ok(());
