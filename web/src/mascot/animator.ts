@@ -170,7 +170,6 @@ export class MascotAnimator {
       this.eyeAnchor.copy(at(b.head));
     }
     if (
-      rig.vrm &&
       b.leftUpperLeg &&
       b.leftLowerLeg &&
       b.leftFoot &&

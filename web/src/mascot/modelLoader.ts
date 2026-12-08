@@ -2,6 +2,7 @@ import { VRMHumanBoneName, VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/th
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createProceduralCharacter } from "./proceduralCharacter";
+import { createRubbieKelvinCharacter } from "./rubbieKelvinCharacter";
 import type { BoneRest, FingerChain, HandFingers, MascotBones, MascotRig, RigAnatomy } from "./rig";
 import { getVrmProfile, type VrmProfile } from "./vrmCatalog";
 
@@ -256,6 +257,9 @@ function finalizeVrmRig(vrm: VRM, modelFile: string): MascotRig {
 }
 
 export async function loadMascotRig(modelFile = "AstroNacho_VRM.vrm"): Promise<MascotRig> {
+  if (modelFile === "RubbieKelvin_Procedural") {
+    return createRubbieKelvinCharacter(getVrmProfile(modelFile));
+  }
   const url = `/mascot/vrms/${encodeURIComponent(modelFile)}`;
   try {
     if (await probeAsset(url)) {

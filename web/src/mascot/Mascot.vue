@@ -167,8 +167,8 @@ onMounted(async () => {
   scene = new THREE.Scene();
 
   camera = new THREE.PerspectiveCamera(34, (el.clientWidth || 220) / (el.clientHeight || 240), 0.1, 30);
-  camera.position.set(0, 1.05, 3.35);
-  camera.lookAt(0, 0.85, 0);
+  camera.position.set(0, 1.12, 4.15);
+  camera.lookAt(0, 0.96, 0);
 
   renderer = new THREE.WebGLRenderer({ canvas: el, alpha: true, antialias: true, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -284,7 +284,7 @@ onBeforeUnmount(() => {
 
 .bubble-slot {
   position: absolute;
-  top: 0;
+  bottom: calc(100% - 26px);
   left: 50%;
   transform: translateX(-50%);
   z-index: 20;

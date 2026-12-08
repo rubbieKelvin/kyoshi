@@ -378,7 +378,7 @@ export class PropManager {
   private mountCarry(): boolean {
     const b = this.rig.bones;
     const parent = b.chest ?? b.spine;
-    if (!this.rig.vrm || !parent || !b.leftUpperArm || !b.rightUpperArm || !b.leftLowerArm || !b.rightLowerArm) {
+    if (!parent || !b.leftUpperArm || !b.rightUpperArm || !b.leftLowerArm || !b.rightLowerArm) {
       return false;
     }
     if (!b.leftHand || !b.rightHand) return false;

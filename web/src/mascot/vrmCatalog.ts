@@ -249,6 +249,23 @@ export const VRM_CATALOG: readonly VrmProfile[] = [
     headphoneScale: 0.78,
     headphoneY: 0.15,
   },
+  {
+    file: "RubbieKelvin_Procedural",
+    label: "Rubbie Kelvin",
+    energy: 1.06,
+    headTilt: 0.045,
+    armRelaxZ: 1.12,
+    baseMood: "playful",
+    gazeSpeed: 1.15,
+    propScale: 0.96,
+    stanceSpread: 0.12,
+    toeOut: 0.13,
+    bounce: 1.35,
+    idleSmile: 0.4,
+    chestPad: 0.03,
+    headphoneScale: 1.0,
+    headphoneY: 0.16,
+  },
 ];
 
 export function getVrmProfile(file: string): VrmProfile {
