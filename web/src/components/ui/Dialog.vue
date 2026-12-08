@@ -23,7 +23,7 @@ defineProps<{
     <DialogPortal>
       <DialogOverlay class="fixed inset-0 z-50 bg-black/80" />
       <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 w-full max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-none border bg-card p-6 text-card-foreground"
+        class="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-none border bg-card p-4 text-card-foreground sm:p-6"
       >
         <div class="flex items-start justify-between gap-4">
           <div>

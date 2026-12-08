@@ -89,7 +89,7 @@ onMounted(loadLogs);
 
     <!-- Daemon Logs -->
     <Card>
-      <CardHeader class="flex flex-row items-center justify-between">
+      <CardHeader class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle>Daemon Logs</CardTitle>
           <CardDescription>Recent log output from kyoshid</CardDescription>
@@ -115,7 +115,7 @@ onMounted(loadLogs);
           <div
             v-for="(line, i) in logs"
             :key="i"
-            class="flex items-start gap-2 rounded border bg-background/50 px-2.5 py-1.5"
+            class="flex flex-wrap items-start gap-x-2 gap-y-1 rounded border bg-background/50 px-2.5 py-1.5 sm:flex-nowrap"
           >
             <span class="shrink-0 text-muted-foreground tabular-nums">
               {{ new Date(line.at_ms).toLocaleTimeString() }}

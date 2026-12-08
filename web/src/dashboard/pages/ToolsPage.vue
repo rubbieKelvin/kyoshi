@@ -205,7 +205,7 @@ const formatTelemetryTime = (ms: number) =>
             v-for="(task, index) in state.session.todo.tasks"
             :key="task.id"
             :class="[
-              'flex items-center justify-between gap-2 rounded-none border p-3',
+              'flex flex-col gap-2 rounded-none border p-3 sm:flex-row sm:items-center sm:justify-between',
               state.session.todo.active === task.id ? 'border-emerald-500/50 bg-emerald-500/10' : 'bg-background/50',
             ]"
           >
@@ -219,12 +219,12 @@ const formatTelemetryTime = (ms: number) =>
               >
                 <Check v-if="task.done" class="size-3.5" />
               </button>
-              <span :class="['truncate text-sm', task.done && 'line-through text-muted-foreground']">
+              <span :class="['text-sm break-words sm:truncate', task.done && 'line-through text-muted-foreground']">
                 {{ task.title }}
               </span>
             </div>
 
-            <div class="flex items-center gap-0.5 shrink-0">
+            <div class="flex items-center gap-0.5 self-end shrink-0 sm:self-auto">
               <Button
                 v-if="!task.done"
                 size="icon"
@@ -271,7 +271,7 @@ const formatTelemetryTime = (ms: number) =>
 
     <!-- Notice Ticker -->
     <Card v-else-if="selectedTool === 'ticker'">
-      <CardHeader class="flex flex-row items-center justify-between">
+      <CardHeader class="flex flex-row items-center justify-between gap-3">
         <div>
           <CardTitle>Notice Ticker</CardTitle>
           <CardDescription>Banners & scrolling notices on /overlay/ticker</CardDescription>
@@ -280,6 +280,7 @@ const formatTelemetryTime = (ms: number) =>
           v-if="state.session.notices.length > 0"
           size="sm"
           variant="outline"
+          class="shrink-0"
           @click="sendCommand({ type: 'clear_notices' })"
         >
           Clear All
@@ -288,13 +289,13 @@ const formatTelemetryTime = (ms: number) =>
       <CardContent class="space-y-4">
         <form class="space-y-2.5" @submit.prevent="addNotice">
           <Input v-model="noticeText" placeholder="Notice text…" />
-          <div class="flex gap-2">
-            <Select v-model="noticeMode" class="w-32">
+          <div class="grid grid-cols-2 gap-2 sm:flex">
+            <Select v-model="noticeMode" class="sm:w-32">
               <option value="scroll">Scroll</option>
               <option value="static">Static</option>
             </Select>
             <Input v-model="noticeMinutes" type="number" min="1" placeholder="Mins (blank = lasting)" />
-            <Button type="submit">Add</Button>
+            <Button type="submit" class="col-span-2 sm:col-span-1">Add</Button>
           </div>
         </form>
 
@@ -331,18 +332,18 @@ const formatTelemetryTime = (ms: number) =>
 
     <!-- Pomodoro -->
     <Card v-else-if="selectedTool === 'pomodoro'">
-      <CardHeader class="flex flex-row items-center justify-between">
+      <CardHeader class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <CardTitle>Pomodoro Timer</CardTitle>
           <CardDescription>Focus & break timer synced to /overlay/pomodoro</CardDescription>
         </div>
-        <Badge variant="secondary" class="capitalize">
+        <Badge variant="secondary" class="self-start capitalize sm:self-auto">
           {{ state.pomodoro.phase.replace("_", " ") }} · Round {{ state.pomodoro.round }}/{{ state.pomodoro.rounds_before_long }}
         </Badge>
       </CardHeader>
       <CardContent class="flex flex-col items-center space-y-5 py-6">
         <div class="text-5xl font-bold tracking-tight tabular-nums">{{ pomoFormatted }}</div>
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center justify-center gap-2">
           <Button
             v-if="state.pomodoro.status !== 'running'"
             @click="sendCommand({ type: 'pomodoro', action: 'start' })"
@@ -405,21 +406,27 @@ const formatTelemetryTime = (ms: number) =>
         </div>
       </CardHeader>
       <CardContent class="space-y-4">
-        <form class="flex gap-2" @submit.prevent="sendMascotSpeech">
+        <form class="flex flex-col gap-2 sm:flex-row" @submit.prevent="sendMascotSpeech">
           <Input v-model="speechInput" placeholder="Speak in speech bubble (moderated)..." />
-          <Button type="submit" variant="secondary">
-            <MessageSquare class="size-4" />
-            Say
-          </Button>
-          <Button
-            type="button"
-            :variant="state.mascot.brb_mode ? 'default' : 'outline'"
-            :class="state.mascot.brb_mode ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : ''"
-            @click="sendCommand({ type: 'set_brb_mode', enabled: !state.mascot.brb_mode })"
-          >
-            <Coffee class="size-4" />
-            {{ state.mascot.brb_mode ? "Exit BRB" : "BRB" }}
-          </Button>
+          <div class="flex gap-2 shrink-0">
+            <Button type="submit" variant="secondary" class="flex-1 sm:flex-none">
+              <MessageSquare class="size-4" />
+              Say
+            </Button>
+            <Button
+              type="button"
+              :variant="state.mascot.brb_mode ? 'default' : 'outline'"
+              :class="
+                state.mascot.brb_mode
+                  ? 'flex-1 sm:flex-none bg-emerald-600 hover:bg-emerald-700 text-white'
+                  : 'flex-1 sm:flex-none'
+              "
+              @click="sendCommand({ type: 'set_brb_mode', enabled: !state.mascot.brb_mode })"
+            >
+              <Coffee class="size-4" />
+              {{ state.mascot.brb_mode ? "Exit BRB" : "BRB" }}
+            </Button>
+          </div>
         </form>
 
         <div class="space-y-1.5">
@@ -534,14 +541,14 @@ const formatTelemetryTime = (ms: number) =>
           </Button>
         </div>
       </CardHeader>
-      <CardContent class="space-y-2.5 max-h-[60vh] overflow-y-auto">
+      <CardContent class="space-y-2.5 max-h-[60dvh] overflow-y-auto">
         <div v-if="filteredTelemetry.length === 0" class="py-8 text-center text-sm text-muted-foreground">
           No mascot decisions recorded yet.
         </div>
         <div
           v-for="entry in filteredTelemetry"
           :key="entry.id"
-          class="border bg-background/50 p-4 space-y-2"
+          class="border bg-background/50 p-3 space-y-2 sm:p-4"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">

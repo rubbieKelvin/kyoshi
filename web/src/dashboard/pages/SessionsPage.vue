@@ -93,7 +93,7 @@ onMounted(async () => {
           <RefreshCw class="size-4" />
         </Button>
       </CardHeader>
-      <CardContent class="space-y-2 max-h-[72vh] overflow-y-auto">
+      <CardContent class="space-y-2 max-h-[42dvh] overflow-y-auto lg:max-h-[72vh]">
         <button
           :class="[
             'w-full rounded-none border p-3 text-left text-sm transition-colors cursor-pointer',
@@ -165,7 +165,7 @@ onMounted(async () => {
           </button>
         </div>
 
-        <Button variant="destructive" size="sm" @click="confirmWipeOpen = true">
+        <Button variant="destructive" size="sm" class="self-start sm:self-auto" @click="confirmWipeOpen = true">
           Wipe Voice Log
         </Button>
       </CardHeader>
@@ -214,13 +214,13 @@ onMounted(async () => {
           <div
             v-for="(cmd, i) in commandHistory"
             :key="i"
-            class="flex items-center justify-between gap-2 rounded-none border bg-background/50 p-2.5 text-sm"
+            class="flex flex-wrap items-center justify-between gap-2 rounded-none border bg-background/50 p-2.5 text-sm"
           >
-            <div class="min-w-0">
+            <div class="min-w-0 break-words">
               <span class="font-medium">{{ cmd.user }}</span>
-              <span class="mx-2 font-mono text-xs text-muted-foreground">{{ cmd.text }}</span>
+              <span class="mx-2 font-mono text-xs text-muted-foreground break-all">{{ cmd.text }}</span>
             </div>
-            <Badge variant="secondary">{{ cmd.outcome }}</Badge>
+            <Badge variant="secondary" class="shrink-0">{{ cmd.outcome }}</Badge>
           </div>
         </div>
       </CardContent>

@@ -67,12 +67,12 @@ const createCustom = async () => {
 
 <template>
   <div class="space-y-6">
-    <div class="flex items-center justify-between">
+    <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       <div>
         <h1 class="text-xl font-semibold">Chat Commands</h1>
         <p class="text-sm text-muted-foreground">Configure built-in and custom !commands</p>
       </div>
-      <Button @click="addOpen = true">
+      <Button class="self-start sm:self-auto" @click="addOpen = true">
         <Plus class="size-4" />
         New Command
       </Button>
@@ -165,7 +165,7 @@ const createCustom = async () => {
           <label class="text-xs font-medium text-muted-foreground">Reply Text</label>
           <Input v-model="newReply" placeholder="Join our Discord: https://..." required />
         </div>
-        <div class="grid grid-cols-3 gap-2">
+        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:gap-2">
           <div class="space-y-1">
             <label class="text-xs text-muted-foreground">Permission</label>
             <Select v-model="newPermission">

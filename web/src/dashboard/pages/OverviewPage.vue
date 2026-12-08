@@ -245,12 +245,12 @@ const copyUrl = async (name: string) => {
     <div class="grid gap-6 lg:grid-cols-2">
       <!-- Health & Readiness -->
       <Card>
-        <CardHeader class="flex flex-row items-center justify-between">
+        <CardHeader class="flex flex-row items-center justify-between gap-3">
           <div>
             <CardTitle>Stream Readiness</CardTitle>
             <CardDescription>System checks for auth, OBS, mic, and speech</CardDescription>
           </div>
-          <Button variant="outline" size="sm" :disabled="state.health.checking" @click="sendCommand({ type: 'check_health' })">
+          <Button variant="outline" size="sm" class="shrink-0" :disabled="state.health.checking" @click="sendCommand({ type: 'check_health' })">
             <RefreshCw class="size-3.5" :class="{ 'animate-spin': state.health.checking }" />
             Check
           </Button>
@@ -262,7 +262,7 @@ const copyUrl = async (name: string) => {
           <div
             v-for="item in state.health.items"
             :key="item.id"
-            class="flex items-center justify-between gap-3 rounded-none border bg-background/50 p-3.5"
+            class="flex flex-col gap-2.5 rounded-none border bg-background/50 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
           >
             <div class="flex items-start gap-2.5 min-w-0">
               <CheckCircle2 v-if="item.status === 'ok'" class="mt-0.5 size-4 shrink-0 text-emerald-400" />
@@ -270,10 +270,10 @@ const copyUrl = async (name: string) => {
               <XCircle v-else class="mt-0.5 size-4 shrink-0 text-red-400" />
               <div class="min-w-0">
                 <p class="text-sm font-medium">{{ item.label }}</p>
-                <p v-if="item.detail" class="text-xs text-muted-foreground">{{ item.detail }}</p>
+                <p v-if="item.detail" class="text-xs text-muted-foreground break-words">{{ item.detail }}</p>
               </div>
             </div>
-            <Button v-if="item.fix" size="sm" variant="secondary" @click="runHealthFix(item.fix)">
+            <Button v-if="item.fix" size="sm" variant="secondary" class="self-start shrink-0 sm:self-auto" @click="runHealthFix(item.fix)">
               {{ fixLabel(item.fix) }}
             </Button>
           </div>

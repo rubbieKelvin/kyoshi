@@ -191,15 +191,15 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
         </CardHeader>
         <CardContent class="space-y-4">
           <div
-            class="relative aspect-video w-full overflow-hidden rounded-none border bg-neutral-950 p-3"
+            class="relative min-h-[260px] w-full overflow-hidden rounded-none border bg-neutral-950 p-1.5 sm:aspect-video sm:min-h-0 sm:p-3"
           >
             <!-- Subtle 16:9 stream frame guides -->
-            <div class="grid h-full w-full grid-cols-3 grid-rows-3 gap-2">
+            <div class="grid h-full min-h-[248px] w-full grid-cols-3 grid-rows-3 gap-1.5 sm:min-h-0 sm:gap-2">
               <div
                 v-for="zone in HUD_ZONES"
                 :key="zone"
                 :class="[
-                  'flex flex-col gap-1.5 rounded-none border border-dashed p-2 transition-colors cursor-pointer overflow-hidden',
+                  'flex flex-col gap-1 rounded-none border border-dashed p-1 transition-colors cursor-pointer overflow-hidden sm:gap-1.5 sm:p-2',
                   dragOverZone === zone
                     ? 'border-primary bg-primary/15'
                     : 'border-border/60 bg-background/20 hover:border-border hover:bg-background/35',
@@ -214,7 +214,7 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
                 @dragleave="if (dragOverZone === zone) dragOverZone = null;"
                 @drop.prevent="onDropZone(zone)"
               >
-                <span class="pointer-events-none text-[10px] font-medium uppercase tracking-wider text-muted-foreground/60">
+                <span class="pointer-events-none truncate text-[9px] font-medium uppercase tracking-wider text-muted-foreground/60 sm:text-[10px]">
                   {{ HUD_ZONE_LABELS[zone] }}
                 </span>
 
@@ -225,7 +225,7 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
                   draggable="true"
                   :style="{ alignSelf: alignToFlex(w.align) }"
                   :class="[
-                    'flex items-center gap-1.5 rounded-none border px-2.5 py-1.5 text-xs font-medium transition-all',
+                    'flex max-w-full items-center gap-1 rounded-none border px-1.5 py-1 text-[10px] font-medium transition-all sm:gap-1.5 sm:px-2.5 sm:py-1.5 sm:text-xs',
                     selectedId === w.id
                       ? 'border-primary bg-primary text-primary-foreground ring-2 ring-primary/40'
                       : 'border-border bg-card text-foreground hover:border-primary/60',
@@ -234,8 +234,8 @@ const alignments: { value: HudAlign; label: string; icon: typeof AlignLeft }[] =
                   @dragstart="onDragStart(w.id)"
                   @dragend="draggingId = null; dragOverZone = null"
                 >
-                  <span>{{ HUD_WIDGET_META[w.id].label }}</span>
-                  <span class="opacity-70 text-[10px]">
+                  <span class="truncate">{{ HUD_WIDGET_META[w.id].label }}</span>
+                  <span class="shrink-0 opacity-70 text-[9px] sm:text-[10px]">
                     {{ w.align === "start" ? "L" : w.align === "center" ? "C" : "R" }}
                   </span>
                 </button>

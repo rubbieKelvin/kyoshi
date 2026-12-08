@@ -137,9 +137,9 @@ const onSelectFile = async (e: Event) => {
 
 <template>
   <div class="space-y-6">
-    <div v-if="needsRestart" class="flex items-center justify-between rounded-none border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm">
+    <div v-if="needsRestart" class="flex flex-col gap-2 rounded-none border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm sm:flex-row sm:items-center sm:justify-between">
       <span class="text-amber-300">Some changed settings require restarting kyoshid to take effect.</span>
-      <Button size="sm" variant="outline" @click="sendCommand({ type: 'restart_daemon' })">Restart Daemon</Button>
+      <Button size="sm" variant="outline" class="self-start shrink-0 sm:self-auto" @click="sendCommand({ type: 'restart_daemon' })">Restart Daemon</Button>
     </div>
 
     <!-- Google Accounts -->
@@ -206,12 +206,12 @@ const onSelectFile = async (e: Event) => {
             </div>
             <p class="text-xs text-muted-foreground">{{ sec.description }}</p>
           </div>
-          <form class="flex items-center gap-2" @submit.prevent="saveSecret(sec.kind)">
+          <form class="flex flex-wrap items-center gap-2 sm:flex-nowrap" @submit.prevent="saveSecret(sec.kind)">
             <Input
               v-model="secretInputs[sec.kind]"
               type="password"
               placeholder="Enter new value…"
-              class="w-48"
+              class="min-w-0 flex-1 sm:w-48 sm:flex-none"
             />
             <Button type="submit" size="sm" variant="secondary">Save</Button>
             <Button
@@ -280,7 +280,7 @@ const onSelectFile = async (e: Event) => {
               <Input
                 :model-value="brbBg.value"
                 placeholder="#123524 or linear-gradient(...)"
-                class="min-w-48 flex-1 font-mono text-xs"
+                class="min-w-0 flex-1 font-mono text-xs"
                 @change="(e: Event) => commitBrbBackground({ value: (e.target as HTMLInputElement).value })"
               />
             </div>
@@ -304,7 +304,7 @@ const onSelectFile = async (e: Event) => {
               <Input
                 :model-value="brbBg.value.startsWith('#') ? '' : brbBg.value"
                 :placeholder="brbBg.kind === 'image' ? 'https://... or upload an image' : 'https://... or upload a video'"
-                class="min-w-48 flex-1 text-xs"
+                class="min-w-0 flex-1 text-xs"
                 @change="(e: Event) => commitBrbBackground({ value: (e.target as HTMLInputElement).value })"
               />
               <input
@@ -405,7 +405,7 @@ const onSelectFile = async (e: Event) => {
             <p class="text-xs text-muted-foreground">{{ s.description }}</p>
           </div>
 
-          <div class="flex items-center gap-2 shrink-0">
+          <div class="flex w-full items-center gap-2 shrink-0 sm:w-auto">
             <Switch
               v-if="s.kind.type === 'bool'"
               :disabled="!s.editable"
@@ -416,7 +416,7 @@ const onSelectFile = async (e: Event) => {
               v-else-if="s.kind.type === 'choice'"
               :disabled="!s.editable"
               :model-value="String(s.value)"
-              class="w-44"
+              class="w-full sm:w-44"
               @update:model-value="(val) => onSettingChange(s, String(val))"
             >
               <option v-for="opt in s.kind.options" :key="opt" :value="opt">{{ opt }}</option>
@@ -429,14 +429,14 @@ const onSelectFile = async (e: Event) => {
               :step="s.kind.type === 'float' ? '0.1' : '1'"
               :disabled="!s.editable"
               :model-value="Number(s.value)"
-              class="w-32"
+              class="w-full sm:w-32"
               @change="(e: Event) => onSettingChange(s, Number((e.target as HTMLInputElement).value))"
             />
             <Input
               v-else
               :disabled="!s.editable"
               :model-value="String(s.value)"
-              class="w-56"
+              class="w-full sm:w-56"
               @change="(e: Event) => onSettingChange(s, (e.target as HTMLInputElement).value)"
             />
 

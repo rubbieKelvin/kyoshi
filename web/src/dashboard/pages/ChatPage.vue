@@ -64,15 +64,15 @@ const formatTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "
   <div class="grid gap-6 lg:grid-cols-3">
     <!-- Live Chat Feed -->
     <Card class="lg:col-span-2 flex flex-col">
-      <CardHeader class="flex flex-row items-center justify-between">
+      <CardHeader class="flex flex-row items-center justify-between gap-3">
         <div>
           <CardTitle>Live Chat</CardTitle>
           <CardDescription>Highlight, pin, hide, or delete messages in real time</CardDescription>
         </div>
-        <Badge variant="secondary">{{ state.session.chat.length }} messages</Badge>
+        <Badge variant="secondary" class="shrink-0">{{ state.session.chat.length }} messages</Badge>
       </CardHeader>
 
-      <CardContent class="flex-1 space-y-2 max-h-[68vh] overflow-y-auto">
+      <CardContent class="flex-1 space-y-2 max-h-[55dvh] overflow-y-auto lg:max-h-[68vh]">
         <div v-if="state.session.chat.length === 0" class="py-12 text-center text-sm text-muted-foreground">
           No chat messages yet. Simulate a message on the right to preview your overlay.
         </div>
@@ -81,7 +81,7 @@ const formatTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "
           v-for="entry in state.session.chat"
           :key="entry.message.id"
           :class="[
-            'group flex items-start justify-between gap-3 rounded-none border p-3.5 transition-colors',
+            'group flex flex-col gap-2 rounded-none border p-3 transition-colors sm:flex-row sm:items-start sm:justify-between sm:gap-3 sm:p-3.5',
             entry.hidden ? 'opacity-45 bg-muted/30' : 'bg-background/50',
             entry.highlighted ? 'border-amber-500/50 bg-amber-500/10' : '',
             isPinned(entry) ? 'border-emerald-500/50 bg-emerald-500/10' : '',
@@ -102,7 +102,7 @@ const formatTime = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: "
             <p class="text-sm break-words">{{ entry.message.text }}</p>
           </div>
 
-          <div class="flex items-center gap-1 shrink-0 opacity-80 group-hover:opacity-100">
+          <div class="flex items-center gap-1 self-end shrink-0 sm:self-auto sm:opacity-80 sm:group-hover:opacity-100">
             <Button
               size="icon"
               variant="ghost"
