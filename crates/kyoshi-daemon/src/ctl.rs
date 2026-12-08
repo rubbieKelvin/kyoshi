@@ -98,7 +98,7 @@ fn run(config: &Config, args: &[String]) -> Result<(), ClientError> {
         ["logs", what, rest @ ..] => {
             let query = match *what {
                 "sessions" => LogQuery::Sessions,
-                "transcript" => LogQuery::Transcript { session: None, search: (!rest.is_empty()).then(|| rest.join(" ")), limit: 200 },
+                "transcript" => LogQuery::Transcript { session: None, search: (!rest.is_empty()).then(|| rest.join(" ")), limit: 200, before: None },
                 "summaries" => LogQuery::Summaries { session: None },
                 "commands" => LogQuery::CommandHistory { session: None, limit: 200 },
                 "daemon" => {

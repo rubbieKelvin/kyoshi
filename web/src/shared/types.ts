@@ -519,12 +519,13 @@ export type LogQuery =
   | { type: "sessions" }
   | { type: "chat"; session: number; limit: number }
   | { type: "tasks"; session: number }
-  | { type: "transcript"; session: number | null; search: string | null; limit: number }
+  | { type: "transcript"; session: number | null; search: string | null; limit: number; before?: number | null }
   | { type: "summaries"; session: number | null }
   | { type: "command_history"; session: number | null; limit: number }
   | { type: "daemon_log"; from_ms: number | null; to_ms: number | null; min_level: LogLevel; limit: number };
 
 export interface TranscriptLine {
+  id: number;
   at_ms: number;
   session: number;
   text: string;

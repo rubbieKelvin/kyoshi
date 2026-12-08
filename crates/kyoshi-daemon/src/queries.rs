@@ -8,7 +8,7 @@ use kyoshi_core::{CommandError, LogQuery, LogResult, SessionSummary, SummaryLine
 const MAX_LINES: u32 = 2_000;
 
 fn line(s: TranscriptSegment) -> TranscriptLine {
-    return TranscriptLine { at_ms: s.at_ms, session: s.session, text: s.text };
+    return TranscriptLine { id: s.id, at_ms: s.at_ms, session: s.session, text: s.text };
 }
 
 fn summary(rt: &Runtime, s: SessionStats) -> SessionSummary {
@@ -37,11 +37,11 @@ pub async fn run(rt: &Runtime, query: LogQuery) -> Result<LogResult, CommandErro
         }
         LogQuery::Chat { session, limit } => LogResult::Chat { session, entries: store.recent_chat(session, limit.clamp(1, MAX_LINES)).await? },
         LogQuery::Tasks { session } => LogResult::Tasks { session, todo: store.todo(session).await? },
-        LogQuery::Transcript { session, search, limit } => {
+        LogQuery::Transcript { session, search, limit, before } => {
             let limit = limit.clamp(1, MAX_LINES);
             let found = match search.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                 Some(q) => store.search_transcript(q, session, limit).await?,
-                None => store.transcript_lines(session, limit).await?,
+                None => store.transcript_lines(session, limit, before).await?,
             };
             LogResult::Transcript { lines: found.into_iter().map(line).collect() }
         }
@@ -96,11 +96,15 @@ mod tests {
 
         let LogResult::Tasks { todo, .. } = run(&rt, LogQuery::Tasks { session: a }).await.unwrap() else { panic!() };
         assert_eq!(todo.tasks.len(), 2, "an ended session keeps its tasks");
-        let LogResult::Transcript { lines } = run(&rt, LogQuery::Transcript { session: Some(a), search: None, limit: 10 }).await.unwrap() else { panic!() };
+        let LogResult::Transcript { lines } = run(&rt, LogQuery::Transcript { session: Some(a), search: None, limit: 10, before: None }).await.unwrap() else { panic!() };
         assert_eq!(lines.iter().map(|l| l.at_ms).collect::<Vec<_>>(), [100, 200]);
-        let LogResult::Transcript { lines } = run(&rt, LogQuery::Transcript { session: None, search: Some("overlay".into()), limit: 10 }).await.unwrap() else { panic!() };
+        let LogResult::Transcript { lines: page1 } = run(&rt, LogQuery::Transcript { session: Some(a), search: None, limit: 1, before: None }).await.unwrap() else { panic!() };
+        assert_eq!(page1.iter().map(|l| l.at_ms).collect::<Vec<_>>(), [200]);
+        let LogResult::Transcript { lines: page2 } = run(&rt, LogQuery::Transcript { session: Some(a), search: None, limit: 1, before: Some(page1[0].id) }).await.unwrap() else { panic!() };
+        assert_eq!(page2.iter().map(|l| l.at_ms).collect::<Vec<_>>(), [100]);
+        let LogResult::Transcript { lines } = run(&rt, LogQuery::Transcript { session: None, search: Some("overlay".into()), limit: 10, before: None }).await.unwrap() else { panic!() };
         assert_eq!(lines.len(), 2, "search spans sessions and stems: overlays matches overlay");
-        let LogResult::Transcript { lines } = run(&rt, LogQuery::Transcript { session: Some(b), search: Some("overlay".into()), limit: 10 }).await.unwrap() else { panic!() };
+        let LogResult::Transcript { lines } = run(&rt, LogQuery::Transcript { session: Some(b), search: Some("overlay".into()), limit: 10, before: None }).await.unwrap() else { panic!() };
         assert_eq!(lines.len(), 1);
 
         let LogResult::Summaries { lines } = run(&rt, LogQuery::Summaries { session: Some(a) }).await.unwrap() else { panic!() };

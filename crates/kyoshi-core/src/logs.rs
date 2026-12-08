@@ -24,7 +24,14 @@ pub enum LogQuery {
     Chat { session: SessionId, limit: u32 },
     Tasks { session: SessionId },
     /// Searches the voice log when `search` is set, else lists it, oldest first.
-    Transcript { session: Option<SessionId>, search: Option<String>, limit: u32 },
+    /// `before` paginates backwards by segment id when `search` is None.
+    Transcript {
+        session: Option<SessionId>,
+        search: Option<String>,
+        limit: u32,
+        #[serde(default)]
+        before: Option<i64>,
+    },
     Summaries { session: Option<SessionId> },
     CommandHistory { session: Option<SessionId>, limit: u32 },
     /// The newest lines of kyoshid's own log, oldest first.
@@ -33,6 +40,8 @@ pub enum LogQuery {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TranscriptLine {
+    #[serde(default)]
+    pub id: i64,
     pub at_ms: i64,
     pub session: SessionId,
     pub text: String,

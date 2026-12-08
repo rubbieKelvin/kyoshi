@@ -175,7 +175,7 @@ mod tests {
         let found = blocking(move || {
             let mut c = Client::connect(&path).unwrap();
             let streams = c.ask(kyoshi_core::LogQuery::Sessions).unwrap();
-            let search = c.ask(kyoshi_core::LogQuery::Transcript { session: None, search: Some("hello".into()), limit: 5 }).unwrap();
+            let search = c.ask(kyoshi_core::LogQuery::Transcript { session: None, search: Some("hello".into()), limit: 5, before: None }).unwrap();
             (streams, search)
         })
         .await;

@@ -390,11 +390,15 @@ impl Storage {
         return Ok(res.rows_affected());
     }
 
-    /// The newest `limit` segments of one session, or of all of them, oldest first.
-    pub async fn transcript_lines(&self, session: Option<SessionId>, limit: u32) -> Result<Vec<TranscriptSegment>> {
-        let rows = sqlx::query("SELECT id, session_id, at_ms, text FROM (SELECT * FROM transcript WHERE ? IS NULL OR session_id = ? ORDER BY at_ms DESC, id DESC LIMIT ?) ORDER BY at_ms, id")
+    /// The newest `limit` segments of one session, or of all of them (optionally before `before_id`), oldest first.
+    pub async fn transcript_lines(&self, session: Option<SessionId>, limit: u32, before_id: Option<i64>) -> Result<Vec<TranscriptSegment>> {
+        let rows = sqlx::query(
+            "SELECT id, session_id, at_ms, text FROM (SELECT * FROM transcript WHERE (? IS NULL OR session_id = ?) AND (? IS NULL OR id < ?) ORDER BY id DESC LIMIT ?) ORDER BY id ASC",
+        )
             .bind(session.map(sid))
             .bind(session.map(sid))
+            .bind(before_id)
+            .bind(before_id)
             .bind(i64::from(limit))
             .fetch_all(&self.pool)
             .await?;

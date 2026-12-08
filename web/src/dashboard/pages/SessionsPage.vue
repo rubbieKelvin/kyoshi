@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from "vue";
+import { computed, onMounted, ref } from "vue";
 import { RefreshCw, Search, Trash2 } from "lucide-vue-next";
 import { useDashboard } from "@/shared/socket";
 import type { CommandLine, SessionSummary, SummaryLine, TranscriptLine } from "@/shared/types";
@@ -15,14 +15,22 @@ import Input from "@/components/ui/Input.vue";
 
 const { runQuery, sendCommand } = useDashboard();
 
+const TRANSCRIPT_PAGE = 250;
+
 const sessions = ref<SessionSummary[]>([]);
 const selectedSession = ref<number | null>(null);
 const searchText = ref("");
 const transcript = ref<TranscriptLine[]>([]);
+const hasMoreTranscript = ref(false);
+const loadingMore = ref(false);
 const summaries = ref<SummaryLine[]>([]);
 const commandHistory = ref<CommandLine[]>([]);
 const activeTab = ref<"transcript" | "summaries" | "commands">("transcript");
 const confirmWipeOpen = ref(false);
+
+const activeSession = computed(() =>
+  selectedSession.value === null ? null : sessions.value.find((s) => s.info.id === selectedSession.value) ?? null,
+);
 
 const loadSessions = async () => {
   const res = await runQuery<{ type: "sessions"; sessions: SessionSummary[] }>({ type: "sessions" });
@@ -30,12 +38,14 @@ const loadSessions = async () => {
 };
 
 const loadDetails = async () => {
+  const search = searchText.value.trim() || null;
   const [t, s, c] = await Promise.all([
     runQuery<{ type: "transcript"; lines: TranscriptLine[] }>({
       type: "transcript",
       session: selectedSession.value,
-      search: searchText.value.trim() || null,
-      limit: 100,
+      search,
+      limit: TRANSCRIPT_PAGE,
+      before: null,
     }),
     runQuery<{ type: "summaries"; lines: SummaryLine[] }>({
       type: "summaries",
@@ -48,8 +58,28 @@ const loadDetails = async () => {
     }),
   ]);
   transcript.value = t.lines;
+  hasMoreTranscript.value = !search && t.lines.length === TRANSCRIPT_PAGE;
   summaries.value = s.lines;
   commandHistory.value = c.lines;
+};
+
+const loadEarlierTranscript = async () => {
+  const oldest = transcript.value[0];
+  if (!oldest || loadingMore.value) return;
+  loadingMore.value = true;
+  try {
+    const res = await runQuery<{ type: "transcript"; lines: TranscriptLine[] }>({
+      type: "transcript",
+      session: selectedSession.value,
+      search: null,
+      limit: TRANSCRIPT_PAGE,
+      before: oldest.id,
+    });
+    transcript.value = [...res.lines, ...transcript.value];
+    hasMoreTranscript.value = res.lines.length === TRANSCRIPT_PAGE;
+  } finally {
+    loadingMore.value = false;
+  }
 };
 
 const selectSession = async (id: number | null) => {
@@ -72,6 +102,8 @@ const wipeVoiceLog = async () => {
 };
 
 const formatDate = (ms: number) => new Date(ms).toLocaleString();
+const formatTime = (ms: number) =>
+  new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 const formatSpend = (microUsd: number) => `$${(microUsd / 1_000_000).toFixed(4)}`;
 
 onMounted(async () => {
@@ -138,6 +170,8 @@ onMounted(async () => {
             </Button>
           </div>
           <div class="mt-2 flex flex-wrap gap-2 text-[11px] text-muted-foreground">
+            <span>{{ s.segments }} segs</span>
+            <span>·</span>
             <span>{{ s.messages }} msgs</span>
             <span>·</span>
             <span>{{ s.tasks_done }}/{{ s.tasks_total }} tasks</span>
@@ -179,15 +213,49 @@ onMounted(async () => {
           </Button>
         </form>
 
-        <div v-if="activeTab === 'transcript'" class="space-y-2 max-h-[60vh] overflow-y-auto">
-          <div v-if="transcript.length === 0" class="py-10 text-center text-sm text-muted-foreground">
+        <div v-if="activeTab === 'transcript'" class="space-y-2">
+          <div
+            v-if="transcript.length > 0"
+            class="flex items-center justify-between text-xs text-muted-foreground"
+          >
+            <span>
+              Showing {{ transcript.length }}
+              <template v-if="activeSession && !searchText.trim()">of {{ activeSession.segments }}</template>
+              segments
+            </span>
+            <Button
+              v-if="hasMoreTranscript"
+              size="sm"
+              variant="outline"
+              class="h-7 px-2.5 text-xs"
+              :disabled="loadingMore"
+              @click="loadEarlierTranscript"
+            >
+              {{ loadingMore ? "Loading…" : "Load earlier" }}
+            </Button>
+          </div>
+
+          <div
+            v-if="transcript.length === 0"
+            class="py-10 text-center text-sm text-muted-foreground border bg-background/50"
+          >
             No transcript segments found.
           </div>
-          <div v-for="(line, i) in transcript" :key="i" class="rounded-none border bg-background/50 p-3 text-sm">
-            <span class="mr-2 text-xs text-muted-foreground tabular-nums">
-              #{{ line.session }} · {{ new Date(line.at_ms).toLocaleTimeString() }}
-            </span>
-            <span>{{ line.text }}</span>
+
+          <div
+            v-else
+            class="max-h-[62vh] overflow-y-auto border bg-background/50 divide-y divide-border/40"
+          >
+            <div
+              v-for="line in transcript"
+              :key="line.id || `${line.session}-${line.at_ms}`"
+              class="flex items-baseline gap-2 px-2.5 py-1 text-xs leading-snug hover:bg-accent/30"
+            >
+              <span class="font-mono text-[11px] text-muted-foreground tabular-nums shrink-0">
+                <template v-if="selectedSession === null">#{{ line.session }} </template>{{ formatTime(line.at_ms) }}
+              </span>
+              <span class="min-w-0 break-words">{{ line.text }}</span>
+            </div>
           </div>
         </div>
 
