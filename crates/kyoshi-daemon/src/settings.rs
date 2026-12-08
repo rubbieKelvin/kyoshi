@@ -92,6 +92,7 @@ fn specs() -> Vec<Spec> {
         spec("mascot.enabled", "Mascot", "Viewers can control the mascot", "The same switch as the kill switch on the Stream tools page.", Bool, Live, |c| SettingValue::Bool(c.mascot.enabled)),
         spec("mascot.gap_secs", "Mascot", "Seconds between actions", "At most one mascot action plays per this many seconds.", float(0.0, 60.0), Live, |c| SettingValue::Float(c.mascot.gap_secs)),
         spec("mascot.queue_cap", "Mascot", "Actions that may wait", "Further requests are dropped.", int(0, 50), Live, |c| SettingValue::Int(c.mascot.queue_cap as i64)),
+        spec("mascot.live_speech_cooldown_secs", "Mascot", "Seconds between speech bubbles (live)", "Outside BRB mode, the mascot waits at least this long before speaking again.", float(0.0, 600.0), Live, |c| SettingValue::Float(c.mascot.live_speech_cooldown_secs)),
         spec("obs.enabled", "OBS", "Control OBS", "Connects to OBS's WebSocket server.", Bool, Live, |c| SettingValue::Bool(c.obs.enabled)),
         spec("obs.host", "OBS", "OBS host", "", Text, Live, |c| SettingValue::Text(c.obs.host.clone())),
         spec("obs.port", "OBS", "OBS port", "", int(1, 65535), Live, |c| SettingValue::Int(i64::from(c.obs.port))),
@@ -381,7 +382,10 @@ async fn apply(rt: &Runtime, old: &Config, new: &Config) {
             rt.bus.publish(e);
         }
     }
-    if old.mascot.gap_secs != new.mascot.gap_secs || old.mascot.queue_cap != new.mascot.queue_cap {
+    if old.mascot.gap_secs != new.mascot.gap_secs
+        || old.mascot.queue_cap != new.mascot.queue_cap
+        || old.mascot.live_speech_cooldown_secs != new.mascot.live_speech_cooldown_secs
+    {
         rt.mascot.reconfigure(&new.mascot);
     }
     if old.mascot.enabled != new.mascot.enabled {

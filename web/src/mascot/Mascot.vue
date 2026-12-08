@@ -89,6 +89,8 @@ function applyDirect(
 
 // The pointer arrives as thousandths of the main display. The overlay covers the stream canvas, so the
 // mascot finds its own spot on that canvas and looks from there toward the pointer.
+// Normalize by the distance to the furthest screen edge so corner-placed mascots (e.g. bottom_right)
+// still track cursor movement smoothly across the entire screen without saturating.
 function lookAtPointer(px: number, py: number) {
   const el = canvas.value;
   if (!el || !animator) return;
@@ -97,7 +99,15 @@ function lookAtPointer(px: number, py: number) {
   const h = window.innerHeight || 1;
   const headX = box.left + box.width / 2;
   const headY = box.top + box.height * 0.3;
-  animator.setLook(((px / 1000) * w - headX) / (w * 0.5), -(((py / 1000) * h - headY) / (h * 0.5)));
+  const spanX = Math.max(headX, w - headX, 1);
+  const spanY = Math.max(headY, h - headY, 1);
+  animator.setLook(((px / 1000) * w - headX) / spanX, -(((py / 1000) * h - headY) / spanY));
+}
+
+function onLocalPointerMove(ev: PointerEvent) {
+  const w = window.innerWidth || 1;
+  const h = window.innerHeight || 1;
+  lookAtPointer((ev.clientX / w) * 1000, (ev.clientY / h) * 1000);
 }
 
 function onEvent(e: KyoshiEvent) {
@@ -229,6 +239,7 @@ onMounted(async () => {
   resizeRenderer();
   resizeObserver = new ResizeObserver(() => resizeRenderer());
   resizeObserver.observe(el);
+  window.addEventListener("pointermove", onLocalPointerMove, { passive: true });
 
   raf = requestAnimationFrame(tick);
 });
@@ -236,6 +247,7 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   loadSeq++;
   unsub?.();
+  window.removeEventListener("pointermove", onLocalPointerMove);
   cancelAnimationFrame(raf);
   if (speechTimer !== undefined) window.clearTimeout(speechTimer);
   resizeObserver?.disconnect();

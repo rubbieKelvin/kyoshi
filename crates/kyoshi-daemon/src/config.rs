@@ -228,17 +228,19 @@ impl Default for BotConfig {
 }
 
 /// `gap_secs` is the minimum time between any two mascot actions; `queue_cap` how many may wait.
+/// `live_speech_cooldown_secs` is the minimum time between speech bubbles outside BRB mode.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default)]
 pub struct MascotConfig {
     pub enabled: bool,
     pub gap_secs: f64,
     pub queue_cap: usize,
+    pub live_speech_cooldown_secs: f64,
 }
 
 impl Default for MascotConfig {
     fn default() -> Self {
-        return Self { enabled: true, gap_secs: 3.0, queue_cap: 5 };
+        return Self { enabled: true, gap_secs: 3.0, queue_cap: 5, live_speech_cooldown_secs: 40.0 };
     }
 }
 

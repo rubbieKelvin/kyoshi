@@ -93,6 +93,7 @@ pub struct MascotService {
     telemetry_seq: Arc<AtomicU64>,
     telemetry: Arc<Mutex<VecDeque<MascotTelemetryEntry>>>,
     mod_history: Arc<Mutex<ModerationHistory>>,
+    live_speech_cooldown: Arc<Mutex<Duration>>,
 }
 
 impl MascotService {
@@ -110,13 +111,20 @@ impl MascotService {
             telemetry_seq: Arc::new(AtomicU64::new(1)),
             telemetry: Arc::default(),
             mod_history: Arc::default(),
+            live_speech_cooldown: Arc::new(Mutex::new(Duration::from_secs_f64(cfg.live_speech_cooldown_secs.max(0.0)))),
         };
     }
 
-    /// Applies a changed gap and queue length straight away.
+    /// Applies a changed gap, queue length, and live speech cooldown straight away.
     pub fn reconfigure(&self, cfg: &MascotConfig) {
         let gap = Duration::from_secs_f64(cfg.gap_secs.max(0.0));
         self.player.lock().unwrap_or_else(|e| e.into_inner()).set_limits(gap, cfg.queue_cap);
+        *self.live_speech_cooldown.lock().unwrap_or_else(|e| e.into_inner()) =
+            Duration::from_secs_f64(cfg.live_speech_cooldown_secs.max(0.0));
+    }
+
+    pub fn live_speech_cooldown(&self) -> Duration {
+        return *self.live_speech_cooldown.lock().unwrap_or_else(|e| e.into_inner());
     }
 
     pub fn enabled(&self) -> bool {

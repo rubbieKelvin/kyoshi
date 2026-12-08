@@ -143,6 +143,7 @@ export class MascotAnimator {
   private cursorX = 0;
   private cursorY = 0;
   private cursorAt = -Infinity;
+  private lastCursorMoveAt = -Infinity;
   private attendUntil = 0;
   private eyeYaw = 0;
   private eyePitch = 0;
@@ -204,8 +205,13 @@ export class MascotAnimator {
 
   /** Where the pointer is relative to the mascot: -1..1 across the screen, y up. */
   setLook(x: number, y: number): void {
-    this.cursorX = clamp(x, -1, 1);
-    this.cursorY = clamp(y, -1, 1);
+    const nx = clamp(x, -1, 1);
+    const ny = clamp(y, -1, 1);
+    if (Math.hypot(nx - this.cursorX, ny - this.cursorY) > 0.015) {
+      this.lastCursorMoveAt = this.elapsed;
+    }
+    this.cursorX = nx;
+    this.cursorY = ny;
     this.cursorAt = this.elapsed;
   }
 
@@ -357,8 +363,8 @@ export class MascotAnimator {
     if (this.nextShift <= 0) {
       const nextSide = this.shiftTarget >= 0 ? -1 : 1;
       this.shiftTarget = nextSide * rand(0.5, 0.92);
-      this.nextShift = rand(3.4, 7.2) / energy;
-      if (this.activeAction === null && Math.random() < 0.68) {
+      this.nextShift = rand(2.6, 5.4) / energy;
+      if (this.activeAction === null && Math.random() < 0.72) {
         const stepFoot = nextSide > 0 ? this.leftStep : this.rightStep;
         const sideSign = nextSide > 0 ? lx : -lx;
         this.triggerStep(
@@ -369,7 +375,7 @@ export class MascotAnimator {
         );
       }
     }
-    this.shiftX += (this.shiftTarget - this.shiftX) * (1 - Math.exp(-dt * 2.4));
+    this.shiftX += (this.shiftTarget - this.shiftX) * (1 - Math.exp(-dt * 2.6));
     const shiftPassing = Math.abs(this.shiftTarget - this.shiftX);
 
     const stepArcL = this.advanceStep(this.leftStep, dt);
@@ -381,7 +387,7 @@ export class MascotAnimator {
       this.fidget.t += dt;
       if (this.fidget.t >= FIDGET_SECS[this.fidget.kind]) {
         this.fidget = null;
-        this.nextFidget = rand(5, 12) / energy;
+        this.nextFidget = rand(3.5, 7.5) / energy;
       }
     } else if (idleNow) {
       this.nextFidget -= dt;
@@ -514,33 +520,39 @@ export class MascotAnimator {
       hipsPos[1] -= Math.abs(Math.sin(t * 3.1)) * 0.012 * L;
     }
 
-    // Subtle speaking gesture
+    // Expressive speaking gesture (alternating subtle hand/head emphasis)
     if (this.isSpeaking) {
-      headRot[0] += Math.sin(t * 7.5) * 0.035;
-      headRot[2] += Math.sin(t * 4.0) * 0.045;
-      hipsPos[1] -= Math.abs(Math.sin(t * 4.6)) * 0.01 * L;
-      lUpperArm[0] -= 0.18 + Math.sin(t * 4.6) * 0.07;
-      lLowerArm[0] -= 0.4;
-      lFingerCurl = 0.18;
-      lFingerSpread = 0.1;
+      headRot[0] += Math.sin(t * 7.5) * 0.04;
+      headRot[2] += Math.sin(t * 4.0) * 0.05;
+      hipsPos[1] -= Math.abs(Math.sin(t * 4.6)) * 0.012 * L;
+      lUpperArm[0] -= 0.2 + Math.sin(t * 4.6) * 0.08;
+      lLowerArm[0] -= 0.44;
+      rUpperArm[0] -= 0.08 + Math.cos(t * 3.8) * 0.05;
+      rLowerArm[0] -= 0.16;
+      lFingerCurl = 0.16;
+      lFingerSpread = 0.12;
     }
 
-    // Fallback FK arm posture before IK solves held grips
+    // Fallback FK arm posture & subtle prop-aware idle life before IK solves held grips
     if (a === null && this.prop !== "none") {
       if (this.prop === "laptop" || this.prop === "gamepad") {
         lUpperArm = [-0.45, -0.2, -0.15];
         lLowerArm = [-0.65, 0, -0.2];
         rUpperArm = [-0.45, 0.2, 0.15];
         rLowerArm = [-0.65, 0, 0.2];
-        headRot[0] += 0.1;
+        headRot[0] += 0.1 + Math.sin(t * 1.4) * 0.018;
         lFingerCurl = 0.5;
         rFingerCurl = 0.5;
+        if (this.prop === "laptop" && Math.sin(t * 0.9) > 0.35) {
+          typingPhase = t * 14;
+        }
       } else if (this.prop === "book") {
         lUpperArm = [-0.5, -0.18, -0.1];
         lLowerArm = [-0.6, 0, -0.18];
         rUpperArm = [-0.5, 0.18, 0.1];
         rLowerArm = [-0.6, 0, 0.18];
         headRot[0] += 0.15;
+        headRot[1] += Math.sin(t * 0.8) * 0.045;
         lFingerCurl = 0.45;
         rFingerCurl = 0.45;
       } else if (
@@ -765,9 +777,9 @@ export class MascotAnimator {
     // Gaze chain: eyes lead, head & neck follow, chest joins in last.
     // Models without eye bones (like Leaf Boy!) turn their head slightly more responsively to show clear attention.
     const gaze = this.computeGaze(dt, a, held !== null);
-    const headYawScale = this.hasEyeBones ? 0.55 : 0.68;
-    const headPitchScale = this.hasEyeBones ? 0.5 : 0.6;
-    const headFollowRate = this.hasEyeBones ? 4.2 : 5.4;
+    const headYawScale = this.hasEyeBones ? 0.62 : 0.72;
+    const headPitchScale = this.hasEyeBones ? 0.55 : 0.65;
+    const headFollowRate = this.hasEyeBones ? 6.0 : 7.0;
     this.headYaw += (gaze.x * MAX_GAZE_YAW * headYawScale - this.headYaw) * (1 - Math.exp(-dt * headFollowRate));
     this.headPitch += (-gaze.y * MAX_GAZE_PITCH * headPitchScale - this.headPitch) * (1 - Math.exp(-dt * headFollowRate));
     this.chestYaw += (gaze.x * MAX_GAZE_YAW * 0.16 - this.chestYaw) * (1 - Math.exp(-dt * 2.4));
@@ -1170,16 +1182,17 @@ export class MascotAnimator {
     let ty = this.targetGazeY;
     const kind = this.fidget?.kind;
     const fp = this.fidget ? this.fidget.t / FIDGET_SECS[this.fidget.kind] : 0;
+    const freshCursor = this.elapsed - this.lastCursorMoveAt < 2.5;
     if (action === "sleep") {
       tx = 0;
       ty = -0.5;
     } else if (this.isSpeaking || action === "wave" || this.elapsed < this.attendUntil) {
       tx = 0;
       ty = 0.05;
-    } else if (kind === "glance_down") {
+    } else if (!freshCursor && kind === "glance_down") {
       tx = 0.15;
       ty = -0.65 * envelope(fp, 0.3);
-    } else if (kind === "look_around") {
+    } else if (!freshCursor && kind === "look_around") {
       tx = Math.sin(fp * Math.PI * 2) * 0.6;
       ty = 0.05;
     } else if (this.elapsed - this.cursorAt < CURSOR_ATTENTION) {
