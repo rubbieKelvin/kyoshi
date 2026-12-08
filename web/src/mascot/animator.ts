@@ -808,8 +808,12 @@ export class MascotAnimator {
 
     this.rotateBone(b.leftUpperArm, lUpperArm[0], lUpperArm[1], lUpperArm[2], blend);
     this.rotateBone(b.leftLowerArm, lLowerArm[0], lLowerArm[1], lLowerArm[2], blend);
+    if (held?.left) this.resetBone(b.leftHand);
+    else this.rotateBone(b.leftHand, 0, 0, 0, blend);
     this.rotateBone(b.rightUpperArm, rUpperArm[0], rUpperArm[1], rUpperArm[2], blend);
     this.rotateBone(b.rightLowerArm, rLowerArm[0], rLowerArm[1], rLowerArm[2], blend);
+    if (held?.right) this.resetBone(b.rightHand);
+    else this.rotateBone(b.rightHand, 0, 0, 0, blend);
 
     if (this.hasLegIk) {
       this.solveLegs(
