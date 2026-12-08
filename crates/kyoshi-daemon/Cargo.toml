@@ -37,6 +37,9 @@ core-graphics = "0.24"
 name = "kyoshid"
 path = "src/main.rs"
 
+[features]
+embed-stt = []
+
 [dev-dependencies]
 tempfile = "3.27.0"
 tokio-tungstenite = "0.26"

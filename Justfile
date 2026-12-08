@@ -38,6 +38,11 @@ stt:
 build: web stt
     cargo build --workspace
 
+# Build a single self-contained release binary at target/release/kyoshid (embeds web/dist and kyoshi-stt).
+release: web
+    cd kyoshi-stt && swift build -c release
+    cargo build --release -p kyoshi-daemon --features embed-stt
+
 # Run the daemon (serves the web dashboard at http://127.0.0.1:7878/).
 daemon:
     cargo run -p kyoshi-daemon

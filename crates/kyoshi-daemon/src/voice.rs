@@ -102,7 +102,8 @@ impl VoiceHandle {
 }
 
 /// Where the helper binary is: the configured path, `KYOSHI_STT`, next to the daemon, or the
-/// development build under `kyoshi-stt/`.
+/// development build under `kyoshi-stt/`. When built with `embed-stt`, falls back to extracting
+/// the bundled binary.
 pub fn helper_path(configured: Option<&str>) -> Option<PathBuf> {
     let mut candidates: Vec<PathBuf> = Vec::new();
     if let Some(p) = configured.filter(|p| !p.trim().is_empty()) {
@@ -121,7 +122,54 @@ pub fn helper_path(configured: Option<&str>) -> Option<PathBuf> {
             }
         }
     }
-    return candidates.into_iter().find(|p| p.is_file());
+    if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
+        return Some(found);
+    }
+    return extract_embedded_helper();
+}
+
+#[cfg(feature = "embed-stt")]
+fn extract_embedded_helper() -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+
+    const EMBEDDED_STT: &[u8] = include_bytes!("../../../kyoshi-stt/.build/release/kyoshi-stt");
+
+    let base = std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join("Library/Application Support/kyoshi"))
+        .unwrap_or_else(std::env::temp_dir);
+    let dest = base.join("kyoshi-stt");
+
+    if std::fs::read(&dest).ok().as_deref() == Some(EMBEDDED_STT) {
+        return Some(dest);
+    }
+
+    if let Err(e) = std::fs::create_dir_all(&base) {
+        tracing::warn!("creating helper dir {}: {e}", base.display());
+        return None;
+    }
+
+    let tmp = base.join(format!("kyoshi-stt.tmp.{}", std::process::id()));
+    if let Err(e) = std::fs::write(&tmp, EMBEDDED_STT) {
+        tracing::warn!("writing embedded kyoshi-stt: {e}");
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    if let Err(e) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)) {
+        tracing::warn!("setting permissions on kyoshi-stt: {e}");
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    if let Err(e) = std::fs::rename(&tmp, &dest) {
+        tracing::warn!("installing embedded kyoshi-stt to {}: {e}", dest.display());
+        let _ = std::fs::remove_file(&tmp);
+        return None;
+    }
+    return Some(dest);
+}
+
+#[cfg(not(feature = "embed-stt"))]
+fn extract_embedded_helper() -> Option<PathBuf> {
+    return None;
 }
 
 pub fn wanted(rt: &Runtime) -> bool {
