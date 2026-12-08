@@ -2,8 +2,8 @@ import { VRMHumanBoneName, VRMLoaderPlugin, VRMUtils, type VRM } from "@pixiv/th
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { createProceduralCharacter } from "./proceduralCharacter";
-import type { BoneRest, FingerChain, HandFingers, MascotBones, MascotRig } from "./rig";
-import { getVrmProfile } from "./vrmCatalog";
+import type { BoneRest, FingerChain, HandFingers, MascotBones, MascotRig, RigAnatomy } from "./rig";
+import { getVrmProfile, type VrmProfile } from "./vrmCatalog";
 
 const TARGET_HEIGHT = 1.68;
 
@@ -86,12 +86,97 @@ function mapVrmBones(vrm: VRM): MascotBones {
     leftUpperLeg: b(VRMHumanBoneName.LeftUpperLeg),
     leftLowerLeg: b(VRMHumanBoneName.LeftLowerLeg),
     leftFoot: b(VRMHumanBoneName.LeftFoot),
+    leftToes: b(VRMHumanBoneName.LeftToes),
     rightUpperLeg: b(VRMHumanBoneName.RightUpperLeg),
     rightLowerLeg: b(VRMHumanBoneName.RightLowerLeg),
     rightFoot: b(VRMHumanBoneName.RightFoot),
+    rightToes: b(VRMHumanBoneName.RightToes),
     leftFingers,
     rightFingers,
     braids: [],
+  };
+}
+
+function measureAnatomy(root: THREE.Object3D, bones: MascotBones, profile: VrmProfile): RigAnatomy {
+  const at = (o?: THREE.Object3D) => (o ? root.worldToLocal(o.getWorldPosition(new THREE.Vector3())) : null);
+  const seg = (a?: THREE.Object3D, b?: THREE.Object3D, c?: THREE.Object3D) => {
+    const pa = at(a);
+    const pb = at(b);
+    const pc = at(c);
+    return pa && pb && pc ? pa.distanceTo(pb) + pb.distanceTo(pc) : 0;
+  };
+
+  const hips = at(bones.hips);
+  const neck = at(bones.neck) ?? at(bones.head);
+  const head = at(bones.head);
+  const lSh = at(bones.leftUpperArm);
+  const rSh = at(bones.rightUpperArm);
+  const lLeg = at(bones.leftUpperLeg);
+  const rLeg = at(bones.rightUpperLeg);
+
+  const armL = seg(bones.leftUpperArm, bones.leftLowerArm, bones.leftHand);
+  const armR = seg(bones.rightUpperArm, bones.rightLowerArm, bones.rightHand);
+  const armLen = (armL + armR) * 0.5 || 0.45;
+
+  const legL = seg(bones.leftUpperLeg, bones.leftLowerLeg, bones.leftFoot);
+  const legR = seg(bones.rightUpperLeg, bones.rightLowerLeg, bones.rightFoot);
+  const legLen = (legL + legR) * 0.5 || 0.6;
+
+  const shoulderWidth = lSh && rSh ? Math.abs(lSh.x - rSh.x) : 0.3;
+  const hipWidth = lLeg && rLeg ? Math.abs(lLeg.x - rLeg.x) : 0.18;
+
+  let chestFrontZ = (lSh?.z ?? 0) + 0.12;
+  let faceFrontZ = (head?.z ?? 0) + 0.14;
+  let headHalfWidth = 0.16;
+  let crownY = (head?.y ?? 1.2) + 0.22;
+
+  const v = new THREE.Vector3();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.geometry?.attributes?.position) return;
+    const skinned = obj as THREE.SkinnedMesh;
+    if (skinned.isSkinnedMesh) skinned.skeleton?.update();
+    const pos = mesh.geometry.attributes.position;
+    const step = Math.max(1, Math.floor(pos.count / 1600));
+    for (let i = 0; i < pos.count; i += step) {
+      v.fromBufferAttribute(pos, i);
+      if (skinned.isSkinnedMesh && typeof skinned.applyBoneTransform === "function") {
+        skinned.applyBoneTransform(i, v);
+      }
+      mesh.localToWorld(v);
+      root.worldToLocal(v);
+
+      if (hips && neck && v.y >= hips.y + 0.02 && v.y <= neck.y && Math.abs(v.x) <= shoulderWidth * 0.46) {
+        if (v.z > chestFrontZ) chestFrontZ = v.z;
+      }
+      if (head && v.y >= head.y - 0.03 && v.y <= head.y + 0.3 && Math.abs(v.x) <= 0.22) {
+        if (v.z > faceFrontZ) faceFrontZ = v.z;
+      }
+      if (head && v.y >= head.y - 0.02 && v.y <= head.y + 0.24 && Math.abs(v.z - head.z) <= 0.18) {
+        if (Math.abs(v.x) > headHalfWidth) headHalfWidth = Math.abs(v.x);
+      }
+      if (head && Math.abs(v.x) <= 0.12 && Math.abs(v.z - head.z) <= 0.14) {
+        if (v.y > crownY) crownY = v.y;
+      }
+    }
+  });
+
+  chestFrontZ += profile.chestPad ?? 0;
+  const headBaseY = head?.y ?? 1.1;
+  const faceHeight = Math.min(0.45, Math.max(0.18, crownY - headBaseY));
+
+  return {
+    armLen,
+    legLen,
+    shoulderWidth,
+    hipWidth,
+    chestFrontZ,
+    faceFrontZ,
+    mouthY: headBaseY + faceHeight * 0.1,
+    eyeY: headBaseY + faceHeight * 0.32,
+    headHalfWidth,
+    crownY,
+    hasEyeBones: Boolean(bones.leftEye && bones.rightEye),
   };
 }
 
@@ -123,6 +208,7 @@ function finalizeVrmRig(vrm: VRM, modelFile: string): MascotRig {
   if (bones.rightUpperArm) bones.rightUpperArm.rotation.z = -profile.armRelaxZ;
 
   const restPoses = captureRestPoses(root);
+  const anatomy = measureAnatomy(root, bones, profile);
 
   const attachSocket = (parent: THREE.Object3D, worldOffset: THREE.Vector3): THREE.Object3D => {
     const socket = new THREE.Object3D();
@@ -140,7 +226,7 @@ function finalizeVrmRig(vrm: VRM, modelFile: string): MascotRig {
   const rightHandSocket = attachSocket(bones.rightHand ?? bones.chest ?? root, new THREE.Vector3(0, -0.02, 0.08));
   const leftHandSocket = attachSocket(bones.leftHand ?? bones.chest ?? root, new THREE.Vector3(0, -0.02, 0.08));
   const chestSocket = attachSocket(bones.chest ?? root, new THREE.Vector3(0, -0.04, 0.44));
-  const headSocket = attachSocket(bones.head ?? root, new THREE.Vector3(0, 0.24, 0));
+  const headSocket = attachSocket(bones.head ?? root, new THREE.Vector3(0, profile.headphoneY ?? 0.16, 0));
 
   const headTopAnchor = new THREE.Object3D();
   headTopAnchor.position.set(0, TARGET_HEIGHT + 0.15, 0);
@@ -161,6 +247,7 @@ function finalizeVrmRig(vrm: VRM, modelFile: string): MascotRig {
     headSocket,
     headTopAnchor,
     hipsPosScale: scale,
+    anatomy,
     vrm,
     profile,
     isExternalGlb: true,

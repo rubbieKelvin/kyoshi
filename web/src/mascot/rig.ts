@@ -44,13 +44,35 @@ export interface MascotBones {
   leftUpperLeg?: THREE.Object3D;
   leftLowerLeg?: THREE.Object3D;
   leftFoot?: THREE.Object3D;
+  leftToes?: THREE.Object3D;
   rightUpperLeg?: THREE.Object3D;
   rightLowerLeg?: THREE.Object3D;
   rightFoot?: THREE.Object3D;
+  rightToes?: THREE.Object3D;
   leftFingers?: HandFingers;
   rightFingers?: HandFingers;
   braids: THREE.Object3D[];
   bag?: THREE.Object3D;
+}
+
+export interface RigAnatomy {
+  armLen: number;
+  legLen: number;
+  shoulderWidth: number;
+  hipWidth: number;
+  /** Front surface of the torso in root space. */
+  chestFrontZ: number;
+  /** Front surface of the face/head in root space. */
+  faceFrontZ: number;
+  /** Mouth/chin height in root space. */
+  mouthY: number;
+  /** Eye height in root space. */
+  eyeY: number;
+  /** Half-width of the head around temple/ear height in root space. */
+  headHalfWidth: number;
+  /** Top of the head crown in root space. */
+  crownY: number;
+  hasEyeBones: boolean;
 }
 
 export interface FaceControls {
@@ -72,6 +94,7 @@ export interface MascotRig {
   headSocket: THREE.Object3D;
   headTopAnchor: THREE.Object3D;
   hipsPosScale: number;
+  anatomy?: RigAnatomy;
   vrm?: VRM;
   profile?: VrmProfile;
   mixer?: THREE.AnimationMixer;

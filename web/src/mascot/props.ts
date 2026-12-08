@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { MascotProp } from "../shared/types";
+import type { MascotAction, MascotProp } from "../shared/types";
 import type { MascotRig } from "./rig";
 
 interface SparkleParticle {
@@ -15,46 +15,47 @@ function buildLaptop(): THREE.Group {
   const screenMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
   const keysMat = new THREE.MeshToonMaterial({ color: 0x1e293b });
 
-  const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.025, 0.28), baseMat);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.022, 0.185), baseMat);
   g.add(base);
 
-  const keys = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.008, 0.18), keysMat);
-  keys.position.set(0, 0.015, 0.02);
+  const keys = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.008, 0.12), keysMat);
+  keys.position.set(0, 0.014, 0.012);
   g.add(keys);
 
   const lid = new THREE.Group();
-  lid.position.set(0, 0.012, -0.13);
-  lid.rotation.x = -1.25;
-  const lidBack = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.27, 0.02), baseMat);
-  lidBack.position.set(0, 0.135, 0);
+  lid.position.set(0, 0.011, -0.085);
+  // Realism fix: ~106 deg open laptop hinge instead of laying flat backward into the chest.
+  lid.rotation.x = -0.3;
+  const lidBack = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 0.018), baseMat);
+  lidBack.position.set(0, 0.11, 0);
   lid.add(lidBack);
 
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.23), screenMat);
-  screen.position.set(0, 0.135, 0.012);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.315, 0.185), screenMat);
+  screen.position.set(0, 0.11, 0.011);
   lid.add(screen);
   g.add(lid);
 
-  g.position.set(0, -0.04, 0.04);
-  g.rotation.x = 0.22;
-  g.scale.setScalar(1.35);
+  g.position.set(0, -0.02, 0.01);
+  g.rotation.x = 0.2;
+  g.scale.setScalar(1.25);
   return g;
 }
 
 function buildComb(): THREE.Group {
   const g = new THREE.Group();
   const mat = new THREE.MeshToonMaterial({ color: 0x2dd4bf });
-  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.16, 0.016), mat);
+  const handle = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.15, 0.015), mat);
   g.add(handle);
-  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.17, 0.018), mat);
-  spine.position.set(0.02, 0.12, 0);
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.16, 0.017), mat);
+  spine.position.set(0.018, 0.115, 0);
   g.add(spine);
   for (let i = 0; i < 6; i++) {
-    const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.012, 0.012), mat);
-    tooth.position.set(-0.025, 0.055 + i * 0.026, 0);
+    const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.011, 0.011), mat);
+    tooth.position.set(-0.024, 0.05 + i * 0.025, 0);
     g.add(tooth);
   }
-  g.rotation.z = 0.2;
-  g.scale.setScalar(1.85);
+  g.rotation.z = 0.18;
+  g.scale.setScalar(1.65);
   return g;
 }
 
@@ -62,16 +63,16 @@ function buildWaterBottle(): THREE.Group {
   const g = new THREE.Group();
   const bottleMat = new THREE.MeshToonMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.85 });
   const capMat = new THREE.MeshToonMaterial({ color: 0xe2e8f0 });
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.055, 0.2, 12), bottleMat);
-  body.position.set(0, 0.04, 0);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.05, 0.18, 12), bottleMat);
+  body.position.set(0, 0.035, 0);
   g.add(body);
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.048, 0.045, 12), bottleMat);
-  neck.position.set(0, 0.16, 0);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.044, 0.04, 12), bottleMat);
+  neck.position.set(0, 0.145, 0);
   g.add(neck);
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 12), capMat);
-  cap.position.set(0, 0.195, 0);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.028, 12), capMat);
+  cap.position.set(0, 0.178, 0);
   g.add(cap);
-  g.scale.setScalar(1.9);
+  g.scale.setScalar(1.7);
   return g;
 }
 
@@ -79,17 +80,17 @@ function buildCoffee(): THREE.Group {
   const g = new THREE.Group();
   const cupMat = new THREE.MeshToonMaterial({ color: 0xfef3c7 });
   const coffeeMat = new THREE.MeshBasicMaterial({ color: 0x451a03 });
-  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.048, 0.13, 12), cupMat);
+  const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.045, 0.12, 12), cupMat);
   cup.position.set(0, 0.02, 0);
   g.add(cup);
-  const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.01, 12), coffeeMat);
-  liquid.position.set(0, 0.082, 0);
+  const liquid = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.01, 12), coffeeMat);
+  liquid.position.set(0, 0.076, 0);
   g.add(liquid);
-  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.01, 6, 12, Math.PI), cupMat);
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.034, 0.009, 6, 12, Math.PI), cupMat);
   handle.rotation.z = -Math.PI / 2;
-  handle.position.set(0.055, 0.02, 0);
+  handle.position.set(0.052, 0.02, 0);
   g.add(handle);
-  g.scale.setScalar(1.9);
+  g.scale.setScalar(1.7);
   return g;
 }
 
@@ -97,24 +98,24 @@ function buildBook(): THREE.Group {
   const g = new THREE.Group();
   const coverMat = new THREE.MeshToonMaterial({ color: 0x8b5cf6 });
   const pageMat = new THREE.MeshToonMaterial({ color: 0xf8fafc });
-  const leftCover = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.015, 0.22), coverMat);
-  leftCover.position.set(-0.08, 0, 0);
-  leftCover.rotation.z = 0.22;
+  const leftCover = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.015, 0.2), coverMat);
+  leftCover.position.set(-0.075, 0, 0);
+  leftCover.rotation.z = 0.24;
   g.add(leftCover);
-  const rightCover = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.015, 0.22), coverMat);
-  rightCover.position.set(0.08, 0, 0);
-  rightCover.rotation.z = -0.22;
+  const rightCover = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.015, 0.2), coverMat);
+  rightCover.position.set(0.075, 0, 0);
+  rightCover.rotation.z = -0.24;
   g.add(rightCover);
-  const leftPage = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 0.2), pageMat);
-  leftPage.position.set(-0.075, 0.014, 0);
-  leftPage.rotation.z = 0.22;
+  const leftPage = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.02, 0.185), pageMat);
+  leftPage.position.set(-0.07, 0.014, 0);
+  leftPage.rotation.z = 0.24;
   g.add(leftPage);
-  const rightPage = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.02, 0.2), pageMat);
-  rightPage.position.set(0.075, 0.014, 0);
-  rightPage.rotation.z = -0.22;
+  const rightPage = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.02, 0.185), pageMat);
+  rightPage.position.set(0.07, 0.014, 0);
+  rightPage.rotation.z = -0.24;
   g.add(rightPage);
   g.rotation.x = 0.35;
-  g.scale.setScalar(1.55);
+  g.scale.setScalar(1.45);
   return g;
 }
 
@@ -123,16 +124,16 @@ function buildMagnifyingGlass(): THREE.Group {
   const rimMat = new THREE.MeshToonMaterial({ color: 0xd97706 });
   const handleMat = new THREE.MeshToonMaterial({ color: 0x78350f });
   const lensMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.45 });
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.02, 0.16, 8), handleMat);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.019, 0.15, 8), handleMat);
   handle.position.set(0, -0.02, 0);
   g.add(handle);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.014, 8, 18), rimMat);
-  rim.position.set(0, 0.12, 0);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.013, 8, 18), rimMat);
+  rim.position.set(0, 0.115, 0);
   g.add(rim);
-  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), lensMat);
-  lens.position.set(0, 0.12, 0);
+  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.067, 16), lensMat);
+  lens.position.set(0, 0.115, 0);
   g.add(lens);
-  g.scale.setScalar(1.85);
+  g.scale.setScalar(1.7);
   return g;
 }
 
@@ -140,19 +141,19 @@ function buildGamepad(): THREE.Group {
   const g = new THREE.Group();
   const bodyMat = new THREE.MeshToonMaterial({ color: 0x334155 });
   const btnMat = new THREE.MeshBasicMaterial({ color: 0x4ade80 });
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.07, 0.12), bodyMat);
+  const body = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.066, 0.115), bodyMat);
   g.add(body);
   for (const s of [-1, 1]) {
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.028, 0.11, 8), bodyMat);
-    grip.position.set(s * 0.1, -0.035, 0.02);
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.033, 0.026, 0.105, 8), bodyMat);
+    grip.position.set(s * 0.095, -0.034, 0.02);
     grip.rotation.z = s * 0.35;
     g.add(grip);
   }
-  const btn = new THREE.Mesh(new THREE.SphereGeometry(0.016, 8, 8), btnMat);
-  btn.position.set(0.07, 0.04, 0.01);
+  const btn = new THREE.Mesh(new THREE.SphereGeometry(0.015, 8, 8), btnMat);
+  btn.position.set(0.068, 0.038, 0.01);
   g.add(btn);
   g.rotation.x = 0.35;
-  g.scale.setScalar(1.55);
+  g.scale.setScalar(1.45);
   return g;
 }
 
@@ -160,35 +161,38 @@ function buildHeadphones(): THREE.Group {
   const g = new THREE.Group();
   const bandMat = new THREE.MeshToonMaterial({ color: 0x1e293b });
   const accentMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
-  const band = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.028, 8, 20, Math.PI), bandMat);
-  band.position.set(0, 0.02, 0);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.026, 8, 20, Math.PI), bandMat);
+  band.position.set(0, 0.01, 0);
   g.add(band);
   for (const s of [-1, 1]) {
-    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.05, 12), bandMat);
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.076, 0.048, 12), bandMat);
     cup.rotation.z = Math.PI / 2;
-    cup.position.set(s * 0.27, -0.04, 0);
+    cup.position.set(s * 0.268, -0.03, 0);
     g.add(cup);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.01, 6, 14), accentMat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.01, 6, 14), accentMat);
     ring.rotation.y = Math.PI / 2;
-    ring.position.set(s * 0.298, -0.04, 0);
+    ring.position.set(s * 0.295, -0.03, 0);
     g.add(ring);
   }
-  g.scale.setScalar(1.3);
   return g;
 }
 
 type Vec3 = [number, number, number];
 
-/** How a prop is carried. Offsets are in arm lengths from the shoulders; x is toward the character's right. */
 interface CarrySpec {
   hands: "both" | "right";
+  /** Preferred offset in arm lengths from the shoulder midpoint; x is toward the character's right. */
   anchor: Vec3;
   rot: Vec3;
-  /** Where each wrist goes, in metres from the prop's origin. */
+  /** Backmost mesh extent from prop origin (at scale 1), used to guarantee chest clearance. */
+  backDepth: number;
+  /** Wrist grip offsets in unscaled prop metres (x toward character's right). */
   grips: { left?: Vec3; right?: Vec3 };
   curl: number;
-  /** Right hand orientation as an offset from its rest pose; the left hand mirrors it. */
-  handEuler: Vec3;
+  /** Forearm twist in radians (+ = palms down onto keys, - = palms up under book). */
+  pronation: number;
+  /** Wrist pitch in radians (+ = fingertips slightly lifted). */
+  wristPitch: number;
 }
 
 interface PropSpec {
@@ -203,11 +207,13 @@ const SPECS: Record<Exclude<MascotProp, "none">, PropSpec> = {
     socket: "carry",
     carry: {
       hands: "both",
-      anchor: [0, -0.55, 0.6],
+      anchor: [0, -0.48, 0.58],
       rot: [0, 0, 0],
-      grips: { left: [-0.12, 0.05, 0.15], right: [0.12, 0.05, 0.15] },
-      curl: 0.3,
-      handEuler: [0, 0, 0],
+      backDepth: 0.135,
+      grips: { left: [-0.13, 0.025, 0.04], right: [0.13, 0.025, 0.04] },
+      curl: 0.38,
+      pronation: -0.78,
+      wristPitch: 0.14,
     },
   },
   book: {
@@ -215,11 +221,13 @@ const SPECS: Record<Exclude<MascotProp, "none">, PropSpec> = {
     socket: "carry",
     carry: {
       hands: "both",
-      anchor: [0, -0.4, 0.55],
-      rot: [-0.2, 0, 0],
-      grips: { left: [-0.25, -0.02, 0.08], right: [0.25, -0.02, 0.08] },
-      curl: 0.45,
-      handEuler: [0, 0, 0],
+      anchor: [0, -0.42, 0.54],
+      rot: [-0.15, 0, 0],
+      backDepth: 0.12,
+      grips: { left: [-0.175, -0.015, 0.055], right: [0.175, -0.015, 0.055] },
+      curl: 0.48,
+      pronation: -0.62,
+      wristPitch: 0.08,
     },
   },
   gamepad: {
@@ -227,11 +235,13 @@ const SPECS: Record<Exclude<MascotProp, "none">, PropSpec> = {
     socket: "carry",
     carry: {
       hands: "both",
-      anchor: [0, -0.5, 0.56],
-      rot: [-0.1, 0, 0],
-      grips: { left: [-0.17, -0.08, 0.13], right: [0.17, -0.08, 0.13] },
-      curl: 0.65,
-      handEuler: [0, 0, 0],
+      anchor: [0, -0.46, 0.54],
+      rot: [-0.08, 0, 0],
+      backDepth: 0.09,
+      grips: { left: [-0.145, -0.05, 0.05], right: [0.145, -0.05, 0.05] },
+      curl: 0.68,
+      pronation: 0.22,
+      wristPitch: 0.1,
     },
   },
   coffee: {
@@ -239,11 +249,13 @@ const SPECS: Record<Exclude<MascotProp, "none">, PropSpec> = {
     socket: "carry",
     carry: {
       hands: "right",
-      anchor: [0.3, -0.5, 0.5],
+      anchor: [0.32, -0.46, 0.5],
       rot: [0, 0, 0],
-      grips: { right: [0.02, -0.06, -0.09] },
+      backDepth: 0.08,
+      grips: { right: [0.03, -0.03, -0.055] },
       curl: 0.85,
-      handEuler: [0, 0, 0],
+      pronation: 0.05,
+      wristPitch: 0.05,
     },
   },
   water_bottle: {
@@ -251,11 +263,13 @@ const SPECS: Record<Exclude<MascotProp, "none">, PropSpec> = {
     socket: "carry",
     carry: {
       hands: "right",
-      anchor: [0.3, -0.5, 0.5],
+      anchor: [0.32, -0.46, 0.5],
       rot: [0, 0, 0],
-      grips: { right: [0, -0.06, -0.09] },
+      backDepth: 0.08,
+      grips: { right: [0.01, -0.03, -0.055] },
       curl: 0.85,
-      handEuler: [0, 0, 0],
+      pronation: 0.05,
+      wristPitch: 0.05,
     },
   },
   comb: {
@@ -263,11 +277,13 @@ const SPECS: Record<Exclude<MascotProp, "none">, PropSpec> = {
     socket: "carry",
     carry: {
       hands: "right",
-      anchor: [0.3, -0.5, 0.5],
+      anchor: [0.34, -0.42, 0.48],
       rot: [0, 0, 0],
-      grips: { right: [0, -0.07, -0.08] },
-      curl: 0.8,
-      handEuler: [0, 0, 0],
+      backDepth: 0.06,
+      grips: { right: [0.01, -0.055, -0.045] },
+      curl: 0.82,
+      pronation: 0.08,
+      wristPitch: 0,
     },
   },
   magnifying_glass: {
@@ -275,11 +291,13 @@ const SPECS: Record<Exclude<MascotProp, "none">, PropSpec> = {
     socket: "carry",
     carry: {
       hands: "right",
-      anchor: [0.3, -0.5, 0.5],
+      anchor: [0.34, -0.4, 0.5],
       rot: [0, 0, 0],
-      grips: { right: [0, -0.1, -0.08] },
-      curl: 0.8,
-      handEuler: [0, 0, 0],
+      backDepth: 0.06,
+      grips: { right: [0.01, -0.075, -0.045] },
+      curl: 0.82,
+      pronation: 0.08,
+      wristPitch: 0,
     },
   },
   headphones: { build: buildHeadphones, socket: "head" },
@@ -289,6 +307,10 @@ const SPECS: Record<Exclude<MascotProp, "none">, PropSpec> = {
 export interface CarryMod {
   pos: Vec3;
   rot: Vec3;
+  /** Optional anatomy-aware target override (drink, brush_hair, inspect). */
+  action: MascotAction | null;
+  actionElapsed: number;
+  actionEnv: number;
   /** Extra wrist height per hand, in metres, for typing. */
   tapLeft: number;
   tapRight: number;
@@ -299,15 +321,24 @@ export interface HeldGrips {
   right?: THREE.Vector3;
   weight: number;
   curl: number;
-  handEuler: Vec3;
+  pronation: number;
+  wristPitch: number;
 }
 
-const EQUIP_SECS = 0.8;
+const EQUIP_SECS = 0.75;
 const tmpA = new THREE.Vector3();
 const tmpB = new THREE.Vector3();
 const tmpQ = new THREE.Quaternion();
 
-export const NO_MOD: CarryMod = { pos: [0, 0, 0], rot: [0, 0, 0], tapLeft: 0, tapRight: 0 };
+export const NO_MOD: CarryMod = {
+  pos: [0, 0, 0],
+  rot: [0, 0, 0],
+  action: null,
+  actionElapsed: 0,
+  actionEnv: 0,
+  tapLeft: 0,
+  tapRight: 0,
+};
 
 export class PropManager {
   private current: MascotProp = "none";
@@ -316,14 +347,21 @@ export class PropManager {
   private spec: PropSpec | null = null;
   private popProgress = 1;
   private equip = 1;
+  private targetScale = 1;
   private particles: SparkleParticle[] = [];
   private particleGroup = new THREE.Group();
   private sparkleGeo = new THREE.OctahedronGeometry(0.032, 0);
   private sparkleMat = new THREE.MeshBasicMaterial({ color: 0xa7f3d0, transparent: true, opacity: 0.95 });
 
   private carry = new THREE.Object3D();
-  private armLen = 0.55;
-  private rightX = 1;
+  private armLen = 0.5;
+  private shoulderHalfSpan = 0.15;
+  private chestClearZ = 0.14;
+  private faceClearZ = 0.22;
+  private mouthRelY = 0.14;
+  private eyeRelY = 0.22;
+  private headHalfWidth = 0.22;
+  private rightX = -1;
   private lag = new THREE.Vector3();
   private lastAnchor = new THREE.Vector3();
   private hasLast = false;
@@ -336,7 +374,7 @@ export class PropManager {
     this.carryReady = this.mountCarry();
   }
 
-  /** Builds a frame that follows the chest, placed relative to the shoulders so it fits any model. */
+  /** Builds a frame that follows the chest, placed relative to the shoulders and measured anatomy. */
   private mountCarry(): boolean {
     const b = this.rig.bones;
     const parent = b.chest ?? b.spine;
@@ -348,11 +386,24 @@ export class PropManager {
     const pos = (o: THREE.Object3D) => this.rig.root.worldToLocal(o.getWorldPosition(new THREE.Vector3()));
     const ls = pos(b.leftUpperArm);
     const rs = pos(b.rightUpperArm);
-    const arm = (u: THREE.Object3D, l: THREE.Object3D, h: THREE.Object3D) => pos(u).distanceTo(pos(l)) + pos(l).distanceTo(pos(h));
-    this.armLen = (arm(b.leftUpperArm, b.leftLowerArm, b.leftHand) + arm(b.rightUpperArm, b.rightLowerArm, b.rightHand)) / 2;
+    const arm = (u: THREE.Object3D, l: THREE.Object3D, h: THREE.Object3D) =>
+      pos(u).distanceTo(pos(l)) + pos(l).distanceTo(pos(h));
+    this.armLen =
+      this.rig.anatomy?.armLen ??
+      (arm(b.leftUpperArm, b.leftLowerArm, b.leftHand) + arm(b.rightUpperArm, b.rightLowerArm, b.rightHand)) / 2;
     this.rightX = rs.x >= ls.x ? 1 : -1;
+    this.shoulderHalfSpan = Math.abs(rs.x - ls.x) * 0.5;
 
     const mid = ls.clone().add(rs).multiplyScalar(0.5);
+    const anat = this.rig.anatomy;
+    if (anat) {
+      this.chestClearZ = Math.max(0.08, anat.chestFrontZ - mid.z);
+      this.faceClearZ = Math.max(0.1, anat.faceFrontZ - mid.z);
+      this.mouthRelY = anat.mouthY - mid.y;
+      this.eyeRelY = anat.eyeY - mid.y;
+      this.headHalfWidth = anat.headHalfWidth;
+    }
+
     const worldScale = parent.getWorldScale(new THREE.Vector3()).x || 1;
     parent.getWorldQuaternion(tmpQ);
     this.carry.quaternion.copy(tmpQ).invert();
@@ -366,7 +417,6 @@ export class PropManager {
     return this.current;
   }
 
-  /** The arm length the carry frame was built from, for tuning. */
   get reach(): number {
     return this.armLen;
   }
@@ -386,6 +436,15 @@ export class PropManager {
     this.mod = mod;
   }
 
+  private computePropScale(prop: Exclude<MascotProp, "none">): number {
+    const prof = this.rig.profile;
+    if (prop === "headphones") {
+      return THREE.MathUtils.clamp((this.headHalfWidth / 0.275) * (prof?.headphoneScale ?? 1), 0.62, 1.95);
+    }
+    const base = THREE.MathUtils.clamp(0.48 + this.armLen * 0.92, 0.74, 1.04);
+    return base * (prof?.propScale ?? 1);
+  }
+
   setProp(next: MascotProp): void {
     if (next === this.current) return;
     this.clearCurrent();
@@ -400,6 +459,7 @@ export class PropManager {
     }
     const spec = SPECS[next];
     this.spec = spec;
+    this.targetScale = this.computePropScale(next);
     const parent =
       spec.socket === "head"
         ? this.rig.headSocket
@@ -416,7 +476,7 @@ export class PropManager {
     this.activeParent = parent;
     this.popProgress = 0;
     this.equip = 0;
-    this.placeContainer(0);
+    this.placeContainer();
     this.spawnSparkles(parent, 14);
   }
 
@@ -453,34 +513,98 @@ export class PropManager {
     }
   }
 
-  /** Positions the prop in the carry frame: action mod, equip rise and the lag from body motion. */
-  private placeContainer(dt: number): void {
+  /**
+   * Positions the prop in the carry frame using measured chest/face clearance and arm reach,
+   * so neither short-armed chibis (Leaf Boy) nor bulky models clip or over-extend.
+   */
+  private placeContainer(): void {
     const c = this.spec?.carry;
     if (!this.activeMesh || !c || this.activeParent !== this.carry) return;
-    const L = this.armLen;
+    const L = Math.min(this.armLen, 0.62);
+    const S = this.targetScale;
     const rx = this.rightX;
     const rise = 1 - easeOutBack(this.equip);
-    const p = this.mod.pos;
+
+    // Base carry anchor in metres from shoulder midpoint
+    let px = c.anchor[0] * L;
+    let py = THREE.MathUtils.clamp(c.anchor[1] * L, -0.3, -0.14);
+    const minChestZ = this.chestClearZ + c.backDepth * S + 0.014;
+    let pz = Math.max(c.anchor[2] * L, minChestZ);
+
+    // Keep the wrist grip comfortably inside arm reach while strictly respecting torso front clearance.
+    const gripRef = c.grips.right ?? c.grips.left ?? [0, 0, 0];
+    const gripDx = px + gripRef[0] * S - this.shoulderHalfSpan;
+    const gripDy = py + gripRef[1] * S;
+    const maxBudgetSq = Math.pow(this.armLen * 0.9, 2) - gripDx * gripDx - gripDy * gripDy;
+    if (maxBudgetSq > 0.004) {
+      const maxWristZ = Math.sqrt(maxBudgetSq);
+      const maxPropZ = maxWristZ - gripRef[2] * S;
+      pz = Math.max(minChestZ, Math.min(pz, maxPropZ));
+    }
+
+    let rxRot = c.rot[0];
+    let ryRot = c.rot[1];
+    let rzRot = c.rot[2];
+
+    // Anatomy-targeted prop actions (drink to lips, comb to hair, magnifying glass to eye)
+    const env = this.mod.actionEnv;
+    const ae = this.mod.actionElapsed;
+    if (env > 0.001 && this.mod.action === "drink") {
+      const drinkX = 0.03;
+      const drinkY = this.mouthRelY - 0.05 * S;
+      const drinkZ = Math.min(this.faceClearZ + 0.055 * S, this.armLen * 0.92 + 0.05 * S);
+      px = THREE.MathUtils.lerp(px, drinkX, env);
+      py = THREE.MathUtils.lerp(py, drinkY, env);
+      pz = THREE.MathUtils.lerp(pz, drinkZ, env);
+      rxRot += -0.82 * env;
+    } else if (env > 0.001 && this.mod.action === "brush_hair") {
+      const stroke = Math.sin(ae * 6);
+      const hairX = Math.max(0.12, this.headHalfWidth * 0.68) + stroke * 0.02;
+      const hairY = this.eyeRelY + 0.08 + stroke * 0.045;
+      const hairZ = Math.min(this.faceClearZ * 0.55, this.armLen * 0.78);
+      px = THREE.MathUtils.lerp(px, hairX, env);
+      py = THREE.MathUtils.lerp(py, hairY, env);
+      pz = THREE.MathUtils.lerp(pz, hairZ, env);
+      rzRot += (-0.55 + stroke * 0.18) * env;
+    } else if (env > 0.001 && this.mod.action === "inspect") {
+      const lensX = Math.max(0.06, this.headHalfWidth * 0.28);
+      const lensY = this.eyeRelY - 0.16 * S;
+      const lensZ = Math.min(this.faceClearZ + 0.055 * S, this.armLen * 0.88 + 0.04 * S);
+      px = THREE.MathUtils.lerp(px, lensX, env);
+      py = THREE.MathUtils.lerp(py, lensY, env);
+      pz = THREE.MathUtils.lerp(pz, lensZ, env);
+      ryRot += Math.sin(ae * 2.6) * 0.18 * env;
+    } else {
+      px += this.mod.pos[0] * L;
+      py += this.mod.pos[1] * L;
+      pz += this.mod.pos[2] * L;
+      rxRot += this.mod.rot[0];
+      ryRot += this.mod.rot[1];
+      rzRot += this.mod.rot[2];
+    }
+
     this.activeMesh.position.set(
-      (c.anchor[0] + p[0]) * L * rx + this.lag.x,
-      (c.anchor[1] + p[1] - rise * 0.55) * L + this.lag.y,
-      (c.anchor[2] + p[2] - rise * 0.2) * L + this.lag.z,
+      px * rx + this.lag.x,
+      py - rise * 0.45 * L + this.lag.y,
+      pz - rise * 0.16 * L + this.lag.z,
     );
-    const r = this.mod.rot;
     this.activeMesh.rotation.set(
-      c.rot[0] + r[0] + this.lag.z * 2.2,
-      c.rot[1] + r[1] * rx,
-      c.rot[2] + r[2] * rx - this.lag.x * 2.2,
+      rxRot + this.lag.z * 2.0,
+      ryRot * rx,
+      rzRot * rx - this.lag.x * 2.0,
     );
-    void dt;
   }
 
   update(dt: number): void {
-    if (this.activeMesh && this.popProgress < 1) {
-      this.popProgress = Math.min(1, this.popProgress + dt * 3.8);
-      const t = this.popProgress;
-      const scale = t < 0.7 ? (t / 0.7) * 1.18 : 1.18 - ((t - 0.7) / 0.3) * 0.18;
-      this.activeMesh.scale.setScalar(Math.max(0.01, scale));
+    if (this.activeMesh) {
+      if (this.popProgress < 1) {
+        this.popProgress = Math.min(1, this.popProgress + dt * 3.8);
+        const t = this.popProgress;
+        const curve = t < 0.7 ? (t / 0.7) * 1.15 : 1.15 - ((t - 0.7) / 0.3) * 0.15;
+        this.activeMesh.scale.setScalar(Math.max(0.01, curve * this.targetScale));
+      } else {
+        this.activeMesh.scale.setScalar(this.targetScale);
+      }
     }
     this.updateParticles(dt);
     this.updateCarry(dt);
@@ -505,7 +629,7 @@ export class PropManager {
     }
   }
 
-  /** Runs after the body pose is set: lags the prop behind the chest and works out where the wrists should go. */
+  /** Runs after the body pose is set: lags the prop behind the chest and computes world wrist grips. */
   private updateCarry(dt: number): void {
     const c = this.spec?.carry;
     if (!this.activeMesh || !c || this.activeParent !== this.carry || dt <= 0) {
@@ -518,26 +642,30 @@ export class PropManager {
     this.carry.getWorldPosition(tmpA);
     if (this.hasLast) {
       tmpB.subVectors(tmpA, this.lastAnchor).divideScalar(dt);
-      tmpB.clampLength(0, 4).multiplyScalar(-0.03);
+      tmpB.clampLength(0, 4).multiplyScalar(-0.026);
       this.carry.getWorldQuaternion(tmpQ).invert();
-      tmpB.applyQuaternion(tmpQ).clampLength(0, 0.07);
+      tmpB.applyQuaternion(tmpQ).clampLength(0, 0.06);
       this.lag.lerp(tmpB, 1 - Math.exp(-dt * 12));
     }
     this.lastAnchor.copy(tmpA);
     this.hasLast = true;
 
-    this.placeContainer(dt);
+    this.placeContainer();
     this.activeMesh.updateMatrixWorld(true);
 
     const rx = this.rightX;
-    const wrist = (g: Vec3, tap: number) => this.activeMesh!.localToWorld(new THREE.Vector3(g[0] * rx, g[1] + tap, g[2]));
-    const weight = smooth01(this.equip * 1.6 - 0.15);
+    // localToWorld on activeMesh automatically scales grips by activeMesh.scale (targetScale)
+    const invPop = this.activeMesh.scale.x > 0.05 ? this.targetScale / this.activeMesh.scale.x : 1;
+    const wrist = (g: Vec3, tap: number) =>
+      this.activeMesh!.localToWorld(new THREE.Vector3(g[0] * rx * invPop, (g[1] + tap) * invPop, g[2] * invPop));
+    const weight = smooth01(this.equip * 1.6 - 0.12);
     this.grips = {
       left: c.grips.left ? wrist(c.grips.left, this.mod.tapLeft) : undefined,
       right: c.grips.right ? wrist(c.grips.right, this.mod.tapRight) : undefined,
       weight,
       curl: c.curl,
-      handEuler: c.handEuler,
+      pronation: c.pronation,
+      wristPitch: c.wristPitch,
     };
   }
 
@@ -560,7 +688,7 @@ function smooth01(x: number): number {
 }
 
 function easeOutBack(t: number): number {
-  const c1 = 1.4;
+  const c1 = 1.35;
   const c3 = c1 + 1;
   const x = Math.min(1, Math.max(0, t)) - 1;
   return 1 + c3 * x * x * x + c1 * x * x;

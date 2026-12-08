@@ -195,10 +195,13 @@ onMounted(async () => {
   shadowMesh.visible = isBrb.value;
   scene.add(shadowMesh);
 
-  await swapRig(client.state.mascot.model);
+  const devParams = import.meta.env.DEV ? new URLSearchParams(location.search) : null;
+  await swapRig(devParams?.get("model") || client.state.mascot.model);
 
-  if (import.meta.env.DEV) {
+  if (import.meta.env.DEV && devParams) {
     (window as unknown as Record<string, unknown>).__mascot = {
+      model: (m: string) => swapRig(m),
+      mood: (m: MascotMood) => animator?.setMood(m),
       play: (a: MascotAction) => animator?.play(a),
       prop: (p: MascotProp) => {
         animator?.setProp(p);
@@ -207,15 +210,16 @@ onMounted(async () => {
       look: (x: number, y: number) => animator?.setLook(x, y),
       pointer: lookAtPointer,
     };
-    const q = new URLSearchParams(location.search);
-    const p = q.get("prop");
+    const mood = devParams.get("mood");
+    if (mood) animator?.setMood(mood as MascotMood);
+    const p = devParams.get("prop");
     if (p) {
       animator?.setProp(p as MascotProp);
       propManager?.setProp(p as MascotProp);
     }
-    const act = q.get("action");
+    const act = devParams.get("action");
     if (act) animator?.play(act as MascotAction);
-    const look = q.get("look");
+    const look = devParams.get("look");
     if (look) {
       const [lx, ly] = look.split(",").map(Number);
       animator?.setLook(lx, ly);
