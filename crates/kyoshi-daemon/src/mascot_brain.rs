@@ -256,6 +256,7 @@ impl Buffers {
     fn drain_prompt_context(
         &mut self,
         brb_mode: bool,
+        streamer_name: Option<&str>,
         title: &str,
         topic: &str,
         active_task: Option<&str>,
@@ -263,7 +264,12 @@ impl Buffers {
         current_prop: MascotProp,
     ) -> String {
         let mut out = String::new();
-        out.push_str(&format!("Mode: {}\n", if brb_mode { "BRB (streamer is away on break)" } else { "LIVE" }));
+        let who = streamer_name.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("streamer");
+        if brb_mode {
+            out.push_str(&format!("Mode: BRB ({who} is away on break)\n"));
+        } else {
+            out.push_str("Mode: LIVE\n");
+        }
         if !title.trim().is_empty() {
             out.push_str(&format!("Stream title: {title}\n"));
         }
@@ -382,8 +388,10 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
         .ok()
         .and_then(|list| list.active.and_then(|id| list.tasks.into_iter().find(|t| t.id == id).map(|t| t.title)));
     let state = rt.mascot.state();
+    let streamer_channel = rt.auth.state().streamer.channel;
     let prompt = bufs.drain_prompt_context(
         brb,
+        streamer_channel.as_deref(),
         &session.title,
         &session.topic,
         active_task.as_deref(),
@@ -544,5 +552,21 @@ mod tests {
         assert_eq!(parse_mood(d.mood.as_deref().unwrap()), Some(MascotMood::Playful));
         assert_eq!(parse_prop(d.prop.as_deref().unwrap()), Some(MascotProp::Comb));
         assert_eq!(d.speak.as_deref(), Some("Gotta keep the braids fresh!"));
+    }
+
+    #[test]
+    fn prompt_context_uses_streamer_name_in_brb_mode_or_falls_back() {
+        let mut bufs = Buffers::default();
+        let named = bufs.drain_prompt_context(true, Some("Rubbie"), "", "", None, MascotMood::Neutral, MascotProp::None);
+        assert!(named.starts_with("Mode: BRB (Rubbie is away on break)\n"));
+
+        let fallback = bufs.drain_prompt_context(true, None, "", "", None, MascotMood::Neutral, MascotProp::None);
+        assert!(fallback.starts_with("Mode: BRB (streamer is away on break)\n"));
+
+        let blank = bufs.drain_prompt_context(true, Some("   "), "", "", None, MascotMood::Neutral, MascotProp::None);
+        assert!(blank.starts_with("Mode: BRB (streamer is away on break)\n"));
+
+        let live = bufs.drain_prompt_context(false, Some("Rubbie"), "", "", None, MascotMood::Neutral, MascotProp::None);
+        assert!(live.starts_with("Mode: LIVE\n"));
     }
 }
