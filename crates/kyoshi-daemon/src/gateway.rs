@@ -1,16 +1,22 @@
 use crate::{dispatch, queries};
 use crate::runtime::Runtime;
 use axum::Router;
-use axum::extract::State;
+use axum::body::Bytes;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::http::{StatusCode, Uri, header};
+use axum::http::{HeaderMap, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use kyoshi_core::{ClientMessage, Command, PROTOCOL_VERSION, ServerMessage};
 use rust_embed::RustEmbed;
+use serde::Deserialize;
 use std::net::Ipv4Addr;
+use std::time::{SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio::net::TcpListener;
 use tokio::sync::broadcast::error::RecvError;
+
+const MAX_MEDIA_BYTES: usize = 100 * 1024 * 1024;
 
 #[derive(RustEmbed)]
 #[folder = "../../web/dist"]
@@ -24,6 +30,8 @@ pub async fn bind(port: u16) -> std::io::Result<TcpListener> {
 pub fn spawn(rt: &Runtime, listener: TcpListener) {
     let app = Router::new()
         .route("/ws", get(ws_handler))
+        .route("/media/brb", post(upload_brb_media).layer(DefaultBodyLimit::max(MAX_MEDIA_BYTES)))
+        .route("/media/{name}", get(serve_media))
         .fallback(static_handler)
         .with_state(rt.clone());
     let shutdown = rt.shutdown.clone();
@@ -74,6 +82,193 @@ async fn static_handler(uri: Uri) -> Response {
         }
     }
     return StatusCode::NOT_FOUND.into_response();
+}
+
+#[derive(Deserialize)]
+struct UploadQuery {
+    name: Option<String>,
+}
+
+fn media_ext(content_type: Option<&str>, name: Option<&str>) -> Option<&'static str> {
+    if let Some(ct) = content_type.map(|s| s.split(';').next().unwrap_or("").trim().to_ascii_lowercase()) {
+        match ct.as_str() {
+            "image/png" => return Some("png"),
+            "image/jpeg" | "image/jpg" => return Some("jpg"),
+            "image/gif" => return Some("gif"),
+            "image/webp" => return Some("webp"),
+            "image/svg+xml" => return Some("svg"),
+            "image/avif" => return Some("avif"),
+            "video/mp4" => return Some("mp4"),
+            "video/webm" => return Some("webm"),
+            "video/quicktime" => return Some("mov"),
+            "video/ogg" => return Some("ogv"),
+            _ => {}
+        }
+    }
+    let ext = name
+        .and_then(|n| n.rsplit('.').next())
+        .map(|e| e.trim().to_ascii_lowercase());
+    return match ext.as_deref() {
+        Some("png") => Some("png"),
+        Some("jpg") | Some("jpeg") => Some("jpg"),
+        Some("gif") => Some("gif"),
+        Some("webp") => Some("webp"),
+        Some("svg") => Some("svg"),
+        Some("avif") => Some("avif"),
+        Some("mp4") => Some("mp4"),
+        Some("webm") => Some("webm"),
+        Some("mov") => Some("mov"),
+        Some("ogv") | Some("ogg") => Some("ogv"),
+        _ => None,
+    };
+}
+
+fn media_mime(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().map(|e| e.to_ascii_lowercase());
+    return match ext.as_deref() {
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("gif") => "image/gif",
+        Some("webp") => "image/webp",
+        Some("svg") => "image/svg+xml",
+        Some("avif") => "image/avif",
+        Some("mp4") => "video/mp4",
+        Some("webm") => "video/webm",
+        Some("mov") => "video/quicktime",
+        Some("ogv") | Some("ogg") => "video/ogg",
+        _ => "application/octet-stream",
+    };
+}
+
+async fn upload_brb_media(
+    State(rt): State<Runtime>,
+    Query(query): Query<UploadQuery>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if body.is_empty() {
+        return (StatusCode::BAD_REQUEST, "empty file").into_response();
+    }
+    let content_type = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok());
+    let Some(ext) = media_ext(content_type, query.name.as_deref()) else {
+        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported image or video format").into_response();
+    };
+    let media_dir = rt.config.data_dir.join("media");
+    if let Err(e) = tokio::fs::create_dir_all(&media_dir).await {
+        tracing::error!("creating media dir: {e}");
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    if let Ok(mut entries) = tokio::fs::read_dir(&media_dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            if entry.file_name().to_string_lossy().starts_with("brb-") {
+                let _ = tokio::fs::remove_file(entry.path()).await;
+            }
+        }
+    }
+    let ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis();
+    let filename = format!("brb-{ts}.{ext}");
+    let path = media_dir.join(&filename);
+    if let Err(e) = tokio::fs::write(&path, &body).await {
+        tracing::error!("writing media file: {e}");
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    let url = format!("/media/{filename}");
+    return (
+        StatusCode::OK,
+        [(header::CONTENT_TYPE, "application/json")],
+        serde_json::json!({ "url": url }).to_string(),
+    )
+        .into_response();
+}
+
+fn parse_byte_range(range_header: &str, total: u64) -> Option<(u64, u64)> {
+    if total == 0 {
+        return None;
+    }
+    let spec = range_header.strip_prefix("bytes=")?.split(',').next()?.trim();
+    let (start_s, end_s) = spec.split_once('-')?;
+    if start_s.is_empty() {
+        let suffix: u64 = end_s.parse().ok()?;
+        if suffix == 0 {
+            return None;
+        }
+        let start = total.saturating_sub(suffix);
+        return Some((start, total - 1));
+    }
+    let start: u64 = start_s.parse().ok()?;
+    if start >= total {
+        return None;
+    }
+    let end = if end_s.is_empty() {
+        total - 1
+    } else {
+        end_s.parse::<u64>().ok()?.min(total - 1)
+    };
+    return (start <= end).then_some((start, end));
+}
+
+async fn serve_media(State(rt): State<Runtime>, Path(name): Path<String>, headers: HeaderMap) -> Response {
+    let valid_name = !name.is_empty()
+        && name.len() <= 128
+        && !name.contains("..")
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+    if !valid_name {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    let path = rt.config.data_dir.join("media").join(&name);
+    let Ok(mut file) = tokio::fs::File::open(&path).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let Ok(meta) = file.metadata().await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
+    let total = meta.len();
+    let mime = media_mime(&name);
+
+    if let Some(range_val) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) {
+        let Some((start, end)) = parse_byte_range(range_val, total) else {
+            return (
+                StatusCode::RANGE_NOT_SATISFIABLE,
+                [(header::CONTENT_RANGE, format!("bytes */{total}"))],
+            )
+                .into_response();
+        };
+        let len = (end - start + 1) as usize;
+        if file.seek(std::io::SeekFrom::Start(start)).await.is_err() {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+        let mut buf = vec![0u8; len];
+        if file.read_exact(&mut buf).await.is_err() {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        }
+        return (
+            StatusCode::PARTIAL_CONTENT,
+            [
+                (header::CONTENT_TYPE, mime.to_string()),
+                (header::ACCEPT_RANGES, "bytes".to_string()),
+                (header::CONTENT_RANGE, format!("bytes {start}-{end}/{total}")),
+                (header::CONTENT_LENGTH, len.to_string()),
+            ],
+            buf,
+        )
+            .into_response();
+    }
+
+    let mut buf = Vec::with_capacity(total as usize);
+    if file.read_to_end(&mut buf).await.is_err() {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    return (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, mime.to_string()),
+            (header::ACCEPT_RANGES, "bytes".to_string()),
+            (header::CONTENT_LENGTH, total.to_string()),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable".to_string()),
+        ],
+        buf,
+    )
+        .into_response();
 }
 
 async fn ws_handler(ws: WebSocketUpgrade, State(rt): State<Runtime>) -> Response {
@@ -262,6 +457,53 @@ mod tests {
         }
         let res = http.get(format!("http://127.0.0.1:{port}/nope")).send().await.unwrap();
         assert_eq!(res.status(), 404);
+        rt.shutdown.cancel();
+        rt.tasks.close();
+        rt.tasks.wait().await;
+    }
+
+    #[tokio::test]
+    async fn uploads_and_serves_brb_media_with_range_support() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut cfg = Config::default();
+        cfg.data_dir = dir.path().to_path_buf();
+        let rt = Runtime::new(cfg, Storage::open_memory().await.unwrap());
+        let listener = bind(0).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        spawn(&rt, listener);
+
+        let http = reqwest::Client::new();
+        let payload = b"0123456789abcdef".to_vec();
+        let up = http
+            .post(format!("http://127.0.0.1:{port}/media/brb?name=bg.mp4"))
+            .header("content-type", "video/mp4")
+            .body(payload.clone())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(up.status(), 200);
+        let body: serde_json::Value = up.json().await.unwrap();
+        let url = body["url"].as_str().unwrap();
+        assert!(url.starts_with("/media/brb-") && url.ends_with(".mp4"));
+
+        let full = http.get(format!("http://127.0.0.1:{port}{url}")).send().await.unwrap();
+        assert_eq!(full.status(), 200);
+        assert_eq!(full.headers()["content-type"], "video/mp4");
+        assert_eq!(full.bytes().await.unwrap().as_ref(), payload.as_slice());
+
+        let partial = http
+            .get(format!("http://127.0.0.1:{port}{url}"))
+            .header("range", "bytes=4-7")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(partial.status(), 206);
+        assert_eq!(partial.headers()["content-range"], "bytes 4-7/16");
+        assert_eq!(partial.bytes().await.unwrap().as_ref(), b"4567");
+
+        let bad = http.get(format!("http://127.0.0.1:{port}/media/..%2Fsecret")).send().await.unwrap();
+        assert_eq!(bad.status(), 400);
+
         rt.shutdown.cancel();
         rt.tasks.close();
         rt.tasks.wait().await;

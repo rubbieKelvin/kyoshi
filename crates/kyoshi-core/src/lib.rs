@@ -33,7 +33,7 @@ pub use command::{Command, ModerationAction};
 pub use event::Event;
 pub use pomodoro::{PomodoroAction, PomodoroPhase, PomodoroState, PomodoroStatus};
 pub use health::{HealthFix, HealthItem, HealthState, HealthStatus};
-pub use hud::{HudAlign, HudLayout, HudWidgetConfig, HudWidgetId, HudZone};
+pub use hud::{BrbBackground, BrbBackgroundKind, HudAlign, HudLayout, HudWidgetConfig, HudWidgetId, HudZone};
 pub use logs::{CommandLine, DaemonLine, LogLevel, LogQuery, LogResult, SummaryLine, TranscriptLine};
 pub use session::{PreviousSession, SessionId, SessionInfo, SessionSource, SessionState, SessionStatus, SessionSummary};
 pub use mascot::{

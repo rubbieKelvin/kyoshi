@@ -6,6 +6,12 @@ export function defaultHudLayout(): HudLayout {
     padding_px: 24,
     gap_px: 12,
     brb_mascot_scale_percent: 100,
+    brb_background: {
+      kind: "default",
+      value: "#123524",
+      fit: "cover",
+      dim_percent: 0,
+    },
     widgets: [
       { id: "chat", enabled: true, zone: "bottom_left", align: "start", order: 0, scale_percent: 100, font_size_px: null, width_px: 380, max_height_px: 420 },
       { id: "todo", enabled: true, zone: "top_left", align: "start", order: 0, scale_percent: 100, font_size_px: null, width_px: null, max_height_px: null },

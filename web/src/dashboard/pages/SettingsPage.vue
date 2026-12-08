@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from "vue";
-import { RotateCcw } from "lucide-vue-next";
+import { EyeOff, Film, Globe, Image as ImageIcon, Palette, RotateCcw, Sparkles, Upload } from "lucide-vue-next";
 import { useDashboard } from "@/shared/socket";
-import type { AuthAccount, SecretKind, SettingInfo, SettingValue } from "@/shared/types";
+import type { AuthAccount, BrbBackground, BrbBackgroundFit, BrbBackgroundKind, HudLayout, SecretKind, SettingInfo, SettingValue } from "@/shared/types";
+import BrbEnvironment from "@/hud/BrbEnvironment.vue";
 import Badge from "@/components/ui/Badge.vue";
 import Button from "@/components/ui/Button.vue";
 import Card from "@/components/ui/Card.vue";
@@ -64,6 +65,73 @@ const needsRestart = ref(false);
 const onSettingChange = async (s: SettingInfo, val: SettingValue) => {
   await updateSetting(s, val);
   if (s.apply === "restart") needsRestart.value = true;
+};
+
+const brbBg = computed<BrbBackground>(() => ({
+  kind: state.hud.brb_background?.kind ?? "default",
+  value: state.hud.brb_background?.value ?? "#123524",
+  fit: state.hud.brb_background?.fit ?? "cover",
+  dim_percent: state.hud.brb_background?.dim_percent ?? 0,
+}));
+
+const brbKinds: { kind: BrbBackgroundKind; label: string; icon: unknown }[] = [
+  { kind: "default", label: "Default Scene", icon: Sparkles },
+  { kind: "color", label: "Color / Gradient", icon: Palette },
+  { kind: "image", label: "Image", icon: ImageIcon },
+  { kind: "video", label: "Video", icon: Film },
+  { kind: "webpage", label: "Webpage", icon: Globe },
+  { kind: "transparent", label: "Transparent", icon: EyeOff },
+];
+
+const colorSwatches = [
+  { label: "Cozy Sage", value: "#123524" },
+  { label: "Midnight", value: "#0f172a" },
+  { label: "Charcoal", value: "#18181b" },
+  { label: "Aurora", value: "linear-gradient(135deg, #0f172a 0%, #134e4a 55%, #1e1b4b 100%)" },
+  { label: "Dusk", value: "linear-gradient(135deg, #1e1b4b 0%, #701a75 55%, #be185d 100%)" },
+  { label: "Sunset", value: "linear-gradient(135deg, #451a03 0%, #9a3412 50%, #7c2d12 100%)" },
+];
+
+const isHexColor = computed(() => /^#[0-9a-fA-F]{6}$/.test(brbBg.value.value.trim()));
+const uploadingMedia = ref(false);
+const uploadError = ref<string | null>(null);
+const fileInput = ref<HTMLInputElement | null>(null);
+
+const commitBrbBackground = (patch: Partial<BrbBackground>) => {
+  const next = JSON.parse(JSON.stringify(state.hud)) as HudLayout;
+  next.brb_background = {
+    ...brbBg.value,
+    ...patch,
+  };
+  return sendCommand({ type: "set_hud_layout", layout: next });
+};
+
+const resetBrbBackground = () =>
+  commitBrbBackground({ kind: "default", value: "#123524", fit: "cover", dim_percent: 0 });
+
+const onSelectFile = async (e: Event) => {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (!file) return;
+  uploadingMedia.value = true;
+  uploadError.value = null;
+  try {
+    const res = await fetch(`/media/brb?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+      body: file,
+    });
+    if (!res.ok) {
+      throw new Error((await res.text()) || `Upload failed (${res.status})`);
+    }
+    const data = (await res.json()) as { url: string };
+    await commitBrbBackground({ value: data.url });
+  } catch (err) {
+    uploadError.value = err instanceof Error ? err.message : "Upload failed";
+  } finally {
+    uploadingMedia.value = false;
+  }
 };
 </script>
 
@@ -157,6 +225,163 @@ const onSettingChange = async (s: SettingInfo, val: SettingValue) => {
               Clear
             </Button>
           </form>
+        </div>
+      </CardContent>
+    </Card>
+
+    <!-- BRB Mode Background -->
+    <Card>
+      <CardHeader class="flex flex-row items-start justify-between gap-4">
+        <div>
+          <CardTitle>BRB Mode Background</CardTitle>
+          <CardDescription>Choose what appears behind the mascot and chat when BRB mode is active</CardDescription>
+        </div>
+        <Button
+          v-if="brbBg.kind !== 'default' || brbBg.dim_percent !== 0"
+          size="sm"
+          variant="ghost"
+          @click="resetBrbBackground"
+        >
+          <RotateCcw class="mr-1.5 size-3.5" />
+          Reset
+        </Button>
+      </CardHeader>
+      <CardContent class="grid gap-5 lg:grid-cols-[1fr_280px]">
+        <div class="space-y-4">
+          <!-- Kind Selector -->
+          <div class="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <button
+              v-for="item in brbKinds"
+              :key="item.kind"
+              type="button"
+              class="flex items-center gap-2 rounded-none border px-3 py-2 text-left text-xs font-medium transition-colors"
+              :class="
+                brbBg.kind === item.kind
+                  ? 'border-primary bg-primary/15 text-foreground'
+                  : 'bg-background/50 text-muted-foreground hover:bg-muted/50 hover:text-foreground'
+              "
+              @click="commitBrbBackground({ kind: item.kind })"
+            >
+              <component :is="item.icon" class="size-3.5 shrink-0" />
+              <span class="truncate">{{ item.label }}</span>
+            </button>
+          </div>
+
+          <!-- Color / Gradient Controls -->
+          <div v-if="brbBg.kind === 'color'" class="space-y-3 rounded-none border bg-background/50 p-3.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <input
+                type="color"
+                :value="isHexColor ? brbBg.value.trim() : '#123524'"
+                class="h-9 w-12 cursor-pointer rounded-none border bg-transparent p-0.5"
+                title="Pick a solid color"
+                @input="commitBrbBackground({ value: ($event.target as HTMLInputElement).value })"
+              />
+              <Input
+                :model-value="brbBg.value"
+                placeholder="#123524 or linear-gradient(...)"
+                class="min-w-48 flex-1 font-mono text-xs"
+                @change="(e: Event) => commitBrbBackground({ value: (e.target as HTMLInputElement).value })"
+              />
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button
+                v-for="swatch in colorSwatches"
+                :key="swatch.label"
+                type="button"
+                class="flex items-center gap-1.5 rounded-none border px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                @click="commitBrbBackground({ value: swatch.value })"
+              >
+                <span class="inline-block size-3 border border-white/20" :style="{ background: swatch.value }" />
+                {{ swatch.label }}
+              </button>
+            </div>
+          </div>
+
+          <!-- Image / Video Controls -->
+          <div v-else-if="brbBg.kind === 'image' || brbBg.kind === 'video'" class="space-y-3 rounded-none border bg-background/50 p-3.5">
+            <div class="flex flex-wrap items-center gap-2">
+              <Input
+                :model-value="brbBg.value.startsWith('#') ? '' : brbBg.value"
+                :placeholder="brbBg.kind === 'image' ? 'https://... or upload an image' : 'https://... or upload a video'"
+                class="min-w-48 flex-1 text-xs"
+                @change="(e: Event) => commitBrbBackground({ value: (e.target as HTMLInputElement).value })"
+              />
+              <input
+                ref="fileInput"
+                type="file"
+                :accept="brbBg.kind === 'image' ? 'image/*' : 'video/*'"
+                class="hidden"
+                @change="onSelectFile"
+              />
+              <Button size="sm" variant="secondary" :disabled="uploadingMedia" @click="fileInput?.click()">
+                <Upload class="mr-1.5 size-3.5" />
+                {{ uploadingMedia ? "Uploading…" : "Upload" }}
+              </Button>
+            </div>
+            <p v-if="uploadError" class="text-xs text-red-400">{{ uploadError }}</p>
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-xs text-muted-foreground">Scaling</span>
+              <Select
+                :model-value="brbBg.fit"
+                class="w-36"
+                @update:model-value="(val) => commitBrbBackground({ fit: val as BrbBackgroundFit })"
+              >
+                <option value="cover">Cover (fill)</option>
+                <option value="contain">Contain (fit)</option>
+                <option value="fill">Stretch</option>
+              </Select>
+            </div>
+          </div>
+
+          <!-- Webpage Controls -->
+          <div v-else-if="brbBg.kind === 'webpage'" class="space-y-2 rounded-none border bg-background/50 p-3.5">
+            <Input
+              :model-value="brbBg.value.startsWith('#') ? '' : brbBg.value"
+              placeholder="https://example.com/scene"
+              class="text-xs"
+              @change="(e: Event) => commitBrbBackground({ value: (e.target as HTMLInputElement).value })"
+            />
+            <p class="text-[11px] text-muted-foreground">
+              Renders a full-screen webpage behind the BRB overlay (great for shaders or custom HTML scenes).
+            </p>
+          </div>
+
+          <!-- Transparent Info -->
+          <p v-else-if="brbBg.kind === 'transparent'" class="rounded-none border bg-background/50 p-3.5 text-xs text-muted-foreground">
+            No background is drawn in BRB mode, so your underlying OBS scene shows through.
+          </p>
+
+          <!-- Dimming Slider -->
+          <div
+            v-if="brbBg.kind !== 'default' && brbBg.kind !== 'transparent'"
+            class="space-y-1.5 rounded-none border bg-background/50 p-3.5"
+          >
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-medium text-muted-foreground">Background Dimming</span>
+              <span class="font-mono text-xs">{{ brbBg.dim_percent }}%</span>
+            </div>
+            <input
+              type="range"
+              min="0"
+              max="90"
+              step="5"
+              :value="brbBg.dim_percent"
+              class="w-full cursor-pointer accent-primary"
+              @input="commitBrbBackground({ dim_percent: Number(($event.target as HTMLInputElement).value) })"
+            />
+          </div>
+        </div>
+
+        <!-- Live Preview -->
+        <div class="space-y-1.5">
+          <p class="text-xs font-medium text-muted-foreground">Preview</p>
+          <div
+            class="relative aspect-video w-full overflow-hidden rounded-none border"
+            style="background-image: linear-gradient(45deg, #27272a 25%, transparent 25%), linear-gradient(-45deg, #27272a 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #27272a 75%), linear-gradient(-45deg, transparent 75%, #27272a 75%); background-size: 16px 16px; background-position: 0 0, 0 8px, 8px -8px, -8px 0;"
+          >
+            <BrbEnvironment :background="brbBg" />
+          </div>
         </div>
       </CardContent>
     </Card>

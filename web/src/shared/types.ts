@@ -110,10 +110,22 @@ export interface HudWidgetConfig {
   max_height_px: number | null;
 }
 
+export type BrbBackgroundKind = "default" | "color" | "image" | "video" | "webpage" | "transparent";
+
+export type BrbBackgroundFit = "cover" | "contain" | "fill";
+
+export interface BrbBackground {
+  kind: BrbBackgroundKind;
+  value: string;
+  fit: BrbBackgroundFit;
+  dim_percent: number;
+}
+
 export interface HudLayout {
   padding_px: number;
   gap_px: number;
   brb_mascot_scale_percent: number;
+  brb_background: BrbBackground;
   widgets: HudWidgetConfig[];
 }
 

@@ -36,7 +36,7 @@ const COMPONENTS: Record<HudWidgetId, Component> = {
     :style="{ padding: `${layout.padding_px}px`, gap: `${layout.gap_px}px` }"
   >
     <Transition name="brb-fade">
-      <BrbEnvironment v-if="isBrb" />
+      <BrbEnvironment v-if="isBrb" :background="layout.brb_background" />
     </Transition>
     <div
       v-for="zone in HUD_ZONES"
@@ -66,9 +66,6 @@ const COMPONENTS: Record<HudWidgetId, Component> = {
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto minmax(0, 1fr);
   overflow: hidden;
-}
-.hud.is-brb {
-  background: #123524;
 }
 .zone {
   position: relative;

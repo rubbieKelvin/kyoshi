@@ -157,12 +157,66 @@ impl HudWidgetConfig {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BrbBackgroundKind {
+    Default,
+    Color,
+    Image,
+    Video,
+    Webpage,
+    Transparent,
+}
+
+impl Default for BrbBackgroundKind {
+    fn default() -> Self {
+        return Self::Default;
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct BrbBackground {
+    pub kind: BrbBackgroundKind,
+    /// CSS color/gradient for `Color`, or URL/path for `Image`, `Video`, `Webpage`.
+    pub value: String,
+    /// CSS object-fit for `Image`/`Video` ("cover" | "contain" | "fill").
+    pub fit: String,
+    /// Dimming overlay opacity (0..=90 percent) for readability over busy media.
+    pub dim_percent: u32,
+}
+
+impl Default for BrbBackground {
+    fn default() -> Self {
+        return Self {
+            kind: BrbBackgroundKind::Default,
+            value: "#123524".into(),
+            fit: "cover".into(),
+            dim_percent: 0,
+        };
+    }
+}
+
+impl BrbBackground {
+    pub fn normalized(mut self) -> Self {
+        self.value = self.value.trim().chars().take(2048).collect();
+        self.fit = match self.fit.trim() {
+            "contain" => "contain".into(),
+            "fill" => "fill".into(),
+            _ => "cover".into(),
+        };
+        self.dim_percent = self.dim_percent.min(90);
+        return self;
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HudLayout {
     pub padding_px: u32,
     pub gap_px: u32,
     pub brb_mascot_scale_percent: u32,
+    pub brb_background: BrbBackground,
     pub widgets: Vec<HudWidgetConfig>,
 }
 
@@ -172,6 +226,7 @@ impl Default for HudLayout {
             padding_px: 24,
             gap_px: 12,
             brb_mascot_scale_percent: 100,
+            brb_background: BrbBackground::default(),
             widgets: HudWidgetId::ALL
                 .into_iter()
                 .map(HudWidgetConfig::default_for)
@@ -186,6 +241,7 @@ impl HudLayout {
         self.padding_px = self.padding_px.min(200);
         self.gap_px = self.gap_px.min(120);
         self.brb_mascot_scale_percent = self.brb_mascot_scale_percent.clamp(50, 500);
+        self.brb_background = self.brb_background.normalized();
         let mut seen = HashSet::new();
         let mut out = Vec::with_capacity(HudWidgetId::ALL.len());
         for w in self.widgets {
@@ -221,6 +277,12 @@ mod tests {
             padding_px: 999,
             gap_px: 500,
             brb_mascot_scale_percent: 999,
+            brb_background: BrbBackground {
+                kind: BrbBackgroundKind::Image,
+                value: "  /media/test.png  ".into(),
+                fit: "stretch".into(),
+                dim_percent: 150,
+            },
             widgets: vec![
                 HudWidgetConfig {
                     id: HudWidgetId::Chat,
@@ -243,6 +305,10 @@ mod tests {
         assert_eq!(layout.padding_px, 200);
         assert_eq!(layout.gap_px, 120);
         assert_eq!(layout.brb_mascot_scale_percent, 500);
+        assert_eq!(layout.brb_background.kind, BrbBackgroundKind::Image);
+        assert_eq!(layout.brb_background.value, "/media/test.png");
+        assert_eq!(layout.brb_background.fit, "cover");
+        assert_eq!(layout.brb_background.dim_percent, 90);
         assert_eq!(layout.widgets.len(), HudWidgetId::ALL.len());
         let chat = layout.widgets.iter().find(|w| w.id == HudWidgetId::Chat).unwrap();
         assert_eq!(chat.scale_percent, 50);
