@@ -62,7 +62,7 @@ describe("HUD layout helpers", () => {
     expect(style.maxHeight).toBe("420px");
   });
 
-  it("centers mascot and hides non-chat/notice widgets in BRB mode", () => {
+  it("centers mascot and keeps chat, notice, and voice answer widgets in BRB mode", () => {
     const layout = defaultHudLayout();
     layout.brb_mascot_scale_percent = 180;
     expect(brbWidgetsInZone(layout, "top_left")).toEqual([]);
@@ -73,5 +73,6 @@ describe("HUD layout helpers", () => {
     expect(center[0].scale_percent).toBe(180);
     expect(brbWidgetsInZone(layout, "top_center").map((w) => w.id)).toEqual(["ticker"]);
     expect(brbWidgetsInZone(layout, "bottom_left").map((w) => w.id)).toEqual(["chat"]);
+    expect(brbWidgetsInZone(layout, "bottom_center").map((w) => w.id)).toEqual(["answer"]);
   });
 });

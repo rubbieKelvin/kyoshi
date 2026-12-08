@@ -41,7 +41,7 @@ export function widgetsInZone(layout: HudLayout, zone: HudZone): HudWidgetConfig
     .sort((a, b) => a.order - b.order);
 }
 
-const BRB_VISIBLE: ReadonlySet<HudWidgetId> = new Set(["chat", "ticker", "mascot"]);
+const BRB_VISIBLE: ReadonlySet<HudWidgetId> = new Set(["chat", "ticker", "mascot", "answer"]);
 
 export function brbWidgetsInZone(layout: HudLayout, zone: HudZone): HudWidgetConfig[] {
   const out: HudWidgetConfig[] = [];
@@ -65,8 +65,10 @@ export function brbWidgetsInZone(layout: HudLayout, zone: HudZone): HudWidgetCon
       }
       continue;
     }
-    if (w.id === "chat") {
-      const targetZone = w.zone === "center" || w.zone === "top_center" ? "bottom_left" : w.zone;
+    if (w.id === "chat" || w.id === "answer") {
+      if (w.id === "answer" && !w.enabled) continue;
+      const fallback: HudZone = w.id === "chat" ? "bottom_left" : "bottom_center";
+      const targetZone = w.zone === "center" || w.zone === "top_center" ? fallback : w.zone;
       if (zone === targetZone) {
         out.push({ ...w, enabled: true, zone: targetZone });
       }
