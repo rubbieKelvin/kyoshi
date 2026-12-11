@@ -6,6 +6,7 @@
 //   {"type":"ready","locale":"en-US","version":1}
 //   {"type":"status","state":"preparing|listening|paused|stopped"}
 //   {"type":"segment","at_ms":<unix ms>,"start":<s>,"end":<s>,"text":"..."}
+//   {"type":"partial","at_ms":<unix ms>,"start":<s>,"end":<s>,"text":"..."}
 //   {"type":"permissions","microphone":"granted|denied|restricted|undetermined"}
 //   {"type":"error","code":"mic_denied|locale_unsupported|assets_failed|engine_failed|bad_command","message":"...","fatal":bool}
 // stderr: human-readable log.
@@ -174,7 +175,7 @@ final class Session: @unchecked Sendable {
         }
 
         let transcriber = SpeechTranscriber(
-            locale: locale, transcriptionOptions: [], reportingOptions: [], attributeOptions: [.audioTimeRange])
+            locale: locale, transcriptionOptions: [], reportingOptions: [.volatileResults], attributeOptions: [.audioTimeRange])
 
         do {
             if let req = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
@@ -203,17 +204,30 @@ final class Session: @unchecked Sendable {
 
         session.resultsTask = Task {
             do {
-                for try await r in transcriber.results where r.isFinal {
+                var lastPartial = ""
+                for try await r in transcriber.results {
                     let text = String(r.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
 
                     if text.isEmpty { continue }
-                    emit([
-                        "type": "segment",
-                        "at_ms": Int(session.startedAtMs + r.range.start.seconds * 1000),
-                        "start": r.range.start.seconds,
-                        "end": r.range.end.seconds,
-                        "text": text,
-                    ])
+                    if r.isFinal {
+                        lastPartial = ""
+                        emit([
+                            "type": "segment",
+                            "at_ms": Int(session.startedAtMs + r.range.start.seconds * 1000),
+                            "start": r.range.start.seconds,
+                            "end": r.range.end.seconds,
+                            "text": text,
+                        ])
+                    } else if text != lastPartial {
+                        lastPartial = text
+                        emit([
+                            "type": "partial",
+                            "at_ms": Int(session.startedAtMs + r.range.start.seconds * 1000),
+                            "start": r.range.start.seconds,
+                            "end": r.range.end.seconds,
+                            "text": text,
+                        ])
+                    }
                 }
             } catch {
                 fail("engine_failed", "results: \(error)")
@@ -279,7 +293,7 @@ final class Session: @unchecked Sendable {
         }
 
         let t0 = Date()
-        engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inFormat) { buf, _ in
+        engine.inputNode.installTap(onBus: 0, bufferSize: 2048, format: inFormat) { buf, _ in
             try? wavFile?.write(from: buf)
             feed(buf, Date().timeIntervalSince(t0))
         }

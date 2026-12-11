@@ -36,6 +36,7 @@ enum HelperEvent {
     Ready,
     Status { state: String },
     Segment { at_ms: i64, start: f64, end: f64, text: String },
+    Partial { at_ms: i64, start: f64, end: f64, text: String },
     Permissions {},
     Error {
         code: String,
@@ -53,6 +54,7 @@ pub struct VoiceHandle {
     paused: Arc<AtomicBool>,
     wake: Arc<watch::Sender<u64>>,
     pub segments: broadcast::Sender<Segment>,
+    pub partials: broadcast::Sender<Segment>,
 }
 
 impl VoiceHandle {
@@ -63,6 +65,7 @@ impl VoiceHandle {
             paused: Arc::default(),
             wake: Arc::new(watch::channel(0).0),
             segments: broadcast::channel(256).0,
+            partials: broadcast::channel(256).0,
         };
     }
 
@@ -384,6 +387,9 @@ async fn run(rt: Runtime) {
                             HelperEvent::Segment { at_ms, start, end, text } => {
                                 let _ = rt.voice.segments.send(Segment { at_ms, start, end, text });
                             }
+                            HelperEvent::Partial { at_ms, start, end, text } => {
+                                let _ = rt.voice.partials.send(Segment { at_ms, start, end, text });
+                            }
                             HelperEvent::Permissions {} => {}
                             HelperEvent::Error { code, message, fatal } => {
                                 tracing::warn!(%code, "voice helper: {message}");
@@ -455,6 +461,7 @@ while read -r line; do
         echo '{{"type":"error","code":"mic_denied","message":"microphone access is denied","fatal":false}}'
       else
         echo '{{"type":"status","state":"listening","at_ms":1}}'
+        echo '{{"type":"partial","at_ms":4,"start":0.0,"end":0.8,"text":"hello"}}'
         echo '{{"type":"segment","at_ms":5,"start":0.0,"end":1.5,"text":"hello world"}}'
       fi;;
     *stop*) echo '{{"type":"status","state":"stopped"}}'; exit 0;;
@@ -497,6 +504,7 @@ done
         let path = fake_helper(dir.path(), "ok");
         let rt = rt_with_helper(&path).await;
         let mut segments = rt.voice.segments.subscribe();
+        let mut partials = rt.voice.partials.subscribe();
         spawn(&rt);
 
         tokio::time::sleep(Duration::from_millis(200)).await;
@@ -505,6 +513,8 @@ done
 
         rt.youtube.set_status(YoutubeStatus::Live, None);
         assert!(wait_for(&rt, VoiceStatus::Listening).await);
+        let partial = tokio::time::timeout(Duration::from_secs(2), partials.recv()).await.unwrap().unwrap();
+        assert_eq!((partial.text.as_str(), partial.at_ms), ("hello", 4));
         let seg = tokio::time::timeout(Duration::from_secs(2), segments.recv()).await.unwrap().unwrap();
         assert_eq!((seg.text.as_str(), seg.at_ms), ("hello world", 5));
 
