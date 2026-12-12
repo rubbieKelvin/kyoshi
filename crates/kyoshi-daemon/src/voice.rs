@@ -134,40 +134,35 @@ pub fn helper_path(configured: Option<&str>) -> Option<PathBuf> {
 #[cfg(feature = "embed-stt")]
 fn extract_embedded_helper() -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
+    use std::sync::OnceLock;
 
     const EMBEDDED_STT: &[u8] = include_bytes!("../../../kyoshi-stt/.build/release/kyoshi-stt");
+    static EXTRACTED: OnceLock<Option<PathBuf>> = OnceLock::new();
 
-    let base = std::env::var_os("HOME")
-        .map(|h| PathBuf::from(h).join("Library/Application Support/kyoshi"))
-        .unwrap_or_else(std::env::temp_dir);
-    let dest = base.join("kyoshi-stt");
-
-    if std::fs::read(&dest).ok().as_deref() == Some(EMBEDDED_STT) {
-        return Some(dest);
-    }
-
-    if let Err(e) = std::fs::create_dir_all(&base) {
-        tracing::warn!("creating helper dir {}: {e}", base.display());
-        return None;
-    }
-
-    let tmp = base.join(format!("kyoshi-stt.tmp.{}", std::process::id()));
-    if let Err(e) = std::fs::write(&tmp, EMBEDDED_STT) {
-        tracing::warn!("writing embedded kyoshi-stt: {e}");
-        let _ = std::fs::remove_file(&tmp);
-        return None;
-    }
-    if let Err(e) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)) {
-        tracing::warn!("setting permissions on kyoshi-stt: {e}");
-        let _ = std::fs::remove_file(&tmp);
-        return None;
-    }
-    if let Err(e) = std::fs::rename(&tmp, &dest) {
-        tracing::warn!("installing embedded kyoshi-stt to {}: {e}", dest.display());
-        let _ = std::fs::remove_file(&tmp);
-        return None;
-    }
-    return Some(dest);
+    return EXTRACTED
+        .get_or_init(|| {
+            let base = std::env::temp_dir();
+            let dest = base.join("kyoshi-stt");
+            let tmp = base.join(format!("kyoshi-stt.tmp.{}", std::process::id()));
+            if let Err(e) = std::fs::write(&tmp, EMBEDDED_STT) {
+                tracing::warn!("writing embedded kyoshi-stt: {e}");
+                let _ = std::fs::remove_file(&tmp);
+                return None;
+            }
+            if let Err(e) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
+            {
+                tracing::warn!("setting permissions on kyoshi-stt: {e}");
+                let _ = std::fs::remove_file(&tmp);
+                return None;
+            }
+            if let Err(e) = std::fs::rename(&tmp, &dest) {
+                tracing::warn!("installing embedded kyoshi-stt to {}: {e}", dest.display());
+                let _ = std::fs::remove_file(&tmp);
+                return None;
+            }
+            return Some(dest);
+        })
+        .clone();
 }
 
 #[cfg(not(feature = "embed-stt"))]

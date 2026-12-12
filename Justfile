@@ -55,3 +55,9 @@ ctl *args:
 clean:
     cargo clean
     rm -rf web/dist kyoshi-stt/.build
+
+# Build and install the self-contained release binary to ~/.local/bin/kyoshid.
+install: release
+    mkdir -p ~/.local/bin
+    rm -f ~/.local/bin/kyoshid
+    install -m 755 target/release/kyoshid ~/.local/bin/kyoshid
