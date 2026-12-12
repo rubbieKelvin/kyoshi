@@ -5,6 +5,7 @@ use oauth2::{
     AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge, RedirectUrl,
     RefreshToken, Scope, TokenResponse, TokenUrl,
 };
+
 use serde::{Deserialize, Serialize};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -19,7 +20,10 @@ struct Saved {
 }
 
 fn now() -> u64 {
-    return SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+    return SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
 }
 
 fn env(key: &str) -> String {
@@ -45,7 +49,8 @@ async fn main() {
         .set_redirect_uri(RedirectUrl::new(redirect).unwrap());
 
     if mode == "refresh" {
-        let saved: Saved = serde_json::from_str(&std::fs::read_to_string(TOKEN_FILE).unwrap()).unwrap();
+        let saved: Saved =
+            serde_json::from_str(&std::fs::read_to_string(TOKEN_FILE).unwrap()).unwrap();
         let age_h = (now() - saved.issued_at) / 3600;
         println!("refresh token age: {age_h}h");
         match client
@@ -56,6 +61,7 @@ async fn main() {
             Ok(t) => println!("refresh OK, access token ttl {:?}", t.expires_in()),
             Err(e) => println!("refresh FAILED after {age_h}h: {e}"),
         }
+
         return;
     }
 
@@ -69,7 +75,9 @@ async fn main() {
         .url();
 
     println!("opening browser; if nothing opens visit:\n{url}");
-    let _ = std::process::Command::new("open").arg(url.as_str()).status();
+    let _ = std::process::Command::new("open")
+        .arg(url.as_str())
+        .status();
 
     let (mut sock, _) = listener.accept().await.unwrap();
     let mut buf = vec![0u8; 4096];
@@ -80,10 +88,20 @@ async fn main() {
     let q: std::collections::HashMap<_, _> = parsed.query_pairs().into_owned().collect();
     let body = "Kyoshi sign-in complete. You can close this tab.";
     let _ = sock
-        .write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes())
+        .write_all(
+            format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
+            .as_bytes(),
+        )
         .await;
 
-    assert_eq!(q.get("state").map(String::as_str), Some(csrf.secret().as_str()), "state mismatch");
+    assert_eq!(
+        q.get("state").map(String::as_str),
+        Some(csrf.secret().as_str()),
+        "state mismatch"
+    );
     let code = q.get("code").expect("no code in redirect");
     let tok = client
         .exchange_code(AuthorizationCode::new(code.clone()))
@@ -92,14 +110,25 @@ async fn main() {
         .await
         .unwrap();
 
-    let refresh = tok.refresh_token().expect("no refresh token returned").secret().clone();
+    let refresh = tok
+        .refresh_token()
+        .expect("no refresh token returned")
+        .secret()
+        .clone();
     std::fs::create_dir_all(".spike").unwrap();
     std::fs::write(
         TOKEN_FILE,
-        serde_json::to_string_pretty(&Saved { refresh_token: refresh, issued_at: now() }).unwrap(),
+        serde_json::to_string_pretty(&Saved {
+            refresh_token: refresh,
+            issued_at: now(),
+        })
+        .unwrap(),
     )
     .unwrap();
-    println!("signed in; access token ttl {:?}; refresh token saved to {TOKEN_FILE}", tok.expires_in());
+    println!(
+        "signed in; access token ttl {:?}; refresh token saved to {TOKEN_FILE}",
+        tok.expires_in()
+    );
 
     let me = http
         .get("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true")

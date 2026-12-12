@@ -36,10 +36,12 @@ pub async fn run<I: ChatIngest>(rt: &Runtime, mut source: I, stop: CancellationT
             }
         })
     };
+
     match source.run(tx, stop).await {
         Ok(()) => tracing::info!("chat ingest finished"),
         Err(e) => tracing::error!("chat ingest stopped: {e}"),
     }
+
     // The source dropped its sender, so the consumer drains what is left and ends.
     let _ = consumer.await;
 }
@@ -48,7 +50,9 @@ pub async fn run<I: ChatIngest>(rt: &Runtime, mut source: I, stop: CancellationT
 #[cfg(test)]
 pub fn spawn<I: ChatIngest>(rt: &Runtime, source: I) {
     let rt = rt.clone();
-    rt.clone().tasks.spawn(async move { run(&rt, source, rt.shutdown.clone()).await });
+    rt.clone()
+        .tasks
+        .spawn(async move { run(&rt, source, rt.shutdown.clone()).await });
 }
 
 /// Stores a message in the open session and publishes it unless it was already stored.
@@ -60,6 +64,7 @@ pub async fn accept(rt: &Runtime, message: ChatMessage) {
             return;
         }
     };
+
     match rt.storage.insert_message(session, &message).await {
         Ok(true) => rt.bus.publish(Event::ChatMessage { message }),
         Ok(false) => {}
@@ -78,7 +83,12 @@ mod tests {
         return ChatMessage {
             id: id.into(),
             platform: Platform::YouTube,
-            author: Author { id: "a".into(), name: "n".into(), avatar_url: None, badges: Badges::default() },
+            author: Author {
+                id: "a".into(),
+                name: "n".into(),
+                avatar_url: None,
+                badges: Badges::default(),
+            },
             text: "hi".into(),
             kind: MessageKind::Text,
             published_at_ms: 1,
@@ -88,10 +98,15 @@ mod tests {
     struct Fake(Vec<&'static str>);
 
     impl ChatIngest for Fake {
-        async fn run(&mut self, out: mpsc::Sender<ChatMessage>, _: CancellationToken) -> Result<(), IngestError> {
+        async fn run(
+            &mut self,
+            out: mpsc::Sender<ChatMessage>,
+            _: CancellationToken,
+        ) -> Result<(), IngestError> {
             for id in &self.0 {
                 out.send(msg(id)).await.unwrap();
             }
+
             return Ok(());
         }
     }
@@ -108,7 +123,15 @@ mod tests {
         while let Ok(Event::ChatMessage { message }) = sub.try_recv() {
             ids.push(message.id);
         }
+
         assert_eq!(ids, ["a", "b", "c"]);
-        assert_eq!(rt.storage.recent_chat(rt.sessions.id().await.unwrap(), 10).await.unwrap().len(), 3);
+        assert_eq!(
+            rt.storage
+                .recent_chat(rt.sessions.id().await.unwrap(), 10)
+                .await
+                .unwrap()
+                .len(),
+            3
+        );
     }
 }

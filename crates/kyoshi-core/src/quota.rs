@@ -20,6 +20,11 @@ impl QuotaState {
 
 impl Default for QuotaState {
     fn default() -> Self {
-        return Self { used: 0, budget: 10_000, reserve: 1_000, resets_at_ms: 0 };
+        return Self {
+            used: 0,
+            budget: 10_000,
+            reserve: 1_000,
+            resets_at_ms: 0,
+        };
     }
 }

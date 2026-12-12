@@ -22,7 +22,17 @@ pub struct ObsState {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ObsAction {
-    SwitchScene { scene: String },
-    SetSourceVisible { scene: String, source: String, visible: Option<bool> },
-    SetFilterEnabled { source: String, filter: String, enabled: Option<bool> },
+    SwitchScene {
+        scene: String,
+    },
+    SetSourceVisible {
+        scene: String,
+        source: String,
+        visible: Option<bool>,
+    },
+    SetFilterEnabled {
+        source: String,
+        filter: String,
+        enabled: Option<bool>,
+    },
 }

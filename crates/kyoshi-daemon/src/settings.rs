@@ -4,6 +4,7 @@ use crate::toml_util::set_value;
 use kyoshi_core::{
     CommandError, DaemonInfo, Event, SettingApply, SettingInfo, SettingKind, SettingValue,
 };
+
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -72,6 +73,7 @@ fn css(
             Err("can only use letters, digits and # % . , / ( ) - _ quotes and spaces")
         }
     });
+
     return s;
 }
 
@@ -576,22 +578,27 @@ fn validate(s: &Spec, v: &SettingValue) -> Result<SettingValue, CommandError> {
         (SettingKind::Int { min, max }, SettingValue::Int(i)) if (*min..=*max).contains(i) => {
             Ok(SettingValue::Int(*i))
         }
+
         (SettingKind::Int { min, max }, SettingValue::Int(_)) => {
             Err(invalid(format!("{name} must be between {min} and {max}")))
         }
+
         (SettingKind::Float { min, max }, SettingValue::Float(f))
             if f.is_finite() && (*min..=*max).contains(f) =>
         {
             Ok(SettingValue::Float(*f))
         }
+
         (SettingKind::Float { min, max }, SettingValue::Int(i))
             if (*min..=*max).contains(&(*i as f64)) =>
         {
             Ok(SettingValue::Float(*i as f64))
         }
+
         (SettingKind::Float { min, max }, SettingValue::Float(_) | SettingValue::Int(_)) => {
             Err(invalid(format!("{name} must be between {min} and {max}")))
         }
+
         (SettingKind::Text, SettingValue::Text(t)) => {
             let t = t.trim();
             match s.check.map(|check| check(t)) {
@@ -599,11 +606,13 @@ fn validate(s: &Spec, v: &SettingValue) -> Result<SettingValue, CommandError> {
                 _ => Ok(SettingValue::Text(t.to_string())),
             }
         }
+
         (SettingKind::Choice { options }, SettingValue::Text(t))
             if options.contains(&t.to_lowercase()) =>
         {
             Ok(SettingValue::Text(t.to_lowercase()))
         }
+
         (SettingKind::Choice { options }, SettingValue::Text(_)) => Err(invalid(format!(
             "{name} must be one of: {}",
             options.join(", ")
@@ -632,6 +641,7 @@ fn set_path(doc: &mut DocumentMut, key: &str, v: &SettingValue) -> Result<(), Co
             .as_table_mut()
             .ok_or_else(|| invalid(format!("`{t}` in the config file is not a table")))?;
     }
+
     set_value(table, last, to_value(v));
     return Ok(());
 }
@@ -659,6 +669,7 @@ fn has_path(doc: &DocumentMut, key: &str) -> bool {
             None => return false,
         }
     }
+
     return true;
 }
 
@@ -692,6 +703,7 @@ impl SettingsStore {
             last_mtime: None,
             generation: 0,
         };
+
         return Self {
             inner: Arc::new(Mutex::new(inner)),
             changed,
@@ -730,6 +742,7 @@ impl SettingsStore {
             let i = self.lock();
             (i.config.clone(), i.customised.clone())
         };
+
         let defaults = Config::default();
         return specs()
             .into_iter()
@@ -766,6 +779,7 @@ impl SettingsStore {
             i.generation += 1;
             i.generation
         };
+
         let _ = self.changed.send(generation);
     }
 
@@ -774,12 +788,14 @@ impl SettingsStore {
         let Some(s) = all.iter().find(|s| s.key == key) else {
             return Err(CommandError::NotFound);
         };
+
         if !s.editable {
             return Err(invalid(format!(
                 "{} can only be changed in the config file",
                 s.label
             )));
         }
+
         let value = new_value.as_ref().map(|v| validate(s, v)).transpose()?;
         let path = self
             .lock()
@@ -793,6 +809,7 @@ impl SettingsStore {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(invalid(format!("reading the config file: {e}"))),
         };
+
         let mut doc: DocumentMut = text
             .parse()
             .map_err(|e| invalid(format!("the config file is not valid TOML: {e}")))?;
@@ -800,6 +817,7 @@ impl SettingsStore {
             Some(v) => set_path(&mut doc, key, v)?,
             None => remove_path(&mut doc, key),
         }
+
         let new_text = doc.to_string();
         let config = Config::parse(&new_text, &path).map_err(invalid)?;
 
@@ -807,6 +825,7 @@ impl SettingsStore {
             std::fs::create_dir_all(dir)
                 .map_err(|e| invalid(format!("creating the config folder: {e}")))?;
         }
+
         let tmp = path.with_extension("toml.tmp");
         std::fs::write(&tmp, &new_text)
             .map_err(|e| invalid(format!("writing the config file: {e}")))?;
@@ -833,10 +852,12 @@ impl SettingsStore {
                 None => return false,
             }
         };
+
         let now = mtime(&path);
         if now == last {
             return false;
         }
+
         self.lock().last_mtime = now;
         let _file = FILE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let text = std::fs::read_to_string(&path).unwrap_or_default();
@@ -847,6 +868,7 @@ impl SettingsStore {
                 let c = Config::parse(&text, &path).map_err(|e| e.to_string())?;
                 Ok((c, customised_keys(&d)))
             });
+
         let (config, customised) = match parsed {
             Ok(v) => v,
             Err(e) => {
@@ -854,9 +876,11 @@ impl SettingsStore {
                 return false;
             }
         };
+
         if *self.config() == config && self.lock().customised == customised {
             return false;
         }
+
         self.replace(config, customised, now);
         tracing::info!("reloaded settings from the config file");
         return true;
@@ -880,23 +904,27 @@ async fn apply(rt: &Runtime, old: &Config, new: &Config) {
             rt.bus.publish(e);
         }
     }
+
     if old.mascot.gap_secs != new.mascot.gap_secs
         || old.mascot.queue_cap != new.mascot.queue_cap
         || old.mascot.live_speech_cooldown_secs != new.mascot.live_speech_cooldown_secs
     {
         rt.mascot.reconfigure(&new.mascot);
     }
+
     if old.mascot.enabled != new.mascot.enabled {
         match rt.mascot.set_enabled(&rt.storage, new.mascot.enabled).await {
             Ok(events) => events.into_iter().for_each(|e| rt.bus.publish(e)),
             Err(e) => tracing::error!("applying the mascot setting: {e}"),
         }
     }
+
     if old.theme != new.theme {
         rt.bus.publish(Event::ThemeChanged {
             theme: new.theme.resolve(),
         });
     }
+
     if old.quota != new.quota {
         rt.quota.set_config(new.quota.clone());
         rt.quota.republish(now).await;
@@ -916,6 +944,7 @@ pub fn spawn(rt: &Runtime) {
                 _ = poll.tick() => {
                     rt.settings.reload_if_changed();
                 }
+
                 _ = changed.changed() => {
                     let new = rt.settings.config();
                     apply(&rt, &previous, &new).await;
@@ -962,6 +991,7 @@ mod tests {
                 (SettingKind::Int { min, max }, SettingValue::Int(d)) => {
                     SettingValue::Int(if d == min { min + 1 } else { *min }.min(*max))
                 }
+
                 (SettingKind::Float { min, max }, SettingValue::Float(d)) => {
                     SettingValue::Float(if (*d - min).abs() < 1e-9 {
                         (min + max) / 4.0
@@ -969,12 +999,15 @@ mod tests {
                         *min
                     })
                 }
+
                 (SettingKind::Choice { options }, SettingValue::Text(d)) => {
                     SettingValue::Text(options.iter().find(|o| *o != d).unwrap().clone())
                 }
+
                 (SettingKind::Text, _) => SettingValue::Text("probe".into()),
                 other => panic!("{} has a mismatched kind and default: {other:?}", s.key),
             };
+
             store
                 .set(s.key, probe.clone())
                 .unwrap_or_else(|e| panic!("{}: {e}", s.key));
@@ -1197,6 +1230,7 @@ mod tests {
                 "{bad:?} must be refused"
             );
         }
+
         assert!(
             store
                 .set("theme.preset", SettingValue::Text("neon".into()))

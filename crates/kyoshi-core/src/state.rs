@@ -1,7 +1,6 @@
 use crate::accounts::{AuthState, SecretsState};
 use crate::chat::ChatEntry;
 use crate::commands::CommandInfo;
-use crate::session::SessionState;
 use crate::event::Event;
 use crate::health::HealthState;
 use crate::hud::HudLayout;
@@ -9,6 +8,7 @@ use crate::mascot::MascotState;
 use crate::obs::ObsState;
 use crate::pomodoro::PomodoroState;
 use crate::quota::QuotaState;
+use crate::session::SessionState;
 use crate::settings::SettingInfo;
 use crate::theme::Theme;
 use crate::voice::VoiceState;
@@ -27,7 +27,11 @@ pub struct HotkeyBindings {
 
 impl Default for HotkeyBindings {
     fn default() -> Self {
-        return Self { tick_task: "ctrl+alt+cmd+d".into(), start_pomodoro: "ctrl+alt+cmd+p".into(), toggle_voice: "ctrl+alt+cmd+m".into() };
+        return Self {
+            tick_task: "ctrl+alt+cmd+d".into(),
+            start_pomodoro: "ctrl+alt+cmd+p".into(),
+            toggle_voice: "ctrl+alt+cmd+m".into(),
+        };
     }
 }
 
@@ -41,7 +45,10 @@ pub struct DaemonInfo {
 
 impl Default for DaemonInfo {
     fn default() -> Self {
-        return Self { overlay_port: 7878, hotkeys: HotkeyBindings::default() };
+        return Self {
+            overlay_port: 7878,
+            hotkeys: HotkeyBindings::default(),
+        };
     }
 }
 
@@ -83,26 +90,35 @@ impl StateSnapshot {
                     session.info = info.clone();
                 }
             }
+
             Event::ChatMessage { message } => {
                 if session.chat.iter().any(|c| c.message.id == message.id) {
                     return;
                 }
-                session.chat.push(ChatEntry { message: message.clone(), hidden: false, highlighted: false });
+
+                session.chat.push(ChatEntry {
+                    message: message.clone(),
+                    hidden: false,
+                    highlighted: false,
+                });
                 if session.chat.len() > MAX_CHAT_ENTRIES {
                     let excess = session.chat.len() - MAX_CHAT_ENTRIES;
                     session.chat.drain(..excess);
                 }
             }
+
             Event::MessageHidden { id, hidden } => {
                 if let Some(c) = session.chat.iter_mut().find(|c| &c.message.id == id) {
                     c.hidden = *hidden;
                 }
             }
+
             Event::MessageHighlighted { id, highlighted } => {
                 if let Some(c) = session.chat.iter_mut().find(|c| &c.message.id == id) {
                     c.highlighted = *highlighted;
                 }
             }
+
             Event::MessagePinned { id } => session.pinned = id.clone(),
             Event::WordFilterChanged { words } => self.word_filter = words.clone(),
             Event::TaskAdded { task } => {
@@ -110,17 +126,20 @@ impl StateSnapshot {
                     session.todo.tasks.push(task.clone());
                 }
             }
+
             Event::TaskDone { id } => {
                 if let Some(t) = session.todo.tasks.iter_mut().find(|t| t.id == *id) {
                     t.done = true;
                 }
             }
+
             Event::TaskRemoved { id } => {
                 session.todo.tasks.retain(|t| t.id != *id);
                 if session.todo.active == Some(*id) {
                     session.todo.active = None;
                 }
             }
+
             Event::TaskActivated { id } => session.todo.active = *id,
             Event::TasksReordered { order } => {
                 let rank = |id| order.iter().position(|o| *o == id);
@@ -132,11 +151,13 @@ impl StateSnapshot {
                 keyed.sort_by_key(|(k, _)| *k);
                 session.todo.tasks = keyed.into_iter().map(|(_, t)| t).collect();
             }
+
             Event::NoticeAdded { notice } => {
                 if !session.notices.iter().any(|n| n.id == notice.id) {
                     session.notices.push(notice.clone());
                 }
             }
+
             Event::NoticeRemoved { id } => session.notices.retain(|n| n.id != *id),
             Event::SummaryChanged { state } => session.summary = state.clone(),
             Event::PomodoroChanged { state } => self.pomodoro = *state,
@@ -148,20 +169,24 @@ impl StateSnapshot {
                 if let Some(m) = mood {
                     self.mascot.mood = *m;
                 }
+
                 if let Some(p) = prop {
                     self.mascot.prop = *p;
                 }
             }
+
             Event::MascotTelemetry { entry } => {
                 if self.mascot.telemetry.iter().any(|t| t.id == entry.id) {
                     return;
                 }
+
                 self.mascot.telemetry.push(entry.clone());
                 if self.mascot.telemetry.len() > crate::mascot::MAX_MASCOT_TELEMETRY {
                     let excess = self.mascot.telemetry.len() - crate::mascot::MAX_MASCOT_TELEMETRY;
                     self.mascot.telemetry.drain(..excess);
                 }
             }
+
             Event::MascotTelemetryCleared => self.mascot.telemetry.clear(),
             Event::QuotaChanged { state } => self.quota = *state,
             Event::ObsChanged { state } => self.obs = state.clone(),
@@ -177,6 +202,7 @@ impl StateSnapshot {
                 self.settings = settings.clone();
                 self.info = info.clone();
             }
+
             Event::ScreenContextUpdated { snapshot } => {
                 if session.info.id == snapshot.session_id
                     && !session.screen_snapshots.iter().any(|s| s.id == snapshot.id)
@@ -184,6 +210,7 @@ impl StateSnapshot {
                     session.screen_snapshots.push(snapshot.clone());
                 }
             }
+
             // Momentary effects with no state to mirror.
             Event::TaskHighlighted { .. }
             | Event::TodoExpanded { .. }
@@ -207,7 +234,12 @@ mod tests {
         return ChatMessage {
             id: id.into(),
             platform: Platform::YouTube,
-            author: Author { id: "a".into(), name: "n".into(), avatar_url: None, badges: Badges::default() },
+            author: Author {
+                id: "a".into(),
+                name: "n".into(),
+                avatar_url: None,
+                badges: Badges::default(),
+            },
             text: "hi".into(),
             kind: MessageKind::Text,
             published_at_ms: 1,
@@ -215,7 +247,11 @@ mod tests {
     }
 
     fn task(id: u64) -> Task {
-        return Task { id: TaskId(id), title: format!("t{id}"), done: false };
+        return Task {
+            id: TaskId(id),
+            title: format!("t{id}"),
+            done: false,
+        };
     }
 
     #[test]
@@ -224,17 +260,34 @@ mod tests {
         s.apply(&Event::ChatMessage { message: msg("a") });
         s.apply(&Event::ChatMessage { message: msg("a") });
         assert_eq!(s.session.chat.len(), 1);
-        s.apply(&Event::MessageHidden { id: "a".into(), hidden: true });
-        s.apply(&Event::MessageHighlighted { id: "a".into(), highlighted: true });
-        s.apply(&Event::MessageHidden { id: "missing".into(), hidden: true });
+        s.apply(&Event::MessageHidden {
+            id: "a".into(),
+            hidden: true,
+        });
+        s.apply(&Event::MessageHighlighted {
+            id: "a".into(),
+            highlighted: true,
+        });
+        s.apply(&Event::MessageHidden {
+            id: "missing".into(),
+            hidden: true,
+        });
         assert!(s.session.chat[0].hidden && s.session.chat[0].highlighted);
-        s.apply(&Event::MessagePinned { id: Some("a".into()) });
+        s.apply(&Event::MessagePinned {
+            id: Some("a".into()),
+        });
         assert_eq!(s.session.pinned.as_deref(), Some("a"));
         for i in 0..MAX_CHAT_ENTRIES + 5 {
-            s.apply(&Event::ChatMessage { message: msg(&format!("m{i}")) });
+            s.apply(&Event::ChatMessage {
+                message: msg(&format!("m{i}")),
+            });
         }
+
         assert_eq!(s.session.chat.len(), MAX_CHAT_ENTRIES);
-        assert_eq!(s.session.chat.last().unwrap().message.id, format!("m{}", MAX_CHAT_ENTRIES + 4));
+        assert_eq!(
+            s.session.chat.last().unwrap().message.id,
+            format!("m{}", MAX_CHAT_ENTRIES + 4)
+        );
     }
 
     #[test]
@@ -243,21 +296,43 @@ mod tests {
         for id in [1, 2, 3] {
             s.apply(&Event::TaskAdded { task: task(id) });
         }
+
         s.apply(&Event::TaskAdded { task: task(1) });
         assert_eq!(s.session.todo.tasks.len(), 3);
-        s.apply(&Event::TaskActivated { id: Some(TaskId(1)) });
+        s.apply(&Event::TaskActivated {
+            id: Some(TaskId(1)),
+        });
         s.apply(&Event::TaskDone { id: TaskId(1) });
         assert!(s.session.todo.tasks[0].done);
         s.apply(&Event::TaskRemoved { id: TaskId(1) });
-        assert_eq!(s.session.todo.active, None, "removing the active task clears it");
-        s.apply(&Event::TasksReordered { order: vec![TaskId(3)] });
-        assert_eq!(s.session.todo.tasks.iter().map(|t| t.id.0).collect::<Vec<_>>(), [3, 2], "unlisted tasks keep their order after the listed ones");
+        assert_eq!(
+            s.session.todo.active, None,
+            "removing the active task clears it"
+        );
+        s.apply(&Event::TasksReordered {
+            order: vec![TaskId(3)],
+        });
+        assert_eq!(
+            s.session
+                .todo
+                .tasks
+                .iter()
+                .map(|t| t.id.0)
+                .collect::<Vec<_>>(),
+            [3, 2],
+            "unlisted tasks keep their order after the listed ones"
+        );
     }
 
     #[test]
     fn notices_and_status_events_update_their_slice() {
         let mut s = StateSnapshot::default();
-        let n = Notice { id: NoticeId(1), text: "x".into(), mode: NoticeMode::Static, expires_at_ms: None };
+        let n = Notice {
+            id: NoticeId(1),
+            text: "x".into(),
+            mode: NoticeMode::Static,
+            expires_at_ms: None,
+        };
         s.apply(&Event::NoticeAdded { notice: n.clone() });
         s.apply(&Event::NoticeAdded { notice: n });
         assert_eq!(s.session.notices.len(), 1);
@@ -276,18 +351,32 @@ mod tests {
             prop: Some(crate::mascot::MascotProp::WaterBottle),
             speech: None,
         });
+
         assert_eq!(s.mascot.mood, crate::mascot::MascotMood::Happy);
         assert_eq!(s.mascot.prop, crate::mascot::MascotProp::WaterBottle);
-        let q = QuotaState { used: 40, ..QuotaState::default() };
+        let q = QuotaState {
+            used: 40,
+            ..QuotaState::default()
+        };
         s.apply(&Event::QuotaChanged { state: q });
         assert_eq!(s.quota.used, 40);
-        let o = ObsState { status: crate::obs::ObsStatus::Connected, scene: Some("Main".into()) };
+        let o = ObsState {
+            status: crate::obs::ObsStatus::Connected,
+            scene: Some("Main".into()),
+        };
         s.apply(&Event::ObsChanged { state: o.clone() });
         assert_eq!(s.obs, o);
-        let y = YoutubeState { status: crate::youtube::YoutubeStatus::Live, detail: None, bot_ready: true };
+        let y = YoutubeState {
+            status: crate::youtube::YoutubeStatus::Live,
+            detail: None,
+            bot_ready: true,
+        };
         s.apply(&Event::YoutubeChanged { state: y.clone() });
         assert_eq!(s.youtube, y);
-        let p = PomodoroState { round: 3, ..PomodoroState::default() };
+        let p = PomodoroState {
+            round: 3,
+            ..PomodoroState::default()
+        };
         s.apply(&Event::PomodoroChanged { state: p });
         assert_eq!(s.pomodoro.round, 3);
     }
@@ -298,16 +387,36 @@ mod tests {
         let mut s = StateSnapshot::default();
         s.apply(&Event::ChatMessage { message: msg("a") });
         s.apply(&Event::TaskAdded { task: task(1) });
-        s.apply(&Event::WordFilterChanged { words: vec!["x".into()] });
-        let next = SessionInfo { id: SessionId(2), ..SessionInfo::default() };
-        s.apply(&Event::SessionOpened { state: Box::new(SessionState { info: next.clone(), ..SessionState::default() }) });
+        s.apply(&Event::WordFilterChanged {
+            words: vec!["x".into()],
+        });
+        let next = SessionInfo {
+            id: SessionId(2),
+            ..SessionInfo::default()
+        };
+        s.apply(&Event::SessionOpened {
+            state: Box::new(SessionState {
+                info: next.clone(),
+                ..SessionState::default()
+            }),
+        });
         assert!(s.session.chat.is_empty() && s.session.todo.tasks.is_empty());
         assert_eq!(s.word_filter, ["x"], "shared state stays");
 
-        let stale = SessionInfo { id: SessionId(1), status: SessionStatus::Ended, ..SessionInfo::default() };
+        let stale = SessionInfo {
+            id: SessionId(1),
+            status: SessionStatus::Ended,
+            ..SessionInfo::default()
+        };
         s.apply(&Event::SessionChanged { info: stale });
-        assert_eq!(s.session.info, next, "a change to another session is ignored");
-        let live = SessionInfo { status: SessionStatus::Live, ..next };
+        assert_eq!(
+            s.session.info, next,
+            "a change to another session is ignored"
+        );
+        let live = SessionInfo {
+            status: SessionStatus::Live,
+            ..next
+        };
         s.apply(&Event::SessionChanged { info: live.clone() });
         assert_eq!(s.session.info, live);
     }
@@ -318,7 +427,9 @@ mod tests {
         let before = s.clone();
         s.apply(&Event::TodoExpanded { seconds: 10 });
         s.apply(&Event::PomodoroHighlighted);
-        s.apply(&Event::MascotPlay { action: crate::mascot::MascotAction::Jump });
+        s.apply(&Event::MascotPlay {
+            action: crate::mascot::MascotAction::Jump,
+        });
         assert_eq!(s, before);
     }
 }

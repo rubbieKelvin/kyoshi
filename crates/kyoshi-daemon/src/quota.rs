@@ -61,7 +61,11 @@ fn is_dst(local_ms: i64) -> bool {
 /// Offset of Pacific time from UTC, in ms, at a UTC instant.
 fn pacific_offset_ms(utc_ms: i64) -> i64 {
     let standard_local = utc_ms - 8 * HOUR_MS;
-    return if is_dst(standard_local) { -7 * HOUR_MS } else { -8 * HOUR_MS };
+    return if is_dst(standard_local) {
+        -7 * HOUR_MS
+    } else {
+        -8 * HOUR_MS
+    };
 }
 
 /// The Pacific-time date, which is the day YouTube's quota is counted against.
@@ -76,7 +80,11 @@ pub fn next_reset_ms(utc_ms: i64) -> i64 {
     let local = utc_ms + pacific_offset_ms(utc_ms);
     let next_local_midnight = (local.div_euclid(DAY_MS) + 1) * DAY_MS;
     // The DST switch happens at 02:00, so the offset at midnight is the one in force just before.
-    let offset = if is_dst(next_local_midnight) { -7 * HOUR_MS } else { -8 * HOUR_MS };
+    let offset = if is_dst(next_local_midnight) {
+        -7 * HOUR_MS
+    } else {
+        -8 * HOUR_MS
+    };
     return next_local_midnight - offset;
 }
 
@@ -90,7 +98,11 @@ pub struct Quota {
 
 impl Quota {
     pub fn new(storage: Storage, bus: EventBus, cfg: QuotaConfig) -> Self {
-        return Self { storage, bus, cfg: Arc::new(Mutex::new(cfg)) };
+        return Self {
+            storage,
+            bus,
+            cfg: Arc::new(Mutex::new(cfg)),
+        };
     }
 
     fn config(&self) -> QuotaConfig {
@@ -120,10 +132,15 @@ impl Quota {
 
     /// Records units spent and tells listeners the new state.
     pub async fn record(&self, units: u32, now_ms: i64) {
-        match self.storage.add_quota_usage(&pacific_day(now_ms), units).await {
+        match self
+            .storage
+            .add_quota_usage(&pacific_day(now_ms), units)
+            .await
+        {
             Ok(_) => self.publish(now_ms).await,
             Err(e) => tracing::error!("recording quota use: {e}"),
         }
+
         if let Err(e) = self.storage.add_open_session_quota(units).await {
             tracing::error!("recording the session's quota use: {e}");
         }
@@ -131,13 +148,17 @@ impl Quota {
 
     /// The API said the quota is gone, whatever our own count says.
     pub async fn mark_exhausted(&self, now_ms: i64) {
-        match self.storage.raise_quota_usage(&pacific_day(now_ms), self.config().daily_budget).await {
+        match self
+            .storage
+            .raise_quota_usage(&pacific_day(now_ms), self.config().daily_budget)
+            .await
+        {
             Ok(_) => self.publish(now_ms).await,
             Err(e) => tracing::error!("recording quota exhaustion: {e}"),
         }
     }
 
-    /// 
+    ///
     /// Whether `cost` units can be spent while keeping the reserve.
     pub async fn allow(&self, cost: u32, now_ms: i64) -> bool {
         return match self.state(now_ms).await {
@@ -170,10 +191,17 @@ mod tests {
     #[test]
     fn civil_date_maths_roundtrips() {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
-        assert_eq!(civil_from_days(days_from_civil(2026, 11, 21)), (2026, 11, 21));
+        assert_eq!(
+            civil_from_days(days_from_civil(2026, 11, 21)),
+            (2026, 11, 21)
+        );
         assert_eq!(civil_from_days(days_from_civil(2028, 2, 29)), (2028, 2, 29));
         assert_eq!(ms(2026, 11, 21, 12, 0), NOV_21);
-        assert_eq!(weekday(days_from_civil(2026, 11, 22)), 0, "2026-11-22 is a Sunday");
+        assert_eq!(
+            weekday(days_from_civil(2026, 11, 22)),
+            0,
+            "2026-11-22 is a Sunday"
+        );
     }
 
     #[test]
@@ -187,7 +215,10 @@ mod tests {
         assert_eq!(pacific_day(ms(2026, 11, 21, 12, 0)), "2026-11-21");
         assert_eq!(pacific_day(ms(2026, 11, 22, 7, 59)), "2026-11-21");
         assert_eq!(pacific_day(ms(2026, 11, 22, 8, 0)), "2026-11-22");
-        assert_eq!(next_reset_ms(ms(2026, 11, 21, 12, 0)), ms(2026, 11, 22, 8, 0));
+        assert_eq!(
+            next_reset_ms(ms(2026, 11, 21, 12, 0)),
+            ms(2026, 11, 22, 8, 0)
+        );
     }
 
     #[test]
@@ -205,7 +236,11 @@ mod tests {
         // Fall back on 2026-11-01: midnight on the 2nd is PST (UTC-8).
         assert_eq!(next_reset_ms(ms(2026, 11, 1, 12, 0)), ms(2026, 11, 2, 8, 0));
         // Reset times are always the start of the next quota day.
-        for t in [ms(2026, 3, 8, 9, 59), ms(2026, 11, 1, 12, 0), ms(2026, 12, 31, 23, 0)] {
+        for t in [
+            ms(2026, 3, 8, 9, 59),
+            ms(2026, 11, 1, 12, 0),
+            ms(2026, 12, 31, 23, 0),
+        ] {
             let r = next_reset_ms(t);
             assert_ne!(pacific_day(r - 1), pacific_day(r));
             assert!(r > t && r - t <= DAY_MS + HOUR_MS);
@@ -215,7 +250,14 @@ mod tests {
     async fn quota(budget: u32, reserve: u32) -> (Quota, tokio::sync::broadcast::Receiver<Event>) {
         let bus = EventBus::new();
         let rx = bus.subscribe();
-        let q = Quota::new(Storage::open_memory().await.unwrap(), bus, QuotaConfig { daily_budget: budget, reserve });
+        let q = Quota::new(
+            Storage::open_memory().await.unwrap(),
+            bus,
+            QuotaConfig {
+                daily_budget: budget,
+                reserve,
+            },
+        );
         return (q, rx);
     }
 
@@ -225,11 +267,20 @@ mod tests {
         let day1 = ms(2026, 11, 21, 12, 0);
         q.record(COST_STREAM_LIST, day1).await;
         q.record(COST_INSERT, day1 + 1000).await;
-        let Event::QuotaChanged { state } = rx.try_recv().unwrap() else { panic!() };
+        let Event::QuotaChanged { state } = rx.try_recv().unwrap() else {
+            panic!()
+        };
         assert_eq!(state.used, 5);
         let s = q.state(day1).await.unwrap();
-        assert_eq!((s.used, s.remaining(), s.resets_at_ms), (25, 9_975, ms(2026, 11, 22, 8, 0)));
-        assert_eq!(q.state(ms(2026, 11, 22, 8, 0)).await.unwrap().used, 0, "fresh budget after midnight Pacific");
+        assert_eq!(
+            (s.used, s.remaining(), s.resets_at_ms),
+            (25, 9_975, ms(2026, 11, 22, 8, 0))
+        );
+        assert_eq!(
+            q.state(ms(2026, 11, 22, 8, 0)).await.unwrap().used,
+            0,
+            "fresh budget after midnight Pacific"
+        );
     }
 
     #[tokio::test]
@@ -238,10 +289,16 @@ mod tests {
         let t = ms(2026, 11, 21, 12, 0);
         assert!(q.allow(COST_INSERT, t).await);
         q.record(880, t).await;
-        assert!(q.allow(COST_INSERT, t).await, "20 left above the reserve: exactly one more reply");
+        assert!(
+            q.allow(COST_INSERT, t).await,
+            "20 left above the reserve: exactly one more reply"
+        );
         q.record(20, t).await;
         assert!(!q.allow(COST_INSERT, t).await);
-        assert!(q.allow(COST_INSERT, ms(2026, 11, 22, 8, 0)).await, "allowed again after the reset");
+        assert!(
+            q.allow(COST_INSERT, ms(2026, 11, 22, 8, 0)).await,
+            "allowed again after the reset"
+        );
     }
 
     #[tokio::test]

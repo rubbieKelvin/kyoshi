@@ -31,6 +31,7 @@ pub fn clip(text: &str) -> String {
     if t.chars().count() <= MAX_MESSAGE_CHARS {
         return t.to_string();
     }
+
     let cut: String = t.chars().take(MAX_MESSAGE_CHARS - 1).collect();
     return format!("{cut}…");
 }
@@ -43,6 +44,7 @@ impl BotHandle {
             tracing::info!(%text, "bot not signed in; reply not sent");
             return false;
         };
+
         return match tx.try_send(BotJob::Say(clip(text))) {
             Ok(()) => true,
             Err(_) => {
@@ -58,7 +60,10 @@ impl BotHandle {
         let Some(tx) = tx else {
             return Err("the bot account is not signed in");
         };
-        return tx.try_send(BotJob::Delete(message_id.to_string())).map_err(|_| "the bot queue is full");
+
+        return tx
+            .try_send(BotJob::Delete(message_id.to_string()))
+            .map_err(|_| "the bot queue is full");
     }
 
     fn attach(&self, tx: mpsc::Sender<BotJob>, stop: CancellationToken) {
@@ -93,20 +98,36 @@ async fn check(res: reqwest::Response) -> Result<(), SendError> {
     if status.is_success() {
         return Ok(());
     }
+
     let v: serde_json::Value = res.json().await.unwrap_or_default();
-    let reason = v["error"]["errors"][0]["reason"].as_str().unwrap_or("").to_string();
+    let reason = v["error"]["errors"][0]["reason"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
     if matches!(reason.as_str(), "quotaExceeded" | "dailyLimitExceeded") {
         return Err(SendError::QuotaExceeded);
     }
-    let detail = if reason.is_empty() { v["error"]["message"].as_str().unwrap_or("").to_string() } else { reason };
+
+    let detail = if reason.is_empty() {
+        v["error"]["message"].as_str().unwrap_or("").to_string()
+    } else {
+        reason
+    };
     return Err(SendError::Rejected(status, detail));
 }
 
 /// Posts one message with `liveChatMessages.insert`.
-async fn deliver(http: &reqwest::Client, base: &str, token: &str, chat_id: &str, text: &str) -> Result<(), SendError> {
+async fn deliver(
+    http: &reqwest::Client,
+    base: &str,
+    token: &str,
+    chat_id: &str,
+    text: &str,
+) -> Result<(), SendError> {
     let body = serde_json::json!({
         "snippet": {"liveChatId": chat_id, "type": "textMessageEvent", "textMessageDetails": {"messageText": text}}
     });
+
     let res = http
         .post(format!("{base}/liveChat/messages?part=snippet"))
         .bearer_auth(token)
@@ -118,7 +139,12 @@ async fn deliver(http: &reqwest::Client, base: &str, token: &str, chat_id: &str,
 }
 
 /// Removes a message with `liveChatMessages.delete`.
-async fn remove(http: &reqwest::Client, base: &str, token: &str, message_id: &str) -> Result<(), SendError> {
+async fn remove(
+    http: &reqwest::Client,
+    base: &str,
+    token: &str,
+    message_id: &str,
+) -> Result<(), SendError> {
     let res = http
         .delete(format!("{base}/liveChat/messages"))
         .query(&[("id", message_id)])
@@ -130,25 +156,36 @@ async fn remove(http: &reqwest::Client, base: &str, token: &str, message_id: &st
 }
 
 /// Carries out one job. Returns whether a request was made, which is what the spacing counts.
-async fn perform<T: TokenSource>(rt: &Runtime, tokens: &T, http: &reqwest::Client, base: &str, job: &BotJob) -> bool {
+async fn perform<T: TokenSource>(
+    rt: &Runtime,
+    tokens: &T,
+    http: &reqwest::Client,
+    base: &str,
+    job: &BotJob,
+) -> bool {
     let (cost, what) = match job {
         BotJob::Say(_) => (COST_INSERT, "reply"),
         BotJob::Delete(_) => (COST_DELETE, "delete"),
     };
+
     let chat_id = match job {
         BotJob::Say(text) => {
             let Some(id) = rt.live_chat.get() else {
                 tracing::warn!(%text, "no active live chat; reply dropped");
                 return false;
             };
+
             Some(id)
         }
+
         BotJob::Delete(_) => None,
     };
+
     if !rt.quota.allow(cost, crate::notices::now_ms()).await {
         tracing::warn!(?job, "quota reserve reached; {what} refused");
         return false;
     }
+
     let token = match tokens.access_token().await {
         Ok(t) => t,
         Err(e) => {
@@ -156,29 +193,39 @@ async fn perform<T: TokenSource>(rt: &Runtime, tokens: &T, http: &reqwest::Clien
             return false;
         }
     };
+
     let result = match (job, &chat_id) {
         (BotJob::Say(text), Some(chat)) => deliver(http, base, &token, chat, text).await,
         (BotJob::Delete(id), _) => remove(http, base, &token, id).await,
         _ => return false,
     };
+
     match result {
         Ok(()) => {
             rt.quota.record(cost, crate::notices::now_ms()).await;
             if let BotJob::Delete(id) = job {
                 // Deleted on YouTube; hide it everywhere we show it too.
                 match rt.storage.set_hidden(id, true).await {
-                    Ok(true) => rt.bus.publish(Event::MessageHidden { id: id.clone(), hidden: true }),
+                    Ok(true) => rt.bus.publish(Event::MessageHidden {
+                        id: id.clone(),
+                        hidden: true,
+                    }),
                     Ok(false) => {}
                     Err(e) => tracing::error!("hiding deleted message: {e}"),
                 }
             }
         }
+
         Err(SendError::QuotaExceeded) => {
-            tracing::error!("YouTube reports the daily quota is spent; bot actions paused until it resets");
+            tracing::error!(
+                "YouTube reports the daily quota is spent; bot actions paused until it resets"
+            );
             rt.quota.mark_exhausted(crate::notices::now_ms()).await;
         }
+
         Err(e) => tracing::error!(?e, ?job, "bot {what} failed"),
     }
+
     return true;
 }
 
@@ -201,15 +248,19 @@ async fn run_sender<T: TokenSource>(
                 None => return,
             },
         };
+
         if let Some(l) = last {
             // Read each time, so a changed setting applies to the next message.
-            let interval = fixed_interval.unwrap_or_else(|| Duration::from_secs_f64(rt.cfg().bot.min_interval_secs.max(0.0)));
+            let interval = fixed_interval.unwrap_or_else(|| {
+                Duration::from_secs_f64(rt.cfg().bot.min_interval_secs.max(0.0))
+            });
             let wait = interval.saturating_sub(l.elapsed());
             tokio::select! {
                 _ = stop.cancelled() => return,
                 _ = tokio::time::sleep(wait) => {}
             }
         }
+
         if perform(&rt, &tokens, &http, &base, &job).await {
             last = Some(Instant::now());
         }
@@ -227,7 +278,8 @@ fn spawn_with_base<T: TokenSource>(rt: &Runtime, tokens: T, base: String) {
     let stop = rt.shutdown.child_token();
     rt.bot.attach(tx, stop.clone());
     tracing::info!("bot sender ready");
-    rt.tasks.spawn(run_sender(rt.clone(), tokens, base, rx, None, stop));
+    rt.tasks
+        .spawn(run_sender(rt.clone(), tokens, base, rx, None, stop));
 }
 
 #[cfg(test)]
@@ -260,19 +312,31 @@ mod tests {
             headers: HeaderMap,
             Query(q): Query<std::collections::HashMap<String, String>>,
         ) -> (Code, Json<Value>) {
-            let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-            seen.lock().unwrap().push((Instant::now(), json!({"delete": q.get("id")}), auth));
+            let auth = headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_string();
+            seen.lock()
+                .unwrap()
+                .push((Instant::now(), json!({"delete": q.get("id")}), auth));
             return (Code::from_u16(status).unwrap(), Json(body));
         }
+
         async fn handle(
             State((seen, status, body)): State<(Seen, u16, Value)>,
             headers: HeaderMap,
             Json(req): Json<Value>,
         ) -> (Code, Json<Value>) {
-            let auth = headers.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+            let auth = headers
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .to_string();
             seen.lock().unwrap().push((Instant::now(), req, auth));
             return (Code::from_u16(status).unwrap(), Json(body));
         }
+
         let app = Router::new()
             .route("/liveChat/messages", post(handle).delete(handle_delete))
             .with_state((seen.clone(), status, body));
@@ -283,17 +347,32 @@ mod tests {
     }
 
     async fn runtime(budget: u32, reserve: u32, chat: Option<&str>) -> Runtime {
-        let config = Config { quota: QuotaConfig { daily_budget: budget, reserve }, bot: BotConfig::default(), ..Config::default() };
+        let config = Config {
+            quota: QuotaConfig {
+                daily_budget: budget,
+                reserve,
+            },
+            bot: BotConfig::default(),
+            ..Config::default()
+        };
         let rt = Runtime::new(config, Storage::open_memory().await.unwrap());
         if let Some(c) = chat {
             rt.live_chat.set(c.to_string());
         }
+
         return rt;
     }
 
     fn start(rt: &Runtime, base: &str, interval: Duration) -> mpsc::Sender<BotJob> {
         let (tx, rx) = mpsc::channel(10);
-        rt.tasks.spawn(run_sender(rt.clone(), Fixed, base.to_string(), rx, Some(interval), rt.shutdown.clone()));
+        rt.tasks.spawn(run_sender(
+            rt.clone(),
+            Fixed,
+            base.to_string(),
+            rx,
+            Some(interval),
+            rt.shutdown.clone(),
+        ));
         return tx;
     }
 
@@ -320,25 +399,42 @@ mod tests {
     #[tokio::test]
     async fn deliver_posts_the_insert_request_with_the_bot_token() {
         let (base, seen) = mock(200, serde_json::json!({})).await;
-        deliver(&reqwest::Client::new(), &base, "tok", "chat-1", "Commands: !help").await.unwrap();
+        deliver(
+            &reqwest::Client::new(),
+            &base,
+            "tok",
+            "chat-1",
+            "Commands: !help",
+        )
+        .await
+        .unwrap();
         let (_, body, auth) = seen.lock().unwrap()[0].clone();
         assert_eq!(auth, "Bearer tok");
         assert_eq!(body["snippet"]["liveChatId"], "chat-1");
         assert_eq!(body["snippet"]["type"], "textMessageEvent");
-        assert_eq!(body["snippet"]["textMessageDetails"]["messageText"], "Commands: !help");
+        assert_eq!(
+            body["snippet"]["textMessageDetails"]["messageText"],
+            "Commands: !help"
+        );
     }
 
     #[tokio::test]
     async fn deliver_classifies_quota_and_other_errors() {
         let quota = serde_json::json!({"error": {"errors": [{"reason": "quotaExceeded"}]}});
         let (base, _) = mock(403, quota).await;
-        assert_eq!(deliver(&reqwest::Client::new(), &base, "t", "c", "x").await, Err(SendError::QuotaExceeded));
+        assert_eq!(
+            deliver(&reqwest::Client::new(), &base, "t", "c", "x").await,
+            Err(SendError::QuotaExceeded)
+        );
 
         let ended = serde_json::json!({"error": {"errors": [{"reason": "liveChatEnded"}]}});
         let (base, _) = mock(403, ended).await;
         assert_eq!(
             deliver(&reqwest::Client::new(), &base, "t", "c", "x").await,
-            Err(SendError::Rejected(StatusCode::FORBIDDEN, "liveChatEnded".into()))
+            Err(SendError::Rejected(
+                StatusCode::FORBIDDEN,
+                "liveChatEnded".into()
+            ))
         );
     }
 
@@ -351,15 +447,31 @@ mod tests {
         for t in ["one", "two", "three"] {
             tx.send(BotJob::Say(t.into())).await.unwrap();
         }
+
         settle(&rt, tx).await;
 
         let seen = seen.lock().unwrap().clone();
-        let texts: Vec<_> = seen.iter().map(|(_, b, _)| b["snippet"]["textMessageDetails"]["messageText"].as_str().unwrap().to_string()).collect();
+        let texts: Vec<_> = seen
+            .iter()
+            .map(|(_, b, _)| {
+                b["snippet"]["textMessageDetails"]["messageText"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect();
         assert_eq!(texts, ["one", "two", "three"]);
         for pair in seen.windows(2) {
-            assert!(pair[1].0 - pair[0].0 >= Duration::from_millis(290), "messages must be spaced out");
+            assert!(
+                pair[1].0 - pair[0].0 >= Duration::from_millis(290),
+                "messages must be spaced out"
+            );
         }
-        assert_eq!(rt.quota.state(crate::notices::now_ms()).await.unwrap().used, 60);
+
+        assert_eq!(
+            rt.quota.state(crate::notices::now_ms()).await.unwrap().used,
+            60
+        );
         assert!(matches!(sub.try_recv(), Ok(Event::QuotaChanged { .. })));
     }
 
@@ -371,8 +483,13 @@ mod tests {
         for t in ["a", "b", "c", "d"] {
             tx.send(BotJob::Say(t.into())).await.unwrap();
         }
+
         settle(&rt, tx).await;
-        assert_eq!(seen.lock().unwrap().len(), 2, "budget 200, reserve 150: only two 20-unit replies fit");
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            2,
+            "budget 200, reserve 150: only two 20-unit replies fit"
+        );
     }
 
     #[tokio::test]
@@ -383,26 +500,51 @@ mod tests {
         let message = ChatMessage {
             id: "msg-1".into(),
             platform: Platform::YouTube,
-            author: Author { id: "a".into(), name: "n".into(), avatar_url: None, badges: Badges::default() },
+            author: Author {
+                id: "a".into(),
+                name: "n".into(),
+                avatar_url: None,
+                badges: Badges::default(),
+            },
             text: "rude".into(),
             kind: MessageKind::Text,
             published_at_ms: 1,
         };
-        rt.storage.insert_message(rt.sessions.id().await.unwrap(), &message).await.unwrap();
+
+        rt.storage
+            .insert_message(rt.sessions.id().await.unwrap(), &message)
+            .await
+            .unwrap();
         let mut sub = rt.bus.subscribe();
         let tx = start(&rt, &base, Duration::ZERO);
         tx.send(BotJob::Delete("msg-1".into())).await.unwrap();
         settle(&rt, tx).await;
 
         let (_, body, auth) = seen.lock().unwrap()[0].clone();
-        assert_eq!((body["delete"].as_str(), auth.as_str()), (Some("msg-1"), "Bearer bot-token"));
-        assert_eq!(rt.quota.state(crate::notices::now_ms()).await.unwrap().used, 20);
-        assert!(rt.storage.recent_chat(rt.sessions.id().await.unwrap(), 5).await.unwrap()[0].hidden);
+        assert_eq!(
+            (body["delete"].as_str(), auth.as_str()),
+            (Some("msg-1"), "Bearer bot-token")
+        );
+        assert_eq!(
+            rt.quota.state(crate::notices::now_ms()).await.unwrap().used,
+            20
+        );
+        assert!(
+            rt.storage
+                .recent_chat(rt.sessions.id().await.unwrap(), 5)
+                .await
+                .unwrap()[0]
+                .hidden
+        );
         let mut events = Vec::new();
         while let Ok(e) = sub.try_recv() {
             events.push(e);
         }
-        assert!(events.contains(&Event::MessageHidden { id: "msg-1".into(), hidden: true }));
+
+        assert!(events.contains(&Event::MessageHidden {
+            id: "msg-1".into(),
+            hidden: true
+        }));
     }
 
     #[tokio::test]
@@ -421,7 +563,10 @@ mod tests {
 
     #[test]
     fn delete_needs_a_signed_in_bot() {
-        assert_eq!(BotHandle::default().delete("x"), Err("the bot account is not signed in"));
+        assert_eq!(
+            BotHandle::default().delete("x"),
+            Err("the bot account is not signed in")
+        );
     }
 
     #[tokio::test]
@@ -432,7 +577,10 @@ mod tests {
         tx.send(BotJob::Say("hello".into())).await.unwrap();
         settle(&rt, tx).await;
         assert!(seen.lock().unwrap().is_empty());
-        assert_eq!(rt.quota.state(crate::notices::now_ms()).await.unwrap().used, 0);
+        assert_eq!(
+            rt.quota.state(crate::notices::now_ms()).await.unwrap().used,
+            0
+        );
     }
 
     #[tokio::test]
@@ -444,7 +592,11 @@ mod tests {
         tx.send(BotJob::Say("first".into())).await.unwrap();
         tx.send(BotJob::Say("second".into())).await.unwrap();
         settle(&rt, tx).await;
-        assert_eq!(seen.lock().unwrap().len(), 1, "after the API says no, the governor stops further attempts");
+        assert_eq!(
+            seen.lock().unwrap().len(),
+            1,
+            "after the API says no, the governor stops further attempts"
+        );
         assert!(!rt.quota.allow(COST_INSERT, crate::notices::now_ms()).await);
     }
 }

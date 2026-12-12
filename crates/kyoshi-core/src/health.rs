@@ -15,7 +15,9 @@ pub enum HealthStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HealthFix {
-    SignIn { account: AuthAccount },
+    SignIn {
+        account: AuthAccount,
+    },
     /// Shows macOS's own prompt for microphone access.
     RequestMicrophone,
     OpenMicrophoneSettings,

@@ -9,6 +9,7 @@ use kyoshi_core::{
     CommandError, Event, Platform, PomodoroAction, SessionId, SessionInfo, SessionSource,
     SessionState, SessionStatus, YoutubeStatus,
 };
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -55,10 +56,12 @@ impl Sessions {
         if let Some(info) = open.as_ref() {
             return Ok(info.clone());
         }
+
         let info = match self.storage.open_session().await? {
             Some(info) => info,
             None => self.storage.create_session(now_ms()).await?,
         };
+
         *open = Some(info.clone());
         return Ok(info);
     }
@@ -71,6 +74,7 @@ impl Sessions {
                 info: fresh.clone(),
             });
         }
+
         *open = Some(fresh.clone());
         return Ok(fresh);
     }
@@ -82,6 +86,7 @@ impl Sessions {
         if info.status == SessionStatus::Live {
             return Ok(info);
         }
+
         self.storage
             .set_session_status(info.id, SessionStatus::Live, now_ms())
             .await?;
@@ -96,6 +101,7 @@ impl Sessions {
         if info.status != SessionStatus::Live {
             return Ok(None);
         }
+
         self.storage
             .set_session_status(info.id, SessionStatus::Ended, now_ms())
             .await?;
@@ -111,6 +117,7 @@ impl Sessions {
         if !self.storage.add_session_source(info.id, &source).await? {
             return Ok(());
         }
+
         let named = source.title.as_deref().filter(|t| !t.trim().is_empty());
         if let (true, Some(title)) = (info.title.trim().is_empty(), named) {
             let title: String = title.trim().chars().take(MAX_TITLE_CHARS).collect();
@@ -118,6 +125,7 @@ impl Sessions {
                 .update_session(info.id, Some(&title), None)
                 .await?;
         }
+
         tracing::info!(session = %info.id, chat = %source.live_chat_id, "broadcast linked");
         self.reload(&mut open, info.id).await?;
         return Ok(());
@@ -131,6 +139,7 @@ impl Sessions {
         let clean = |v: Option<String>, max: usize| {
             v.map(|t| t.trim().chars().take(max).collect::<String>())
         };
+
         let (title, topic) = (clean(title, MAX_TITLE_CHARS), clean(topic, MAX_TOPIC_CHARS));
         let mut open = self.open.lock().await;
         let info = self.ensure(&mut open).await?;
@@ -150,18 +159,22 @@ impl Sessions {
                 "only a stream that hasn't started can take over the last one's tasks",
             ));
         }
+
         if info.carried_over {
             return Err(invalid("already carried over"));
         }
+
         let Some(previous) = self.storage.previous_session(info.id).await? else {
             return Err(CommandError::NotFound);
         };
+
         let (tasks, notices) = self.storage.carry_over(previous.id, info.id).await?;
         let todo = self.storage.todo(info.id).await?;
         if todo.active.is_none() {
             let first = todo.tasks.iter().find(|t| !t.done).map(|t| t.id);
             self.storage.set_active_task(info.id, first).await?;
         }
+
         tracing::info!(from = %previous.id, to = %info.id, tasks, notices, "carried over");
         *open = self.storage.session(info.id).await?;
         return Ok(());
@@ -182,6 +195,7 @@ pub async fn state(rt: &Runtime) -> Result<SessionState> {
         SessionStatus::Planned => s.previous_session(info.id).await?,
         _ => None,
     };
+
     return Ok(SessionState {
         chat: s.recent_chat(info.id, STATE_CHAT_LIMIT).await?,
         pinned: s.pinned(info.id).await?,
@@ -198,6 +212,7 @@ async fn publish_opened(rt: &Runtime) -> std::result::Result<(), CommandError> {
     rt.bus.publish(Event::SessionOpened {
         state: Box::new(state(rt).await?),
     });
+
     return Ok(());
 }
 
@@ -211,9 +226,11 @@ pub async fn end(rt: &Runtime) -> std::result::Result<(), CommandError> {
     if rt.sessions.end().await?.is_none() {
         return Err(invalid("the stream hasn't started"));
     }
+
     for e in rt.pomodoro.apply(PomodoroAction::Reset, now_ms()) {
         rt.bus.publish(e);
     }
+
     rt.answers.clear();
     if let Ok(current) = rt.sessions.current().await {
         let prev = rt
@@ -227,6 +244,7 @@ pub async fn end(rt: &Runtime) -> std::result::Result<(), CommandError> {
             tracing::warn!("pruning old session screenshots: {e}");
         }
     }
+
     rt.digest.reset();
     return publish_opened(rt).await;
 }
@@ -240,9 +258,11 @@ pub async fn delete(rt: &Runtime, id: SessionId) -> std::result::Result<(), Comm
     let Some(info) = rt.storage.session(id).await? else {
         return Err(CommandError::NotFound);
     };
+
     if info.is_open() {
         return Err(invalid("only an ended stream can be deleted"));
     }
+
     rt.storage.delete_session(id).await?;
     tracing::info!(session = %id, "session deleted");
     return Ok(());
@@ -266,9 +286,11 @@ pub fn spawn_watcher(rt: &Runtime) {
                         offline_since = None;
                         on_air(&rt).await;
                     }
+
                     Ok(Event::YoutubeChanged { .. }) => {
                         offline_since.get_or_insert_with(Instant::now);
                     }
+
                     _ => {}
                 },
                 _ = tick.tick() => {
@@ -287,12 +309,15 @@ async fn on_air(rt: &Runtime) {
     } else {
         Ok(())
     };
+
     if let Err(e) = started {
         tracing::error!("taking the session live: {e}");
     }
+
     let Some(b) = rt.live_chat.broadcast() else {
         return;
     };
+
     let source = SessionSource {
         platform: Platform::YouTube,
         live_chat_id: b.live_chat_id,
@@ -300,6 +325,7 @@ async fn on_air(rt: &Runtime) {
         title: b.title,
         linked_at_ms: now_ms(),
     };
+
     if let Err(e) = rt.sessions.link(source).await {
         tracing::error!("linking the broadcast: {e}");
     }
@@ -312,6 +338,7 @@ async fn expire(rt: &Runtime, offline: Duration) {
     if !cfg.sessions.auto || offline < window {
         return;
     }
+
     match rt.sessions.current().await {
         Ok(info) if info.status == SessionStatus::Live => {
             tracing::info!(session = %info.id, "no broadcast within the rejoin window; ending the stream");
@@ -319,6 +346,7 @@ async fn expire(rt: &Runtime, offline: Duration) {
                 tracing::error!("ending the session: {e}");
             }
         }
+
         Ok(_) => {}
         Err(e) => tracing::error!("reading the session: {e}"),
     }
@@ -416,6 +444,7 @@ mod tests {
             Event::SessionOpened { state } => Some(state),
             _ => None,
         });
+
         let opened = opened.expect("clients are told about the new session");
         assert_eq!(opened.info.id, next.id);
         assert!(opened.todo.tasks.is_empty(), "the new session starts empty");
@@ -516,6 +545,7 @@ mod tests {
             broadcast_id: Some("b1".into()),
             title: Some("Live now".into()),
         });
+
         on_air(&rt).await;
         let live = rt.sessions.current().await.unwrap();
         assert_eq!(

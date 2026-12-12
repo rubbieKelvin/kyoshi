@@ -1,8 +1,8 @@
-use crate::bus::EventBus;
-use crate::config::Config;
 use crate::auth::{MemoryStore, SecretStore};
 use crate::bot::BotHandle;
+use crate::bus::EventBus;
 use crate::command_store::CommandStore;
+use crate::config::Config;
 use crate::mascot::MascotService;
 use crate::obs::ObsBridge;
 use crate::pomodoro::PomodoroService;
@@ -32,7 +32,11 @@ pub struct LiveChat(Arc<Mutex<Option<Broadcast>>>);
 impl LiveChat {
     #[cfg(test)]
     pub fn set(&self, live_chat_id: String) {
-        self.set_broadcast(Broadcast { live_chat_id, broadcast_id: None, title: None });
+        self.set_broadcast(Broadcast {
+            live_chat_id,
+            broadcast_id: None,
+            title: None,
+        });
     }
 
     pub fn set_broadcast(&self, b: Broadcast) {
@@ -61,8 +65,19 @@ pub struct YoutubeHandle {
 
 impl YoutubeHandle {
     fn new(configured: bool, bus: EventBus) -> Self {
-        let status = if configured { YoutubeStatus::Disconnected } else { YoutubeStatus::NotConfigured };
-        return Self { state: Arc::new(Mutex::new(YoutubeState { status, detail: None, bot_ready: false })), bus };
+        let status = if configured {
+            YoutubeStatus::Disconnected
+        } else {
+            YoutubeStatus::NotConfigured
+        };
+        return Self {
+            state: Arc::new(Mutex::new(YoutubeState {
+                status,
+                detail: None,
+                bot_ready: false,
+            })),
+            bus,
+        };
     }
 
     pub fn get(&self) -> YoutubeState {
@@ -76,6 +91,7 @@ impl YoutubeHandle {
             f(&mut s);
             (*s != before).then(|| s.clone())
         };
+
         if let Some(state) = changed {
             self.bus.publish(Event::YoutubeChanged { state });
         }
@@ -144,9 +160,11 @@ impl Runtime {
             *s = now;
             changed
         };
+
         if changed {
             self.bus.publish(Event::SecretsChanged { secrets: now });
         }
+
         self.poke_links();
     }
 
@@ -162,7 +180,12 @@ impl Runtime {
 
     pub fn disconnect_youtube(&self) {
         self.youtube_paused.store(true, Ordering::Relaxed);
-        if let Some(session) = self.youtube_session.lock().unwrap_or_else(|e| e.into_inner()).take() {
+        if let Some(session) = self
+            .youtube_session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
             session.cancel();
         }
     }
@@ -227,7 +250,10 @@ impl Runtime {
 impl Runtime {
     /// Everything a connecting client needs: persisted state plus the live timer.
     pub async fn snapshot(&self) -> Result<StateSnapshot> {
-        let mut snapshot = StateSnapshot { session: crate::sessions::state(self).await?, ..StateSnapshot::default() };
+        let mut snapshot = StateSnapshot {
+            session: crate::sessions::state(self).await?,
+            ..StateSnapshot::default()
+        };
         snapshot.word_filter = self.storage.word_filter().await?;
         snapshot.pomodoro = self.pomodoro.state();
         snapshot.mascot = self.mascot.state();

@@ -5,9 +5,10 @@ use crate::auth::SECRET_DEEPSEEK;
 use crate::runtime::Runtime;
 use crate::summary::{DeepSeek, SummariseError};
 use kyoshi_core::{
-    ChatMessage, Event, MascotAction, MascotDecisionSource, MascotMood, MascotProp, MessageKind, ObsStatus,
-    PomodoroStatus, SessionStatus,
+    ChatMessage, Event, MascotAction, MascotDecisionSource, MascotMood, MascotProp, MessageKind,
+    ObsStatus, PomodoroStatus, SessionStatus,
 };
+
 use serde::Deserialize;
 use std::collections::{HashSet, VecDeque};
 use std::time::{Duration, Instant};
@@ -114,7 +115,8 @@ fn contains_any_word(lower: &str, words: &[&str]) -> bool {
     let boundary = |c: Option<char>| !c.is_some_and(|c| c.is_alphanumeric() || c == '_');
     return words.iter().any(|w| {
         lower.match_indices(w).any(|(i, m)| {
-            boundary(lower[..i].chars().next_back()) && boundary(lower[i + m.len()..].chars().next())
+            boundary(lower[..i].chars().next_back())
+                && boundary(lower[i + m.len()..].chars().next())
         })
     });
 }
@@ -129,6 +131,7 @@ pub fn local_transcript_reaction(text: &str) -> Option<LocalReaction> {
             prop: Some(MascotProp::WaterBottle),
         });
     }
+
     if contains_any_word(&lower, &["coffee", "espresso", "latte", "tea", "caffeine"]) {
         return Some(LocalReaction {
             action: Some(MascotAction::Drink),
@@ -136,20 +139,37 @@ pub fn local_transcript_reaction(text: &str) -> Option<LocalReaction> {
             prop: Some(MascotProp::Coffee),
         });
     }
-    if contains_any_word(&lower, &["bug", "error", "panic", "crash", "broken", "weird", "debug"]) {
+
+    if contains_any_word(
+        &lower,
+        &["bug", "error", "panic", "crash", "broken", "weird", "debug"],
+    ) {
         return Some(LocalReaction {
             action: Some(MascotAction::Inspect),
             mood: Some(MascotMood::Curious),
             prop: Some(MascotProp::MagnifyingGlass),
         });
     }
-    if contains_any_word(&lower, &["code", "compile", "build", "refactor", "function", "rust", "typescript"]) {
+
+    if contains_any_word(
+        &lower,
+        &[
+            "code",
+            "compile",
+            "build",
+            "refactor",
+            "function",
+            "rust",
+            "typescript",
+        ],
+    ) {
         return Some(LocalReaction {
             action: Some(MascotAction::Type),
             mood: Some(MascotMood::Focused),
             prop: Some(MascotProp::Laptop),
         });
     }
+
     if contains_any_word(&lower, &["hair", "braids", "comb", "brush", "beanie"]) {
         return Some(LocalReaction {
             action: Some(MascotAction::BrushHair),
@@ -157,6 +177,7 @@ pub fn local_transcript_reaction(text: &str) -> Option<LocalReaction> {
             prop: Some(MascotProp::Comb),
         });
     }
+
     if contains_any_word(&lower, &["read", "docs", "documentation", "book"]) {
         return Some(LocalReaction {
             action: Some(MascotAction::Read),
@@ -164,13 +185,18 @@ pub fn local_transcript_reaction(text: &str) -> Option<LocalReaction> {
             prop: Some(MascotProp::Book),
         });
     }
-    if contains_any_word(&lower, &["awesome", "works", "worked", "fixed", "ship", "passed"]) {
+
+    if contains_any_word(
+        &lower,
+        &["awesome", "works", "worked", "fixed", "ship", "passed"],
+    ) {
         return Some(LocalReaction {
             action: Some(MascotAction::Celebrate),
             mood: Some(MascotMood::Excited),
             prop: None,
         });
     }
+
     if is_voice_mention(&lower) {
         return Some(LocalReaction {
             action: Some(MascotAction::Think),
@@ -178,6 +204,7 @@ pub fn local_transcript_reaction(text: &str) -> Option<LocalReaction> {
             prop: None,
         });
     }
+
     return None;
 }
 
@@ -186,10 +213,12 @@ pub fn local_chat_reaction(message: &ChatMessage) -> Option<LocalReaction> {
     if !matches!(message.kind, MessageKind::Text) {
         return None;
     }
+
     let trimmed = message.text.trim();
     if trimmed.starts_with('!') {
         return None;
     }
+
     let lower = trimmed.to_lowercase();
     if contains_any_word(&lower, &["hi", "hello", "hey", "yo", "gm", "sup", "howdy"]) {
         return Some(LocalReaction {
@@ -198,6 +227,7 @@ pub fn local_chat_reaction(message: &ChatMessage) -> Option<LocalReaction> {
             prop: None,
         });
     }
+
     if contains_any_word(&lower, &["lol", "lmao", "haha", "hahaha", "xd", "kek"]) {
         return Some(LocalReaction {
             action: Some(MascotAction::Laugh),
@@ -205,13 +235,18 @@ pub fn local_chat_reaction(message: &ChatMessage) -> Option<LocalReaction> {
             prop: None,
         });
     }
-    if contains_any_word(&lower, &["gg", "pog", "lets go", "fire", "nice", "hype", "w"]) {
+
+    if contains_any_word(
+        &lower,
+        &["gg", "pog", "lets go", "fire", "nice", "hype", "w"],
+    ) {
         return Some(LocalReaction {
             action: Some(MascotAction::Celebrate),
             mood: Some(MascotMood::Hyped),
             prop: None,
         });
     }
+
     if contains_any_word(&lower, &["water", "hydrate", "drink"]) {
         return Some(LocalReaction {
             action: Some(MascotAction::Drink),
@@ -219,6 +254,7 @@ pub fn local_chat_reaction(message: &ChatMessage) -> Option<LocalReaction> {
             prop: Some(MascotProp::WaterBottle),
         });
     }
+
     if trimmed.contains('?') && lower.contains("kyoshi") {
         return Some(LocalReaction {
             action: Some(MascotAction::Think),
@@ -226,6 +262,7 @@ pub fn local_chat_reaction(message: &ChatMessage) -> Option<LocalReaction> {
             prop: None,
         });
     }
+
     return None;
 }
 
@@ -276,7 +313,10 @@ struct Buffers {
 fn is_greeting_text(lower: &str) -> bool {
     return contains_any_word(
         lower,
-        &["hi", "hello", "hey", "yo", "gm", "ge", "gn", "sup", "howdy", "morning", "evening", "welcome"],
+        &[
+            "hi", "hello", "hey", "yo", "gm", "ge", "gn", "sup", "howdy", "morning", "evening",
+            "welcome",
+        ],
     );
 }
 
@@ -285,7 +325,12 @@ fn is_direct_mention(lower: &str) -> bool {
 }
 
 pub fn is_voice_mention(lower: &str) -> bool {
-    return contains_any_word(lower, &["kyoshi", "kiyoshi", "kioshi", "kyoushi", "keoshi", "keyoshi"]);
+    return contains_any_word(
+        lower,
+        &[
+            "kyoshi", "kiyoshi", "kioshi", "kyoushi", "keoshi", "keyoshi",
+        ],
+    );
 }
 
 impl Buffers {
@@ -295,11 +340,13 @@ impl Buffers {
         if trimmed.is_empty() && !is_special_kind {
             return;
         }
+
         let author_key = if !message.author.id.trim().is_empty() {
             message.author.id.trim().to_lowercase()
         } else {
             message.author.name.trim().to_lowercase()
         };
+
         let is_new_guest = !author_key.is_empty() && self.seen_chatters.insert(author_key);
         let lower = trimmed.to_lowercase();
         let is_greeting = is_greeting_text(&lower);
@@ -309,19 +356,26 @@ impl Buffers {
         if is_new_guest {
             tags.push("NEW");
         }
+
         if is_greeting {
             tags.push("GREETING");
         }
+
         if is_mention {
             tags.push("MENTION");
         }
+
         match message.kind {
-            MessageKind::NewMember { .. } | MessageKind::MemberMilestone { .. } | MessageKind::MembershipGift { .. } => {
+            MessageKind::NewMember { .. }
+            | MessageKind::MemberMilestone { .. }
+            | MessageKind::MembershipGift { .. } => {
                 tags.push("MEMBER");
             }
+
             MessageKind::SuperChat { .. } => {
                 tags.push("SUPERCHAT");
             }
+
             MessageKind::Text => {}
         }
 
@@ -333,12 +387,15 @@ impl Buffers {
         if self.chat.len() >= MAX_BUFFERED_CHAT {
             self.chat.pop_front();
         }
+
         let prefix = if tags.is_empty() {
             String::new()
         } else {
             format!("[{}] ", tags.join(","))
         };
-        self.chat.push_back(format!("{prefix}{}: {trimmed}", message.author.name));
+
+        self.chat
+            .push_back(format!("{prefix}{}: {trimmed}", message.author.name));
     }
 
     fn push_tool_event(&mut self, summary: impl Into<String>, urgent: bool, speech_worthy: bool) {
@@ -346,35 +403,48 @@ impl Buffers {
         if line.trim().is_empty() {
             return;
         }
+
         if self.tool_events.len() >= MAX_BUFFERED_TOOL_EVENTS {
             self.tool_events.pop_front();
         }
+
         self.tool_events.push_back(line);
         if urgent {
             self.urgent_in_batch = true;
         }
+
         if speech_worthy {
             self.speech_worthy_in_batch = true;
         }
     }
 
-    fn push_decision(&mut self, action: Option<MascotAction>, mood: Option<MascotMood>, prop: Option<MascotProp>) {
+    fn push_decision(
+        &mut self,
+        action: Option<MascotAction>,
+        mood: Option<MascotMood>,
+        prop: Option<MascotProp>,
+    ) {
         let mut parts = Vec::new();
         if let Some(a) = action {
             parts.push(format!("action={a:?}"));
         }
+
         if let Some(m) = mood {
             parts.push(format!("mood={m:?}"));
         }
+
         if let Some(p) = prop {
             parts.push(format!("prop={p:?}"));
         }
+
         if parts.is_empty() {
             return;
         }
+
         if self.recent_decisions.len() >= MAX_RECENT_DECISIONS {
             self.recent_decisions.pop_front();
         }
+
         self.recent_decisions.push_back(parts.join(", "));
     }
 
@@ -383,20 +453,28 @@ impl Buffers {
         if trimmed.is_empty() {
             return false;
         }
+
         let is_mention = is_voice_mention(&trimmed.to_lowercase());
         if is_mention {
             self.speech_worthy_in_batch = true;
             self.urgent_in_batch = true;
             self.direct_voice_in_batch = true;
         }
+
         if !self.transcript.is_empty() {
             self.transcript.push(' ');
         }
+
         self.transcript.push_str(trimmed);
         let len = self.transcript.chars().count();
         if len > MAX_BUFFERED_TRANSCRIPT_CHARS {
-            self.transcript = self.transcript.chars().skip(len - MAX_BUFFERED_TRANSCRIPT_CHARS).collect();
+            self.transcript = self
+                .transcript
+                .chars()
+                .skip(len - MAX_BUFFERED_TRANSCRIPT_CHARS)
+                .collect();
         }
+
         return is_mention;
     }
 
@@ -405,9 +483,11 @@ impl Buffers {
         if trimmed.is_empty() {
             return false;
         }
+
         if !is_voice_mention(&trimmed.to_lowercase()) {
             return false;
         }
+
         self.pending_voice_partial = Some(trimmed.to_string());
         self.speech_worthy_in_batch = true;
         self.urgent_in_batch = true;
@@ -419,6 +499,7 @@ impl Buffers {
         let Some(partial) = self.pending_voice_partial.take() else {
             return false;
         };
+
         self.push_transcript(&partial);
         self.dispatched_partial = Some(partial);
         return true;
@@ -428,6 +509,7 @@ impl Buffers {
         let Some(dispatched) = self.dispatched_partial.take() else {
             return false;
         };
+
         let norm = |s: &str| s.trim().to_lowercase();
         let d = norm(&dispatched);
         let f = norm(final_text);
@@ -435,52 +517,79 @@ impl Buffers {
     }
 
     fn has_activity(&self) -> bool {
-        return !self.chat.is_empty() || !self.transcript.is_empty() || !self.tool_events.is_empty();
+        return !self.chat.is_empty()
+            || !self.transcript.is_empty()
+            || !self.tool_events.is_empty();
     }
 
     fn drain_prompt_context(&mut self, ctx: &StreamToolsContext<'_>) -> String {
         let mut out = String::new();
-        let who = ctx.streamer_name.map(str::trim).filter(|s| !s.is_empty()).unwrap_or("streamer");
+        let who = ctx
+            .streamer_name
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("streamer");
         if ctx.brb_mode {
             out.push_str(&format!("Mode: BRB ({who} is away on break)\n"));
         } else {
-            out.push_str(&format!("Mode: LIVE ({who} is live, session {:?})\n", ctx.session_status));
+            out.push_str(&format!(
+                "Mode: LIVE ({who} is live, session {:?})\n",
+                ctx.session_status
+            ));
         }
+
         if let Some(mins) = ctx.uptime_mins {
             out.push_str(&format!("Stream uptime: {mins}m\n"));
         }
+
         if !ctx.title.trim().is_empty() {
             out.push_str(&format!("Stream title: {}\n", ctx.title));
         }
+
         if !ctx.topic.trim().is_empty() {
             out.push_str(&format!("Stream topic: {}\n", ctx.topic));
         }
+
         if let Some(obs) = ctx.obs_summary.as_deref().filter(|s| !s.is_empty()) {
             out.push_str(&format!("OBS: {obs}\n"));
         }
+
         if let Some(pomo) = ctx.pomodoro_summary.as_deref().filter(|s| !s.is_empty()) {
             out.push_str(&format!("Pomodoro: {pomo}\n"));
         }
+
         if let Some(todo) = ctx.todo_summary.as_deref().filter(|s| !s.is_empty()) {
             out.push_str(&format!("Tasks: {todo}\n"));
         }
+
         if let Some(notices) = ctx.notices_summary.as_deref().filter(|s| !s.is_empty()) {
             out.push_str(&format!("Ticker notices: {notices}\n"));
         }
+
         if let Some(voice) = ctx.voice_summary.as_deref().filter(|s| !s.is_empty()) {
             out.push_str(&format!("Voice log: {voice}\n"));
         }
+
         if let Some(digest) = ctx.digest_snippet.as_deref().filter(|s| !s.is_empty()) {
             out.push_str(&format!("Recent stream summary: {digest}\n"));
         }
+
         if let Some(screen) = ctx.screen_summary.as_deref().filter(|s| !s.is_empty()) {
             out.push_str(&format!("Screen context: {screen}\n"));
         }
-        out.push_str(&format!("Current mood: {:?}, current prop: {:?}\n", ctx.current_mood, ctx.current_prop));
+
+        out.push_str(&format!(
+            "Current mood: {:?}, current prop: {:?}\n",
+            ctx.current_mood, ctx.current_prop
+        ));
         if !self.recent_decisions.is_empty() {
             let recent: Vec<&str> = self.recent_decisions.iter().map(String::as_str).collect();
-            out.push_str(&format!("Recent mascot directives: {}\n", recent.join(" | ")));
+            out.push_str(&format!(
+                "Recent mascot directives: {}\n",
+                recent.join(" | ")
+            ));
         }
+
         if !self.tool_events.is_empty() {
             out.push_str("Recent stream events:\n");
             for ev in self.tool_events.drain(..) {
@@ -489,20 +598,24 @@ impl Buffers {
                 out.push('\n');
             }
         }
+
         if !self.transcript.is_empty() {
             out.push_str("<untrusted_transcript>\n");
             out.push_str(&self.transcript);
             out.push_str("\n</untrusted_transcript>\n");
             self.transcript.clear();
         }
+
         if !self.chat.is_empty() {
             out.push_str("<untrusted_chat>\n");
             for line in self.chat.drain(..) {
                 out.push_str(&line);
                 out.push('\n');
             }
+
             out.push_str("</untrusted_chat>\n");
         }
+
         self.speech_worthy_in_batch = false;
         self.urgent_in_batch = false;
         self.direct_voice_in_batch = false;
@@ -520,9 +633,11 @@ fn should_allow_live_speech(
     if brb_mode {
         return true;
     }
+
     if !speech_worthy {
         return false;
     }
+
     return last_live_speech.is_none_or(|t| now.saturating_duration_since(t) >= cooldown);
 }
 
@@ -537,6 +652,7 @@ fn should_allow_live_speech_for_batch(
     if direct_voice {
         return true;
     }
+
     return should_allow_live_speech(brb_mode, speech_worthy, last_live_speech, cooldown, now);
 }
 
@@ -556,6 +672,7 @@ fn apply_local(
         bufs.last_local_action
             .is_none_or(|t| now.saturating_duration_since(t) >= LOCAL_ACTION_COOLDOWN)
     };
+
     let can_prop = bufs
         .last_local_prop
         .is_none_or(|t| now.saturating_duration_since(t) >= LOCAL_PROP_COOLDOWN);
@@ -565,20 +682,24 @@ fn apply_local(
     if action.is_none() && prop.is_none() && reaction.mood.is_none() {
         return;
     }
+
     if action.is_some() {
         bufs.last_local_action = Some(now);
         if wake_ack {
             bufs.last_voice_wake_ack = Some(now);
         }
     }
+
     if prop.is_some() {
         bufs.last_local_prop = Some(now);
     }
+
     let summary = match source {
         MascotDecisionSource::LocalTranscript => "Keyword match in voice transcript",
         MascotDecisionSource::LocalChat => "Keyword match in chat",
         _ => "Local reaction",
     };
+
     let events = rt.mascot.direct_tracked(
         source,
         summary,
@@ -596,13 +717,20 @@ fn apply_local(
     }
 }
 
-async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now: Instant, force: bool) {
+async fn run_ai_tick(
+    rt: &Runtime,
+    deepseek: &DeepSeek,
+    bufs: &mut Buffers,
+    now: Instant,
+    force: bool,
+) {
     if !rt.mascot.ai_enabled() {
         bufs.chat.clear();
         bufs.transcript.clear();
         bufs.pending_voice_partial = None;
         return;
     }
+
     let has_key = rt
         .secrets
         .get(SECRET_DEEPSEEK)
@@ -615,7 +743,11 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
 
     let brb = rt.mascot.brb_mode();
     let interval = if brb {
-        if !bufs.chat.is_empty() { AI_BRB_CHAT_INTERVAL } else { AI_BRB_IDLE_INTERVAL }
+        if !bufs.chat.is_empty() {
+            AI_BRB_CHAT_INTERVAL
+        } else {
+            AI_BRB_IDLE_INTERVAL
+        }
     } else if bufs.urgent_in_batch {
         AI_LIVE_URGENT_INTERVAL
     } else if bufs.has_activity() {
@@ -623,6 +755,7 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
     } else {
         AI_LIVE_AMBIENT_INTERVAL
     };
+
     if !force {
         if let Some(last) = bufs.last_ai_call {
             if now.saturating_duration_since(last) < interval {
@@ -635,6 +768,7 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
         Ok(s) => s,
         Err(_) => return,
     };
+
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
@@ -655,6 +789,7 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
         if list.tasks.is_empty() {
             return None;
         }
+
         let total = list.tasks.len();
         let done = list.tasks.iter().filter(|t| t.done).count();
         let active = list
@@ -672,9 +807,11 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
         if let Some(a) = active {
             parts.push(format!("Active: {a}"));
         }
+
         if !pending.is_empty() {
             parts.push(format!("Next: {}", pending.join(", ")));
         }
+
         return Some(parts.join(" | "));
     });
 
@@ -683,6 +820,7 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
         (PomodoroStatus::Running, Some(end)) => ((end - now_ms).max(0) / 1000) as u32,
         _ => pomo.remaining_secs,
     };
+
     let pomodoro_summary = Some(format!(
         "{:?} ({:?}, round {}/{}, {}m left)",
         pomo.phase,
@@ -706,23 +844,37 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
             .take(3)
             .map(|n| n.text)
             .collect();
-        if active.is_empty() { None } else { Some(active.join(" | ")) }
+        if active.is_empty() {
+            None
+        } else {
+            Some(active.join(" | "))
+        }
     });
 
     let voice_state = rt.voice.get();
     let voice_summary = Some(format!("{:?}", voice_state.status));
 
-    let digest_snippet = summary_res
-        .ok()
-        .and_then(|rows| rows.into_iter().last().map(|r| r.summary.chars().take(240).collect()));
+    let digest_snippet = summary_res.ok().and_then(|rows| {
+        rows.into_iter()
+            .last()
+            .map(|r| r.summary.chars().take(240).collect())
+    });
 
     let screen_summary = screen_res
         .ok()
         .and_then(|snaps| snaps.into_iter().last())
         .map(|s| {
             let age_mins = ((now_ms - s.at_ms).max(0)) / 60_000;
-            let vibe = if s.vibe.trim().is_empty() { "unknown" } else { s.vibe.trim() };
-            let act = if s.activity.trim().is_empty() { "screen" } else { s.activity.trim() };
+            let vibe = if s.vibe.trim().is_empty() {
+                "unknown"
+            } else {
+                s.vibe.trim()
+            };
+            let act = if s.activity.trim().is_empty() {
+                "screen"
+            } else {
+                s.activity.trim()
+            };
             format!("[{age_mins}m ago] [{act}] (vibe: {vibe}) {}", s.summary)
         });
 
@@ -747,10 +899,14 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
         current_mood: state.mood,
         current_prop: state.prop,
     };
+
     let prompt = bufs.drain_prompt_context(&ctx);
     bufs.last_ai_call = Some(now);
 
-    let (raw, usage) = match deepseek.complete_json(MASCOT_SYSTEM_PROMPT, &prompt, 0.7, 220).await {
+    let (raw, usage) = match deepseek
+        .complete_json(MASCOT_SYSTEM_PROMPT, &prompt, 0.7, 220)
+        .await
+    {
         Ok(r) => r,
         Err(SummariseError::NoKey) => return,
         Err(e) => {
@@ -770,6 +926,7 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
             return;
         }
     };
+
     let tokens = Some((usage.input_hit + usage.input_miss, usage.output));
     let directive = match parse_ai_directive(&raw) {
         Ok(d) => d,
@@ -790,27 +947,39 @@ async fn run_ai_tick(rt: &Runtime, deepseek: &DeepSeek, bufs: &mut Buffers, now:
             return;
         }
     };
+
     let action = directive.action.as_deref().and_then(parse_action);
     let mood = directive.mood.as_deref().and_then(parse_mood);
     let prop = directive.prop.as_deref().and_then(parse_prop);
     bufs.push_decision(action, mood, prop);
 
     let cooldown = rt.mascot.live_speech_cooldown();
-    let allow_speech = should_allow_live_speech_for_batch(brb, speech_worthy, direct_voice, bufs.last_live_speech, cooldown, now);
+    let allow_speech = should_allow_live_speech_for_batch(
+        brb,
+        speech_worthy,
+        direct_voice,
+        bufs.last_live_speech,
+        cooldown,
+        now,
+    );
     let mut speech_gated = false;
     let speak = match directive.speak {
         Some(s) if allow_speech => {
             if !brb {
                 bufs.last_live_speech = Some(now);
             }
+
             Some(s)
         }
+
         Some(_) => {
             speech_gated = true;
             None
         }
+
         None => None,
     };
+
     let summary = if speak.is_some() {
         "AI directed pose & speech"
     } else if speech_gated {
@@ -855,23 +1024,27 @@ pub fn spawn(rt: &Runtime) {
                     None => std::future::pending().await,
                 }
             };
+
             tokio::select! {
                 _ = rt.shutdown.cancelled() => return,
                 _ = tick.tick() => {
                     run_ai_tick(&rt, &deepseek, &mut bufs, Instant::now(), false).await;
                 }
+
                 _ = debounce_sleep => {
                     voice_debounce_at = None;
                     if bufs.promote_pending_partial() {
                         run_ai_tick(&rt, &deepseek, &mut bufs, Instant::now(), true).await;
                     }
                 }
+
                 ev = events.recv() => match ev {
                     Ok(Event::SessionOpened { .. }) => {
                         bufs.seen_chatters.clear();
                         bufs.tool_events.clear();
                         bufs.push_tool_event("New stream session opened", false, false);
                     }
+
                     Ok(Event::SessionChanged { info }) => {
                         bufs.push_tool_event(
                             format!("Session updated: status={:?}, title={:?}", info.status, info.title),
@@ -879,6 +1052,7 @@ pub fn spawn(rt: &Runtime) {
                             false,
                         );
                     }
+
                     Ok(Event::ChatMessage { message }) => {
                         bufs.push_chat(&message);
                         if let Some(reaction) = local_chat_reaction(&message) {
@@ -886,20 +1060,25 @@ pub fn spawn(rt: &Runtime) {
                             apply_local(&rt, &mut bufs, MascotDecisionSource::LocalChat, ctx, reaction, Instant::now(), false);
                         }
                     }
+
                     Ok(Event::TaskAdded { task }) => {
                         bufs.push_tool_event(format!("Task added: {}", task.title), false, false);
                     }
+
                     Ok(Event::TaskDone { id }) => {
                         bufs.push_tool_event(format!("Task completed (id {})", id.0), true, false);
                     }
+
                     Ok(Event::TaskActivated { id }) => {
                         if let Some(id) = id {
                             bufs.push_tool_event(format!("Switched active task (id {})", id.0), false, false);
                         }
                     }
+
                     Ok(Event::PomodoroPhaseChanged { phase }) => {
                         bufs.push_tool_event(format!("Pomodoro phase changed to {phase:?}"), true, false);
                     }
+
                     Ok(Event::ObsChanged { state }) => {
                         let scene_changed = state.scene != bufs.last_obs_scene;
                         let status_changed = Some(state.status) != bufs.last_obs_status;
@@ -907,18 +1086,23 @@ pub fn spawn(rt: &Runtime) {
                             if let Some(scene) = &state.scene {
                                 bufs.push_tool_event(format!("OBS switched to scene: {scene}"), true, false);
                             }
+
                             bufs.last_obs_scene = state.scene.clone();
                         } else if status_changed {
                             bufs.push_tool_event(format!("OBS status: {:?}", state.status), false, false);
                         }
+
                         bufs.last_obs_status = Some(state.status);
                     }
+
                     Ok(Event::NoticeAdded { notice }) => {
                         bufs.push_tool_event(format!("Added ticker notice: {}", notice.text), false, false);
                     }
+
                     Ok(Event::AnswerShown { answer }) => {
                         bufs.push_tool_event(format!("Stream summary shown: {}", answer.text), false, false);
                     }
+
                     Ok(Event::BrbModeChanged { enabled }) => {
                         bufs.push_tool_event(
                             if enabled { "BRB mode enabled" } else { "BRB mode disabled (streamer is back)" },
@@ -926,6 +1110,7 @@ pub fn spawn(rt: &Runtime) {
                             false,
                         );
                     }
+
                     Ok(Event::ScreenContextUpdated { snapshot }) => {
                         bufs.push_tool_event(
                             format!("Screen context updated: [{}] (vibe: {}) {}", snapshot.activity, snapshot.vibe, snapshot.summary),
@@ -933,6 +1118,7 @@ pub fn spawn(rt: &Runtime) {
                             false,
                         );
                     }
+
                     Ok(_) => {}
                     Err(RecvError::Lagged(n)) => tracing::warn!(skipped = n, "mascot brain lagged"),
                     Err(RecvError::Closed) => return,
@@ -951,9 +1137,11 @@ pub fn spawn(rt: &Runtime) {
                                     true,
                                 );
                             }
+
                             voice_debounce_at = Some(tokio::time::Instant::now() + VOICE_PARTIAL_DEBOUNCE);
                         }
                     }
+
                     Err(RecvError::Lagged(_)) => {}
                     Err(RecvError::Closed) => return,
                 },
@@ -964,6 +1152,7 @@ pub fn spawn(rt: &Runtime) {
                         if bufs.dispatched_matches(&segment.text) {
                             continue;
                         }
+
                         let is_mention = bufs.push_transcript(&segment.text);
                         if let Some(reaction) = local_transcript_reaction(&segment.text) {
                             apply_local(
@@ -976,10 +1165,12 @@ pub fn spawn(rt: &Runtime) {
                                 is_mention,
                             );
                         }
+
                         if is_mention {
                             run_ai_tick(&rt, &deepseek, &mut bufs, Instant::now(), true).await;
                         }
                     }
+
                     Err(RecvError::Lagged(_)) => {}
                     Err(RecvError::Closed) => return,
                 }
@@ -997,7 +1188,12 @@ mod tests {
         return ChatMessage {
             id: "1".into(),
             platform: Platform::YouTube,
-            author: Author { id: "u".into(), name: "Viewer".into(), avatar_url: None, badges: Badges::default() },
+            author: Author {
+                id: "u".into(),
+                name: "Viewer".into(),
+                avatar_url: None,
+                badges: Badges::default(),
+            },
             text: text.into(),
             kind: MessageKind::Text,
             published_at_ms: 1,
@@ -1026,9 +1222,18 @@ mod tests {
     #[test]
     fn parses_ai_directive_safely() {
         let d = parse_ai_directive(r#"{"action":"brush_hair","mood":"playful","prop":"comb","speak":"Gotta keep the braids fresh!"}"#).unwrap();
-        assert_eq!(parse_action(d.action.as_deref().unwrap()), Some(MascotAction::BrushHair));
-        assert_eq!(parse_mood(d.mood.as_deref().unwrap()), Some(MascotMood::Playful));
-        assert_eq!(parse_prop(d.prop.as_deref().unwrap()), Some(MascotProp::Comb));
+        assert_eq!(
+            parse_action(d.action.as_deref().unwrap()),
+            Some(MascotAction::BrushHair)
+        );
+        assert_eq!(
+            parse_mood(d.mood.as_deref().unwrap()),
+            Some(MascotMood::Playful)
+        );
+        assert_eq!(
+            parse_prop(d.prop.as_deref().unwrap()),
+            Some(MascotProp::Comb)
+        );
         assert_eq!(d.speak.as_deref(), Some("Gotta keep the braids fresh!"));
     }
 
@@ -1040,12 +1245,14 @@ mod tests {
             streamer_name: Some("Rubbie"),
             ..Default::default()
         });
+
         assert!(named.starts_with("Mode: BRB (Rubbie is away on break)\n"));
 
         let fallback = bufs.drain_prompt_context(&StreamToolsContext {
             brb_mode: true,
             ..Default::default()
         });
+
         assert!(fallback.starts_with("Mode: BRB (streamer is away on break)\n"));
 
         let blank = bufs.drain_prompt_context(&StreamToolsContext {
@@ -1053,6 +1260,7 @@ mod tests {
             streamer_name: Some("   "),
             ..Default::default()
         });
+
         assert!(blank.starts_with("Mode: BRB (streamer is away on break)\n"));
 
         let live = bufs.drain_prompt_context(&StreamToolsContext {
@@ -1064,6 +1272,7 @@ mod tests {
             todo_summary: Some("1/3 done | Active: Fix cursor".into()),
             ..Default::default()
         });
+
         assert!(live.starts_with("Mode: LIVE (Rubbie is live, session Live)\n"));
         assert!(live.contains("OBS: Connected (scene: Coding)"));
         assert!(live.contains("Pomodoro: Focus (Running, round 1/4, 20m left)"));
@@ -1078,7 +1287,10 @@ mod tests {
         first.author.name = "Alice".into();
         bufs.push_chat(&first);
         assert!(bufs.speech_worthy_in_batch);
-        assert_eq!(bufs.chat.back().unwrap(), "[NEW,GREETING] Alice: hello everyone!");
+        assert_eq!(
+            bufs.chat.back().unwrap(),
+            "[NEW,GREETING] Alice: hello everyone!"
+        );
 
         let mut second = chat("nice rust code");
         second.author.id = "u1".into();
@@ -1093,7 +1305,10 @@ mod tests {
         mention.author.name = "Alice".into();
         bufs.push_chat(&mention);
         assert!(bufs.speech_worthy_in_batch);
-        assert_eq!(bufs.chat.back().unwrap(), "[GREETING,MENTION] Alice: hey kyoshi how is it going?");
+        assert_eq!(
+            bufs.chat.back().unwrap(),
+            "[GREETING,MENTION] Alice: hey kyoshi how is it going?"
+        );
     }
 
     #[test]
@@ -1101,11 +1316,29 @@ mod tests {
         let now = Instant::now();
         let cooldown = Duration::from_secs(40);
 
-        assert!(should_allow_live_speech(true, false, Some(now), cooldown, now));
+        assert!(should_allow_live_speech(
+            true,
+            false,
+            Some(now),
+            cooldown,
+            now
+        ));
         assert!(!should_allow_live_speech(false, false, None, cooldown, now));
         assert!(should_allow_live_speech(false, true, None, cooldown, now));
-        assert!(!should_allow_live_speech(false, true, Some(now), cooldown, now + Duration::from_secs(20)));
-        assert!(should_allow_live_speech(false, true, Some(now), cooldown, now + Duration::from_secs(40)));
+        assert!(!should_allow_live_speech(
+            false,
+            true,
+            Some(now),
+            cooldown,
+            now + Duration::from_secs(20)
+        ));
+        assert!(should_allow_live_speech(
+            false,
+            true,
+            Some(now),
+            cooldown,
+            now + Duration::from_secs(40)
+        ));
     }
 
     #[test]
@@ -1123,7 +1356,14 @@ mod tests {
 
         let now = Instant::now();
         let cooldown = Duration::from_secs(40);
-        assert!(should_allow_live_speech_for_batch(false, true, true, Some(now), cooldown, now + Duration::from_secs(2)));
+        assert!(should_allow_live_speech_for_batch(
+            false,
+            true,
+            true,
+            Some(now),
+            cooldown,
+            now + Duration::from_secs(2)
+        ));
 
         let r = local_transcript_reaction("Hey Kyoshi, what do you think?").unwrap();
         assert_eq!(r.action, Some(MascotAction::Think));

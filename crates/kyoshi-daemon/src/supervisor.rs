@@ -9,15 +9,41 @@ use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 /// A chat reader ready to run, or why there isn't one.
-fn build_source(rt: &Runtime) -> Result<YouTubeIngest<KeychainTokenSource>, (YoutubeStatus, String)> {
+fn build_source(
+    rt: &Runtime,
+) -> Result<YouTubeIngest<KeychainTokenSource>, (YoutubeStatus, String)> {
     let cfg = rt.cfg();
-    let Some(client_id) = cfg.youtube.client_id.clone().filter(|s| !s.trim().is_empty()) else {
-        return Err((YoutubeStatus::NotConfigured, "Enter the Google client ID in Settings".into()));
+    let Some(client_id) = cfg
+        .youtube
+        .client_id
+        .clone()
+        .filter(|s| !s.trim().is_empty())
+    else {
+        return Err((
+            YoutubeStatus::NotConfigured,
+            "Enter the Google client ID in Settings".into(),
+        ));
     };
-    let tokens = KeychainTokenSource::load(&*rt.secrets, &client_id, Account::Streamer)
-        .map_err(|_| (YoutubeStatus::Disconnected, "Sign in with your Google account in Settings".to_string()))?;
-    let live_chat_id = cfg.youtube.live_chat_id.clone().filter(|s| !s.trim().is_empty());
-    return Ok(YouTubeIngest::new(tokens, live_chat_id, rt.quota.clone(), rt.live_chat.clone(), rt.youtube.clone()));
+
+    let tokens =
+        KeychainTokenSource::load(&*rt.secrets, &client_id, Account::Streamer).map_err(|_| {
+            (
+                YoutubeStatus::Disconnected,
+                "Sign in with your Google account in Settings".to_string(),
+            )
+        })?;
+    let live_chat_id = cfg
+        .youtube
+        .live_chat_id
+        .clone()
+        .filter(|s| !s.trim().is_empty());
+    return Ok(YouTubeIngest::new(
+        tokens,
+        live_chat_id,
+        rt.quota.clone(),
+        rt.live_chat.clone(),
+        rt.youtube.clone(),
+    ));
 }
 
 /// One try at finding the live broadcast and reading its chat, until the chat ends or it is stopped.
@@ -44,6 +70,7 @@ async fn youtube_loop(rt: Runtime) {
             attempt_now = false;
             attempt(&rt).await;
         }
+
         let auto = rt.cfg().youtube.auto_connect_secs;
         let auto_wait = async {
             if auto > 0 && !rt.youtube_paused.load(Ordering::Relaxed) {
@@ -52,6 +79,7 @@ async fn youtube_loop(rt: Runtime) {
                 std::future::pending::<()>().await;
             }
         };
+
         tokio::select! {
             _ = rt.shutdown.cancelled() => return,
             _ = connect.changed() => attempt_now = true,
@@ -67,6 +95,7 @@ async fn youtube_loop(rt: Runtime) {
                     }
                 }
             }
+
             _ = settings.changed() => {
                 if let Err((status, reason)) = build_source(&rt) {
                     rt.youtube.set_status(status, Some(reason));
@@ -92,6 +121,7 @@ fn sync_bot(rt: &Runtime) {
             crate::bot::spawn(rt, tokens);
             rt.youtube.update(|y| y.bot_ready = true);
         }
+
         None => rt.youtube.update(|y| y.bot_ready = false),
     }
 }
@@ -122,11 +152,19 @@ mod tests {
     use crate::storage::Storage;
 
     async fn rt_with(client_id: Option<&str>) -> Runtime {
-        let config = Config { youtube: YouTubeConfig { client_id: client_id.map(str::to_string), ..Default::default() }, ..Config::default() };
+        let config = Config {
+            youtube: YouTubeConfig {
+                client_id: client_id.map(str::to_string),
+                ..Default::default()
+            },
+            ..Config::default()
+        };
         return Runtime::new(config, Storage::open_memory().await.unwrap());
     }
 
-    fn reason(r: Result<YouTubeIngest<KeychainTokenSource>, (YoutubeStatus, String)>) -> (YoutubeStatus, String) {
+    fn reason(
+        r: Result<YouTubeIngest<KeychainTokenSource>, (YoutubeStatus, String)>,
+    ) -> (YoutubeStatus, String) {
         return r.err().expect("expected the reader not to be ready");
     }
 
@@ -143,7 +181,9 @@ mod tests {
         assert!(why.contains("Sign in"), "{why}");
 
         rt.secrets.set(SECRET_CLIENT, "secret").unwrap();
-        rt.secrets.set(Account::Streamer.refresh_key(), "refresh").unwrap();
+        rt.secrets
+            .set(Account::Streamer.refresh_key(), "refresh")
+            .unwrap();
         assert!(build_source(&rt).is_ok());
     }
 
@@ -154,7 +194,9 @@ mod tests {
         assert!(!rt.bot.is_attached() && !rt.youtube.get().bot_ready);
 
         rt.secrets.set(SECRET_CLIENT, "secret").unwrap();
-        rt.secrets.set(Account::Bot.refresh_key(), "refresh").unwrap();
+        rt.secrets
+            .set(Account::Bot.refresh_key(), "refresh")
+            .unwrap();
         sync_bot(&rt);
         assert!(rt.bot.is_attached() && rt.youtube.get().bot_ready);
         sync_bot(&rt);

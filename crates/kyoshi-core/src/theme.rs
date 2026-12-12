@@ -30,9 +30,21 @@ impl Theme {
             corner_radius: 12,
             text_shadow: true,
         };
+
         return match name.to_lowercase().as_str() {
-            "light" => Theme { text_color: "#111111".into(), accent: "#d9480f".into(), panel_background: "rgb(255 255 255 / 0.88)".into(), text_shadow: false, ..base },
-            "contrast" => Theme { accent: "#ffd600".into(), panel_background: "rgb(0 0 0 / 0.94)".into(), corner_radius: 4, ..base },
+            "light" => Theme {
+                text_color: "#111111".into(),
+                accent: "#d9480f".into(),
+                panel_background: "rgb(255 255 255 / 0.88)".into(),
+                text_shadow: false,
+                ..base
+            },
+            "contrast" => Theme {
+                accent: "#ffd600".into(),
+                panel_background: "rgb(0 0 0 / 0.94)".into(),
+                corner_radius: 4,
+                ..base
+            },
             _ => base,
         };
     }
@@ -48,5 +60,8 @@ impl Default for Theme {
 /// made only of letters, digits and the punctuation colours and font lists use.
 pub fn is_safe_css(value: &str) -> bool {
     let v = value.trim();
-    return !v.is_empty() && v.len() <= 120 && v.chars().all(|c| c.is_ascii_alphanumeric() || " #%.,/()-_\"'".contains(c));
+    return !v.is_empty()
+        && v.len() <= 120
+        && v.chars()
+            .all(|c| c.is_ascii_alphanumeric() || " #%.,/()-_\"'".contains(c));
 }

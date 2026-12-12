@@ -10,6 +10,7 @@ use tonic::{Code, Request};
 pub mod pb {
     tonic::include_proto!("youtube.api.v3");
 }
+
 use pb::LiveChatMessageListRequest;
 use pb::v3_data_live_chat_message_service_client::V3DataLiveChatMessageServiceClient;
 
@@ -28,8 +29,10 @@ fn env(key: &str) -> String {
 }
 
 async fn access_token(http: &reqwest::Client) -> String {
-    let saved: Saved =
-        serde_json::from_str(&std::fs::read_to_string(".spike/tokens.json").expect("run oauth_spike login first")).unwrap();
+    let saved: Saved = serde_json::from_str(
+        &std::fs::read_to_string(".spike/tokens.json").expect("run oauth_spike login first"),
+    )
+    .unwrap();
     let res: Refreshed = http
         .post("https://oauth2.googleapis.com/token")
         .form(&[
@@ -71,6 +74,7 @@ async fn main() {
         Some(id) => id,
         None => active_chat_id(&http, &token).await,
     };
+
     println!("live chat id: {chat_id}");
 
     let channel = Channel::from_static("https://youtube.googleapis.com")
@@ -93,9 +97,13 @@ async fn main() {
             page_token: page_token.clone(),
             ..Default::default()
         });
+
         req.metadata_mut()
             .insert("authorization", format!("Bearer {token}").parse().unwrap());
-        println!("connecting (page_token={})", page_token.as_deref().unwrap_or("none"));
+        println!(
+            "connecting (page_token={})",
+            page_token.as_deref().unwrap_or("none")
+        );
 
         match client.stream_list(req).await {
             Ok(res) => {
@@ -107,9 +115,11 @@ async fn main() {
                             if let Some(t) = msg.next_page_token.clone() {
                                 page_token = Some(t);
                             }
+
                             if let Some(off) = &msg.offline_at {
                                 println!("stream offline_at {off}");
                             }
+
                             for item in msg.items {
                                 let id = item.id.clone().unwrap_or_default();
                                 if !seen.insert(id.clone()) {
@@ -117,9 +127,13 @@ async fn main() {
                                     println!("DUPLICATE {id}");
                                     continue;
                                 }
+
                                 total += 1;
                                 let snip = item.snippet.unwrap_or_default();
-                                let who = item.author_details.and_then(|a| a.display_name).unwrap_or_default();
+                                let who = item
+                                    .author_details
+                                    .and_then(|a| a.display_name)
+                                    .unwrap_or_default();
                                 println!(
                                     "[{total}] type={:?} {who}: {}",
                                     snip.r#type,
@@ -131,32 +145,44 @@ async fn main() {
                                 }
                             }
                         }
+
                         Ok(None) => {
                             println!("server closed stream");
                             break;
                         }
+
                         Err(s) => {
                             println!("stream error: code={:?} message={}", s.code(), s.message());
-                            if matches!(s.code(), Code::NotFound | Code::PermissionDenied | Code::FailedPrecondition) {
+                            if matches!(
+                                s.code(),
+                                Code::NotFound | Code::PermissionDenied | Code::FailedPrecondition
+                            ) {
                                 println!("non-retryable; total={total} dups={dups}");
                                 return;
                             }
+
                             break;
                         }
                     }
                 }
             }
+
             Err(s) => {
                 println!("connect error: code={:?} message={}", s.code(), s.message());
-                if matches!(s.code(), Code::NotFound | Code::PermissionDenied | Code::FailedPrecondition) {
+                if matches!(
+                    s.code(),
+                    Code::NotFound | Code::PermissionDenied | Code::FailedPrecondition
+                ) {
                     println!("non-retryable");
                     return;
                 }
+
                 if s.code() == Code::Unauthenticated {
                     token = access_token(&http).await;
                 }
             }
         }
+
         println!("reconnecting in {backoff}s (total={total} dups={dups})");
         tokio::time::sleep(Duration::from_secs(backoff)).await;
         backoff = (backoff * 2).min(30);

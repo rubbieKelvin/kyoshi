@@ -5,7 +5,9 @@ use crate::todo::TodoList;
 use serde::{Deserialize, Serialize};
 
 /// Kyoshi's own id for a stream, shown as `#14`. Not a platform id: one session can span broadcasts.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
 #[serde(transparent)]
 pub struct SessionId(pub u64);
 
@@ -84,6 +86,7 @@ impl SessionInfo {
         if t.is_empty() {
             return format!("Stream {}", self.id);
         }
+
         return t.to_string();
     }
 }
@@ -133,7 +136,10 @@ impl SessionState {
     pub fn can_carry_over(&self) -> bool {
         return self.info.status == SessionStatus::Planned
             && !self.info.carried_over
-            && self.previous.as_ref().is_some_and(|p| p.open_tasks + p.lasting_notices > 0);
+            && self
+                .previous
+                .as_ref()
+                .is_some_and(|p| p.open_tasks + p.lasting_notices > 0);
     }
 }
 

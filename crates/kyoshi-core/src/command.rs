@@ -31,20 +31,40 @@ pub enum Command {
     /// Ends the live session at once and opens a new planned one.
     EndSession,
     /// Renames the open session or sets its topic; None leaves a field as it is.
-    UpdateSession { title: Option<String>, topic: Option<String> },
+    UpdateSession {
+        title: Option<String>,
+        topic: Option<String>,
+    },
     /// Copies the previous session's unfinished tasks and lasting notices into the planned one.
     CarryOver,
     /// Deletes an ended session and everything recorded in it.
-    DeleteSession { id: SessionId },
-    AddTask { title: String },
-    CompleteTask { id: TaskId },
-    RemoveTask { id: TaskId },
+    DeleteSession {
+        id: SessionId,
+    },
+    AddTask {
+        title: String,
+    },
+    CompleteTask {
+        id: TaskId,
+    },
+    RemoveTask {
+        id: TaskId,
+    },
     /// Ticks off the active task and promotes the next; what the tick-task hotkey sends.
     CompleteActiveTask,
-    SetActiveTask { id: Option<TaskId> },
-    ReorderTasks { order: Vec<TaskId> },
-    Moderate { message_id: String, action: ModerationAction },
-    SetWordFilter { words: Vec<String> },
+    SetActiveTask {
+        id: Option<TaskId>,
+    },
+    ReorderTasks {
+        order: Vec<TaskId>,
+    },
+    Moderate {
+        message_id: String,
+        action: ModerationAction,
+    },
+    SetWordFilter {
+        words: Vec<String>,
+    },
     /// Injects a fake chat message through the normal ingest path; for testing without a stream.
     SimulateChat {
         name: String,
@@ -54,15 +74,31 @@ pub enum Command {
         kind: MessageKind,
     },
     /// `duration_secs` of None keeps the notice until removed.
-    AddNotice { text: String, mode: NoticeMode, duration_secs: Option<u64> },
-    RemoveNotice { id: NoticeId },
+    AddNotice {
+        text: String,
+        mode: NoticeMode,
+        duration_secs: Option<u64>,
+    },
+    RemoveNotice {
+        id: NoticeId,
+    },
     ClearNotices,
-    Pomodoro { action: PomodoroAction },
+    Pomodoro {
+        action: PomodoroAction,
+    },
     /// Queues an action as if triggered by the app; works even with the kill switch on.
-    PlayMascot { action: MascotAction },
-    SetMascotEnabled { enabled: bool },
-    SetMascotAiEnabled { enabled: bool },
-    SetBrbMode { enabled: bool },
+    PlayMascot {
+        action: MascotAction,
+    },
+    SetMascotEnabled {
+        enabled: bool,
+    },
+    SetMascotAiEnabled {
+        enabled: bool,
+    },
+    SetBrbMode {
+        enabled: bool,
+    },
     MascotSpeak {
         text: String,
         #[serde(default)]
@@ -70,37 +106,72 @@ pub enum Command {
         #[serde(default)]
         prop: Option<MascotProp>,
     },
-    MascotSetProp { prop: MascotProp },
-    MascotSetMood { mood: MascotMood },
-    SetMascotModel { model: String },
+    MascotSetProp {
+        prop: MascotProp,
+    },
+    MascotSetMood {
+        mood: MascotMood,
+    },
+    SetMascotModel {
+        model: String,
+    },
     ClearMascotTelemetry,
-    Obs { action: ObsAction },
+    Obs {
+        action: ObsAction,
+    },
     /// Deletes a chat message on YouTube through the bot (moderator) account; costs quota.
-    DeleteMessage { message_id: String },
+    DeleteMessage {
+        message_id: String,
+    },
     /// Edits a built-in or custom chat command in the config file and applies it at once.
-    UpdateCommand { name: String, patch: CommandPatch },
-    AddCustomCommand { spec: CustomCommandSpec },
-    DeleteCustomCommand { name: String },
+    UpdateCommand {
+        name: String,
+        patch: CommandPatch,
+    },
+    AddCustomCommand {
+        spec: CustomCommandSpec,
+    },
+    DeleteCustomCommand {
+        name: String,
+    },
     /// Sets one configuration key in the config file; it takes effect at once unless the setting needs a restart.
-    SetSetting { key: String, value: SettingValue },
+    SetSetting {
+        key: String,
+        value: SettingValue,
+    },
     /// Removes a key from the config file so its default applies again.
-    ResetSetting { key: String },
+    ResetSetting {
+        key: String,
+    },
     /// Updates the unified HUD overlay layout and broadcasts it to connected overlays.
-    SetHudLayout { layout: HudLayout },
+    SetHudLayout {
+        layout: HudLayout,
+    },
     /// Resets the unified HUD overlay layout back to defaults.
     ResetHudLayout,
     /// Stores a secret in the macOS Keychain. It is never sent back; only whether it is set is.
-    SetSecret { kind: SecretKind, value: Secret },
-    ClearSecret { kind: SecretKind },
+    SetSecret {
+        kind: SecretKind,
+        value: Secret,
+    },
+    ClearSecret {
+        kind: SecretKind,
+    },
     /// Opens the browser for the Google sign-in. Progress comes back as `AuthChanged` events.
-    SignIn { account: AuthAccount },
+    SignIn {
+        account: AuthAccount,
+    },
     /// Forgets the account's sign-in.
-    SignOut { account: AuthAccount },
+    SignOut {
+        account: AuthAccount,
+    },
     /// Looks for the live broadcast now and starts reading its chat.
     ConnectYoutube,
     DisconnectYoutube,
     /// Pauses or resumes the voice log; while paused nothing is recorded or transcribed.
-    SetVoicePaused { paused: bool },
+    SetVoicePaused {
+        paused: bool,
+    },
     /// Pauses the voice log if it is running and resumes it if it is paused; what the hotkey sends.
     ToggleVoicePaused,
     /// Runs the readiness checks now (tokens, keys, OBS, microphone, speech model).

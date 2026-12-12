@@ -3,10 +3,11 @@ use crate::moderation::{self, ModerationHistory};
 use crate::runtime::Runtime;
 use crate::storage::{Result, Storage};
 use kyoshi_core::{
-    ChatMessage, Event, MascotAction, MascotDecisionSource, MascotMood, MascotProp, MascotSpeech, MascotState,
-    MascotTelemetryEntry, MessageKind, PomodoroPhase,
+    ChatMessage, Event, MascotAction, MascotDecisionSource, MascotMood, MascotProp, MascotSpeech,
+    MascotState, MascotTelemetryEntry, MessageKind, PomodoroPhase,
     mascot::{DEFAULT_MASCOT_MODEL, MAX_MASCOT_TELEMETRY},
 };
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -34,11 +35,18 @@ pub struct Player {
 
 impl Player {
     pub fn new(gap: Duration, cap: usize) -> Self {
-        return Self { gap, cap, queue: VecDeque::new(), last_play: None };
+        return Self {
+            gap,
+            cap,
+            queue: VecDeque::new(),
+            last_play: None,
+        };
     }
 
     fn ready(&self, now: Instant) -> bool {
-        return self.last_play.is_none_or(|t| now.saturating_duration_since(t) >= self.gap);
+        return self
+            .last_play
+            .is_none_or(|t| now.saturating_duration_since(t) >= self.gap);
     }
 
     pub fn submit(&mut self, action: MascotAction, now: Instant) -> Submit {
@@ -46,9 +54,11 @@ impl Player {
             self.last_play = Some(now);
             return Submit::Play(action);
         }
+
         if self.queue.len() >= self.cap {
             return Submit::Full;
         }
+
         self.queue.push_back(action);
         return Submit::Queued(self.queue.len());
     }
@@ -57,6 +67,7 @@ impl Player {
         if self.queue.is_empty() || !self.ready(now) {
             return None;
         }
+
         self.last_play = Some(now);
         return self.queue.pop_front();
     }
@@ -111,20 +122,31 @@ impl MascotService {
             telemetry_seq: Arc::new(AtomicU64::new(1)),
             telemetry: Arc::default(),
             mod_history: Arc::default(),
-            live_speech_cooldown: Arc::new(Mutex::new(Duration::from_secs_f64(cfg.live_speech_cooldown_secs.max(0.0)))),
+            live_speech_cooldown: Arc::new(Mutex::new(Duration::from_secs_f64(
+                cfg.live_speech_cooldown_secs.max(0.0),
+            ))),
         };
     }
 
     /// Applies a changed gap, queue length, and live speech cooldown straight away.
     pub fn reconfigure(&self, cfg: &MascotConfig) {
         let gap = Duration::from_secs_f64(cfg.gap_secs.max(0.0));
-        self.player.lock().unwrap_or_else(|e| e.into_inner()).set_limits(gap, cfg.queue_cap);
-        *self.live_speech_cooldown.lock().unwrap_or_else(|e| e.into_inner()) =
+        self.player
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_limits(gap, cfg.queue_cap);
+        *self
+            .live_speech_cooldown
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) =
             Duration::from_secs_f64(cfg.live_speech_cooldown_secs.max(0.0));
     }
 
     pub fn live_speech_cooldown(&self) -> Duration {
-        return *self.live_speech_cooldown.lock().unwrap_or_else(|e| e.into_inner());
+        return *self
+            .live_speech_cooldown
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
     }
 
     pub fn enabled(&self) -> bool {
@@ -147,7 +169,13 @@ impl MascotService {
             mood: *self.mood.lock().unwrap_or_else(|e| e.into_inner()),
             prop: *self.prop.lock().unwrap_or_else(|e| e.into_inner()),
             model: self.model.lock().unwrap_or_else(|e| e.into_inner()).clone(),
-            telemetry: self.telemetry.lock().unwrap_or_else(|e| e.into_inner()).iter().cloned().collect(),
+            telemetry: self
+                .telemetry
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .cloned()
+                .collect(),
         };
     }
 
@@ -156,12 +184,15 @@ impl MascotService {
         if let Some(enabled) = storage.mascot_enabled().await? {
             self.enabled.store(enabled, Ordering::Relaxed);
         }
+
         if let Some(ai_enabled) = storage.mascot_ai_enabled().await? {
             self.ai_enabled.store(ai_enabled, Ordering::Relaxed);
         }
+
         if let Some(model) = storage.mascot_model().await? {
             *self.model.lock().unwrap_or_else(|e| e.into_inner()) = model;
         }
+
         return Ok(());
     }
 
@@ -170,11 +201,13 @@ impl MascotService {
         if clean.is_empty() {
             return Ok(vec![]);
         }
+
         storage.set_mascot_model(&clean).await?;
         let mut guard = self.model.lock().unwrap_or_else(|e| e.into_inner());
         if *guard == clean {
             return Ok(vec![]);
         }
+
         *guard = clean.clone();
         return Ok(vec![Event::MascotModelChanged { model: clean }]);
     }
@@ -183,15 +216,27 @@ impl MascotService {
         storage.set_mascot_enabled(enabled).await?;
         let was = self.enabled.swap(enabled, Ordering::Relaxed);
         if !enabled {
-            self.player.lock().unwrap_or_else(|e| e.into_inner()).clear();
+            self.player
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
         }
-        return Ok(if was != enabled { vec![Event::MascotEnabledChanged { enabled }] } else { vec![] });
+
+        return Ok(if was != enabled {
+            vec![Event::MascotEnabledChanged { enabled }]
+        } else {
+            vec![]
+        });
     }
 
     pub async fn set_ai_enabled(&self, storage: &Storage, enabled: bool) -> Result<Vec<Event>> {
         storage.set_mascot_ai_enabled(enabled).await?;
         let was = self.ai_enabled.swap(enabled, Ordering::Relaxed);
-        return Ok(if was != enabled { vec![Event::MascotAiEnabledChanged { enabled }] } else { vec![] });
+        return Ok(if was != enabled {
+            vec![Event::MascotAiEnabledChanged { enabled }]
+        } else {
+            vec![]
+        });
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -228,16 +273,21 @@ impl MascotService {
             tokens_in: tokens.map(|(i, _)| i),
             tokens_out: tokens.map(|(_, o)| o),
         };
+
         let mut guard = self.telemetry.lock().unwrap_or_else(|e| e.into_inner());
         if guard.len() >= MAX_MASCOT_TELEMETRY {
             guard.pop_front();
         }
+
         guard.push_back(entry.clone());
         return Event::MascotTelemetry { entry };
     }
 
     pub fn clear_telemetry(&self) -> Event {
-        self.telemetry.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.telemetry
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
         return Event::MascotTelemetryCleared;
     }
 
@@ -246,6 +296,7 @@ impl MascotService {
         if was == enabled {
             return vec![];
         }
+
         let mut events = vec![Event::BrbModeChanged { enabled }];
         if enabled {
             events.extend(self.direct_tracked(
@@ -274,6 +325,7 @@ impl MascotService {
                 Instant::now(),
             ));
         }
+
         return events;
     }
 
@@ -318,9 +370,11 @@ impl MascotService {
         if let Some(m) = mood {
             *self.mood.lock().unwrap_or_else(|e| e.into_inner()) = m;
         }
+
         if let Some(p) = prop {
             *self.prop.lock().unwrap_or_else(|e| e.into_inner()) = p;
         }
+
         let current_mood = *self.mood.lock().unwrap_or_else(|e| e.into_inner());
         let raw_copy = raw_speech.clone();
         let mut blocked_reason = None;
@@ -329,9 +383,16 @@ impl MascotService {
             match moderation::moderate_speech(&raw, word_filter, &mut history, now) {
                 Ok(text) => {
                     let id = self.speech_seq.fetch_add(1, Ordering::Relaxed);
-                    let duration_secs = ((text.split_whitespace().count() as u32 / 3) + 5).clamp(DEFAULT_SPEECH_SECS, 12);
-                    Some(MascotSpeech { id, text, duration_secs, mood: current_mood })
+                    let duration_secs = ((text.split_whitespace().count() as u32 / 3) + 5)
+                        .clamp(DEFAULT_SPEECH_SECS, 12);
+                    Some(MascotSpeech {
+                        id,
+                        text,
+                        duration_secs,
+                        mood: current_mood,
+                    })
                 }
+
                 Err(reason) => {
                     tracing::warn!(?reason, "mascot speech blocked by moderation");
                     blocked_reason = Some(format!("{reason:?}"));
@@ -339,11 +400,18 @@ impl MascotService {
                 }
             }
         });
+
         let final_speech = speech.as_ref().map(|s| s.text.clone());
         let mut out = Vec::new();
         if action.is_some() || mood.is_some() || prop.is_some() || speech.is_some() {
-            out.push(Event::MascotDirect { action, mood, prop, speech });
+            out.push(Event::MascotDirect {
+                action,
+                mood,
+                prop,
+                speech,
+            });
         }
+
         if !out.is_empty() || blocked_reason.is_some() || tokens.is_some() {
             out.push(self.record_telemetry(
                 source,
@@ -358,6 +426,7 @@ impl MascotService {
                 tokens,
             ));
         }
+
         return out;
     }
 
@@ -366,7 +435,12 @@ impl MascotService {
         if source == Source::Chat && !self.enabled() {
             return vec![];
         }
-        let outcome = self.player.lock().unwrap_or_else(|e| e.into_inner()).submit(action, now);
+
+        let outcome = self
+            .player
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .submit(action, now);
         return match outcome {
             Submit::Play(action) => vec![Event::MascotPlay { action }],
             Submit::Queued(_) | Submit::Full => vec![],
@@ -374,16 +448,21 @@ impl MascotService {
     }
 
     fn poll(&self, now: Instant) -> Option<Event> {
-        let action = self.player.lock().unwrap_or_else(|e| e.into_inner()).poll(now)?;
+        let action = self
+            .player
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .poll(now)?;
         return Some(Event::MascotPlay { action });
     }
 }
 
 fn message_reaction(m: &ChatMessage) -> Option<MascotAction> {
     return match m.kind {
-        MessageKind::NewMember { .. } | MessageKind::MemberMilestone { .. } | MessageKind::MembershipGift { .. } => {
-            Some(MascotAction::Wave)
-        }
+        MessageKind::NewMember { .. }
+        | MessageKind::MemberMilestone { .. }
+        | MessageKind::MembershipGift { .. } => Some(MascotAction::Wave),
+
         MessageKind::SuperChat { .. } => Some(MascotAction::Dance),
         MessageKind::Text => None,
     };
@@ -394,7 +473,9 @@ pub fn reaction(event: &Event) -> Option<MascotAction> {
     return match event {
         Event::ChatMessage { message } => message_reaction(message),
         Event::TaskDone { .. } => Some(MascotAction::Jump),
-        Event::PomodoroPhaseChanged { phase: PomodoroPhase::Focus } => Some(MascotAction::Wave),
+        Event::PomodoroPhaseChanged {
+            phase: PomodoroPhase::Focus,
+        } => Some(MascotAction::Wave),
         Event::PomodoroPhaseChanged { .. } => Some(MascotAction::Sleep),
         _ => None,
     };
@@ -414,6 +495,7 @@ pub fn spawn(rt: &Runtime) {
                         rt.bus.publish(e);
                     }
                 }
+
                 ev = events.recv() => match ev {
                     Ok(event) => {
                         if let Some(action) = reaction(&event) {
@@ -432,11 +514,13 @@ pub fn spawn(rt: &Runtime) {
                                     None,
                                 ));
                             }
+
                             for e in published {
                                 rt.bus.publish(e);
                             }
                         }
                     }
+
                     Err(RecvError::Lagged(n)) => tracing::warn!(skipped = n, "mascot lagged"),
                     Err(RecvError::Closed) => return,
                 },
@@ -448,8 +532,8 @@ pub fn spawn(rt: &Runtime) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kyoshi_core::{Author, Badges, Platform, TaskId};
     use MascotAction::*;
+    use kyoshi_core::{Author, Badges, Platform, TaskId};
 
     const S: Duration = Duration::from_secs(1);
 
@@ -462,10 +546,18 @@ mod tests {
         let mut p = player();
         let t = Instant::now();
         assert_eq!(p.submit(Jump, t), Submit::Play(Jump));
-        assert_eq!(p.submit(Wave, t + S), Submit::Queued(1), "a different action still waits for the shared gap");
+        assert_eq!(
+            p.submit(Wave, t + S),
+            Submit::Queued(1),
+            "a different action still waits for the shared gap"
+        );
         assert_eq!(p.poll(t + 2 * S), None);
         assert_eq!(p.poll(t + 3 * S), Some(Wave));
-        assert_eq!(p.submit(Dance, t + 7 * S), Submit::Play(Dance), "idle again after the gap");
+        assert_eq!(
+            p.submit(Dance, t + 7 * S),
+            Submit::Play(Dance),
+            "idle again after the gap"
+        );
     }
 
     #[test]
@@ -496,12 +588,18 @@ mod tests {
         let svc = MascotService::new(&MascotConfig::default());
         let storage = Storage::open_memory().await.unwrap();
         let t = Instant::now();
-        assert_eq!(svc.submit(Jump, Source::Chat, t), [Event::MascotPlay { action: Jump }]);
+        assert_eq!(
+            svc.submit(Jump, Source::Chat, t),
+            [Event::MascotPlay { action: Jump }]
+        );
         svc.submit(Wave, Source::Chat, t);
 
         let ev = svc.set_enabled(&storage, false).await.unwrap();
         assert_eq!(ev, [Event::MascotEnabledChanged { enabled: false }]);
-        assert!(svc.set_enabled(&storage, false).await.unwrap().is_empty(), "no change, no event");
+        assert!(
+            svc.set_enabled(&storage, false).await.unwrap().is_empty(),
+            "no change, no event"
+        );
         assert!(svc.submit(Spin, Source::Chat, t + 10 * S).is_empty());
         assert!(svc.poll(t + 10 * S).is_none(), "queued action was dropped");
         assert_eq!(svc.submit(Dance, Source::Reaction, t + 10 * S).len(), 1);
@@ -527,7 +625,12 @@ mod tests {
             message: ChatMessage {
                 id: "1".into(),
                 platform: Platform::YouTube,
-                author: Author { id: "a".into(), name: "n".into(), avatar_url: None, badges: Badges::default() },
+                author: Author {
+                    id: "a".into(),
+                    name: "n".into(),
+                    avatar_url: None,
+                    badges: Badges::default(),
+                },
                 text: "x".into(),
                 kind,
                 published_at_ms: 1,
@@ -537,16 +640,46 @@ mod tests {
 
     #[test]
     fn reactions_follow_the_prd() {
-        assert_eq!(reaction(&chat(MessageKind::NewMember { level: None })), Some(Wave));
-        assert_eq!(reaction(&chat(MessageKind::MembershipGift { count: 3 })), Some(Wave));
-        let sc = MessageKind::SuperChat { amount_micros: 1, currency: "USD".into(), amount_display: "$1".into(), tier: 1 };
+        assert_eq!(
+            reaction(&chat(MessageKind::NewMember { level: None })),
+            Some(Wave)
+        );
+        assert_eq!(
+            reaction(&chat(MessageKind::MembershipGift { count: 3 })),
+            Some(Wave)
+        );
+        let sc = MessageKind::SuperChat {
+            amount_micros: 1,
+            currency: "USD".into(),
+            amount_display: "$1".into(),
+            tier: 1,
+        };
         assert_eq!(reaction(&chat(sc)), Some(Dance));
         assert_eq!(reaction(&chat(MessageKind::Text)), None);
         assert_eq!(reaction(&Event::TaskDone { id: TaskId(1) }), Some(Jump));
-        assert_eq!(reaction(&Event::PomodoroPhaseChanged { phase: PomodoroPhase::ShortBreak }), Some(Sleep));
-        assert_eq!(reaction(&Event::PomodoroPhaseChanged { phase: PomodoroPhase::LongBreak }), Some(Sleep));
-        assert_eq!(reaction(&Event::PomodoroPhaseChanged { phase: PomodoroPhase::Focus }), Some(Wave));
-        assert_eq!(reaction(&Event::MascotPlay { action: Jump }), None, "its own output never triggers it");
+        assert_eq!(
+            reaction(&Event::PomodoroPhaseChanged {
+                phase: PomodoroPhase::ShortBreak
+            }),
+            Some(Sleep)
+        );
+        assert_eq!(
+            reaction(&Event::PomodoroPhaseChanged {
+                phase: PomodoroPhase::LongBreak
+            }),
+            Some(Sleep)
+        );
+        assert_eq!(
+            reaction(&Event::PomodoroPhaseChanged {
+                phase: PomodoroPhase::Focus
+            }),
+            Some(Wave)
+        );
+        assert_eq!(
+            reaction(&Event::MascotPlay { action: Jump }),
+            None,
+            "its own output never triggers it"
+        );
     }
 
     #[tokio::test]
@@ -563,7 +696,11 @@ mod tests {
         assert_eq!(svc.state().prop, MascotProp::Coffee);
 
         let blocked = svc.direct(None, None, None, Some("!jump".into()), &[], Instant::now());
-        assert!(!blocked.iter().any(|e| matches!(e, Event::MascotDirect { .. })));
+        assert!(
+            !blocked
+                .iter()
+                .any(|e| matches!(e, Event::MascotDirect { .. }))
+        );
         assert!(matches!(
             blocked.last(),
             Some(Event::MascotTelemetry { entry }) if entry.blocked_reason.is_some()

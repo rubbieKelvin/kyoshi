@@ -1,8 +1,9 @@
 use oauth2::basic::BasicClient;
 use oauth2::{
-    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge, RedirectUrl, Scope,
-    TokenResponse, TokenUrl,
+    AuthUrl, AuthorizationCode, ClientId, ClientSecret, CsrfToken, PkceCodeChallenge, RedirectUrl,
+    Scope, TokenResponse, TokenUrl,
 };
+
 use serde::Deserialize;
 use std::collections::HashMap;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -66,6 +67,7 @@ impl Keychain {
         if let Some(map) = guard.as_ref() {
             return Ok(map.clone());
         }
+
         let map = match entry(SECRETS_ENTRY)?.get_password() {
             Ok(json) => serde_json::from_str::<HashMap<String, String>>(&json).unwrap_or_default(),
             Err(keyring::Error::NoEntry) => {
@@ -75,20 +77,28 @@ impl Keychain {
                         migrated.insert(key.to_string(), val);
                     }
                 }
+
                 if !migrated.is_empty() {
                     if let Ok(json) = serde_json::to_string(&migrated) {
                         let _ = entry(SECRETS_ENTRY)?.set_password(&json);
                     }
                 }
+
                 migrated
             }
+
             Err(e) => return Err(e.into()),
         };
+
         *guard = Some(map.clone());
         return Ok(map);
     }
 
-    fn save_map(&self, guard: &mut Option<HashMap<String, String>>, map: HashMap<String, String>) -> Result<(), AuthError> {
+    fn save_map(
+        &self,
+        guard: &mut Option<HashMap<String, String>>,
+        map: HashMap<String, String>,
+    ) -> Result<(), AuthError> {
         if map.is_empty() {
             match entry(SECRETS_ENTRY)?.delete_credential() {
                 Ok(()) | Err(keyring::Error::NoEntry) => {}
@@ -98,6 +108,7 @@ impl Keychain {
             let json = serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_string());
             entry(SECRETS_ENTRY)?.set_password(&json)?;
         }
+
         *guard = Some(map);
         return Ok(());
     }
@@ -133,16 +144,27 @@ pub struct MemoryStore(std::sync::Mutex<HashMap<String, String>>);
 
 impl SecretStore for MemoryStore {
     fn get(&self, name: &str) -> Result<Option<String>, AuthError> {
-        return Ok(self.0.lock().unwrap_or_else(|e| e.into_inner()).get(name).cloned());
+        return Ok(self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(name)
+            .cloned());
     }
 
     fn set(&self, name: &str, value: &str) -> Result<(), AuthError> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(name.into(), value.into());
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(name.into(), value.into());
         return Ok(());
     }
 
     fn delete(&self, name: &str) -> Result<(), AuthError> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(name);
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(name);
         return Ok(());
     }
 }
@@ -191,10 +213,21 @@ pub struct KeychainTokenSource {
 }
 
 impl KeychainTokenSource {
-    pub fn load(store: &dyn SecretStore, client_id: &str, account: Account) -> Result<Self, AuthError> {
+    pub fn load(
+        store: &dyn SecretStore,
+        client_id: &str,
+        account: Account,
+    ) -> Result<Self, AuthError> {
         let client_secret = store.get(SECRET_CLIENT)?.ok_or(AuthError::NotSignedIn)?;
-        let refresh_token = store.get(account.refresh_key())?.ok_or(AuthError::NotSignedIn)?;
-        return Ok(Self { client_id: client_id.into(), client_secret, refresh_token, http: reqwest::Client::new() });
+        let refresh_token = store
+            .get(account.refresh_key())?
+            .ok_or(AuthError::NotSignedIn)?;
+        return Ok(Self {
+            client_id: client_id.into(),
+            client_secret,
+            refresh_token,
+            http: reqwest::Client::new(),
+        });
     }
 }
 
@@ -212,16 +245,27 @@ impl TokenSource for KeychainTokenSource {
             .send()
             .await?;
         if !res.status().is_success() {
-            return Err(AuthError::OAuth(format!("refresh failed: {}", res.text().await.unwrap_or_default())));
+            return Err(AuthError::OAuth(format!(
+                "refresh failed: {}",
+                res.text().await.unwrap_or_default()
+            )));
         }
+
         return Ok(res.json::<Refreshed>().await?.access_token);
     }
 }
 
 /// Browser sign-in via a loopback redirect; stores the refresh token in the Keychain.
-pub async fn login(store: &dyn SecretStore, client_id: &str, client_secret: &str, account: Account) -> Result<(), AuthError> {
+pub async fn login(
+    store: &dyn SecretStore,
+    client_id: &str,
+    client_secret: &str,
+    account: Account,
+) -> Result<(), AuthError> {
     let oauth = |e: &dyn std::fmt::Display| AuthError::OAuth(e.to_string());
-    let http = reqwest::ClientBuilder::new().redirect(reqwest::redirect::Policy::none()).build()?;
+    let http = reqwest::ClientBuilder::new()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
 
@@ -229,7 +273,9 @@ pub async fn login(store: &dyn SecretStore, client_id: &str, client_secret: &str
         .set_client_secret(ClientSecret::new(client_secret.into()))
         .set_auth_uri(AuthUrl::new(AUTH_URL.into()).map_err(|e| oauth(&e))?)
         .set_token_uri(TokenUrl::new(TOKEN_URL.into()).map_err(|e| oauth(&e))?)
-        .set_redirect_uri(RedirectUrl::new(format!("http://127.0.0.1:{port}")).map_err(|e| oauth(&e))?);
+        .set_redirect_uri(
+            RedirectUrl::new(format!("http://127.0.0.1:{port}")).map_err(|e| oauth(&e))?,
+        );
 
     let (challenge, verifier) = PkceCodeChallenge::new_random_sha256();
     let (url, csrf) = client
@@ -242,7 +288,9 @@ pub async fn login(store: &dyn SecretStore, client_id: &str, client_secret: &str
     tracing::info!("opening the browser to sign in; if nothing opens, visit {url}");
     // Development only: log the URL instead of opening it, so tests don't launch a browser.
     if std::env::var_os("KYOSHI_NO_BROWSER").is_none() {
-        let _ = std::process::Command::new("open").arg(url.as_str()).status();
+        let _ = std::process::Command::new("open")
+            .arg(url.as_str())
+            .status();
     }
 
     let (mut sock, _) = listener.accept().await?;
@@ -253,20 +301,31 @@ pub async fn login(store: &dyn SecretStore, client_id: &str, client_secret: &str
     let parsed = reqwest::Url::parse(&format!("http://127.0.0.1{path}")).map_err(|e| oauth(&e))?;
     let q: HashMap<_, _> = parsed.query_pairs().into_owned().collect();
     let body = "Kyoshi sign-in complete. You can close this tab.";
-    sock.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes())
-        .await?;
+    sock.write_all(
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+            body.len()
+        )
+        .as_bytes(),
+    )
+    .await?;
 
     if q.get("state").map(String::as_str) != Some(csrf.secret().as_str()) {
         return Err(AuthError::OAuth("state mismatch".into()));
     }
-    let code = q.get("code").ok_or_else(|| AuthError::OAuth("no code in redirect".into()))?;
+
+    let code = q
+        .get("code")
+        .ok_or_else(|| AuthError::OAuth("no code in redirect".into()))?;
     let tok = client
         .exchange_code(AuthorizationCode::new(code.clone()))
         .set_pkce_verifier(verifier)
         .request_async(&http)
         .await
         .map_err(|e| oauth(&e))?;
-    let refresh = tok.refresh_token().ok_or_else(|| AuthError::OAuth("no refresh token returned".into()))?;
+    let refresh = tok
+        .refresh_token()
+        .ok_or_else(|| AuthError::OAuth("no refresh token returned".into()))?;
 
     store.set(SECRET_CLIENT, client_secret)?;
     store.set(account.refresh_key(), refresh.secret())?;
@@ -286,13 +345,20 @@ pub async fn own_channel(token: &str) -> Result<(String, String), AuthError> {
         .await?;
     let item = &v["items"][0];
     let (Some(id), Some(title)) = (item["id"].as_str(), item["snippet"]["title"].as_str()) else {
-        return Err(AuthError::OAuth(format!("this account has no YouTube channel: {v}")));
+        return Err(AuthError::OAuth(format!(
+            "this account has no YouTube channel: {v}"
+        )));
     };
+
     return Ok((id.to_string(), title.to_string()));
 }
 
 /// Makes the bot's channel a moderator of the streamer's live chat (the streamer's token does this).
-pub async fn add_chat_moderator(streamer_token: &str, live_chat_id: &str, bot_channel_id: &str) -> Result<(), AuthError> {
+pub async fn add_chat_moderator(
+    streamer_token: &str,
+    live_chat_id: &str,
+    bot_channel_id: &str,
+) -> Result<(), AuthError> {
     let body = serde_json::json!({"snippet": {"liveChatId": live_chat_id, "moderatorDetails": {"channelId": bot_channel_id}}});
     let res = reqwest::Client::new()
         .post(format!("{API_BASE}/liveChat/moderators?part=snippet"))
@@ -301,7 +367,11 @@ pub async fn add_chat_moderator(streamer_token: &str, live_chat_id: &str, bot_ch
         .send()
         .await?;
     if !res.status().is_success() {
-        return Err(AuthError::OAuth(format!("adding moderator failed: {}", res.text().await.unwrap_or_default())));
+        return Err(AuthError::OAuth(format!(
+            "adding moderator failed: {}",
+            res.text().await.unwrap_or_default()
+        )));
     }
+
     return Ok(());
 }

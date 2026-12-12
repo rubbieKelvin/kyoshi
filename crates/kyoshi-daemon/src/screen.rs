@@ -44,12 +44,14 @@ pub fn base64_encode(input: &[u8]) -> String {
         } else {
             '='
         });
+
         out.push(if chunk.len() > 2 {
             TABLE[(n & 0x3f) as usize] as char
         } else {
             '='
         });
     }
+
     return out;
 }
 
@@ -78,6 +80,7 @@ fn parse_sips_dims(stdout: &str) -> Option<(u32, u32)> {
             h = val.trim().parse::<u32>().ok();
         }
     }
+
     return w.zip(h);
 }
 
@@ -94,6 +97,7 @@ async fn capture_and_compress(
             .await
             .map_err(|e| format!("creating screenshot dir: {e}"))?;
     }
+
     let tmp = dest.with_extension("raw.jpg");
     let cap = Command::new("screencapture")
         .args(["-x", "-C", "-t", "jpg"])
@@ -172,9 +176,11 @@ async fn analyze_image(
     if base.is_empty() {
         return Err("screen.provider_url is empty".into());
     }
+
     if !is_local_url(base) && api_key.is_none_or(|k| k.trim().is_empty()) {
         return Err("no Vision API key is set".into());
     }
+
     let b64 = base64_encode(jpeg_bytes);
     let data_url = format!("data:image/jpeg;base64,{b64}");
     let body = serde_json::json!({
@@ -200,6 +206,7 @@ async fn analyze_image(
     if let Some(key) = api_key.map(str::trim).filter(|k| !k.is_empty()) {
         req = req.bearer_auth(key);
     }
+
     let resp = req
         .send()
         .await
@@ -215,6 +222,7 @@ async fn analyze_image(
             raw_body.chars().take(200).collect::<String>()
         ));
     }
+
     let val: serde_json::Value =
         serde_json::from_str(&raw_body).map_err(|e| format!("vision JSON envelope: {e}"))?;
     let content = val["choices"][0]["message"]["content"]
@@ -241,6 +249,7 @@ pub async fn prune_except(
     for id in pruned_db {
         let _ = tokio::fs::remove_dir_all(root.join(id.0.to_string())).await;
     }
+
     if let Ok(mut entries) = tokio::fs::read_dir(&root).await {
         while let Ok(Some(entry)) = entries.next_entry().await {
             if let Ok(name) = entry.file_name().into_string()
@@ -253,6 +262,7 @@ pub async fn prune_except(
             }
         }
     }
+
     return Ok(());
 }
 
@@ -327,6 +337,7 @@ pub async fn capture_once(rt: &Runtime) -> Result<ScreenSnapshotInfo, String> {
     rt.bus.publish(Event::ScreenContextUpdated {
         snapshot: snapshot.clone(),
     });
+
     return Ok(snapshot);
 }
 
@@ -340,23 +351,29 @@ pub fn spawn(rt: &Runtime) {
                 _ = rt.shutdown.cancelled() => return,
                 _ = tick.tick() => {}
             }
+
             let cfg = rt.cfg().screen.clone();
             if !cfg.enabled {
                 continue;
             }
+
             if rt.mascot.brb_mode() && !cfg.capture_in_brb {
                 continue;
             }
+
             let Ok(session) = rt.sessions.current().await else {
                 continue;
             };
+
             if session.status != SessionStatus::Live {
                 continue;
             }
+
             let interval = Duration::from_secs(cfg.interval_secs.max(30));
             if last_capture.is_some_and(|t| t.elapsed() < interval) {
                 continue;
             }
+
             last_capture = Some(Instant::now());
             if let Err(e) = capture_once(&rt).await {
                 tracing::warn!("periodic screen capture failed: {e}");

@@ -15,6 +15,7 @@ use tonic::{Code, Request};
 pub mod pb {
     tonic::include_proto!("youtube.api.v3");
 }
+
 use pb::live_chat_message_snippet::DisplayedContent;
 use pb::live_chat_message_snippet::type_wrapper::Type;
 use pb::v3_data_live_chat_message_service_client::V3DataLiveChatMessageServiceClient;
@@ -38,6 +39,7 @@ fn pace_secs(q: &kyoshi_core::QuotaState, backoff: u64) -> u64 {
     } else {
         0
     };
+
     return backoff.max(pace);
 }
 
@@ -68,6 +70,7 @@ pub fn normalize(item: LiveChatMessage) -> Option<ChatMessage> {
         (Type::TextMessageEvent, Some(DisplayedContent::TextMessageDetails(d))) => {
             (d.message_text.unwrap_or_default(), MessageKind::Text)
         }
+
         (Type::TextMessageEvent, _) => (
             snippet.display_message.unwrap_or_default(),
             MessageKind::Text,
@@ -95,8 +98,10 @@ pub fn normalize(item: LiveChatMessage) -> Option<ChatMessage> {
                 Some(DisplayedContent::NewSponsorDetails(d)) => level(d.member_level_name),
                 _ => None,
             };
+
             (String::new(), MessageKind::NewMember { level: lvl })
         }
+
         (Type::MemberMilestoneChatEvent, Some(DisplayedContent::MemberMilestoneChatDetails(d))) => {
             (
                 d.user_comment.unwrap_or_default(),
@@ -106,6 +111,7 @@ pub fn normalize(item: LiveChatMessage) -> Option<ChatMessage> {
                 },
             )
         }
+
         (Type::MembershipGiftingEvent, Some(DisplayedContent::MembershipGiftingDetails(d))) => (
             String::new(),
             MessageKind::MembershipGift {
@@ -149,7 +155,13 @@ pub struct YouTubeIngest<T: TokenSource> {
 
 impl<T: TokenSource> YouTubeIngest<T> {
     /// `live_chat_id` None means "use the streamer's active broadcast".
-    pub fn new(tokens: T, live_chat_id: Option<String>, quota: Quota, live_chat: LiveChat, youtube: YoutubeHandle) -> Self {
+    pub fn new(
+        tokens: T,
+        live_chat_id: Option<String>,
+        quota: Quota,
+        live_chat: LiveChat,
+        youtube: YoutubeHandle,
+    ) -> Self {
         return Self {
             tokens,
             live_chat_id,
@@ -161,8 +173,13 @@ impl<T: TokenSource> YouTubeIngest<T> {
 
     async fn resolve_chat(&self) -> Result<Broadcast, IngestError> {
         if let Some(id) = &self.live_chat_id {
-            return Ok(Broadcast { live_chat_id: id.clone(), broadcast_id: None, title: None });
+            return Ok(Broadcast {
+                live_chat_id: id.clone(),
+                broadcast_id: None,
+                title: None,
+            });
         }
+
         let token = self
             .tokens
             .access_token()
@@ -195,22 +212,38 @@ pub async fn active_broadcast(token: &str) -> Result<Broadcast, IngestError> {
         .map_err(|e| IngestError::Unavailable(e.to_string()))?;
     if !status.is_success() {
         let msg = v["error"]["message"].as_str().unwrap_or("unknown error");
-        return Err(IngestError::Unavailable(format!("YouTube refused the broadcast lookup ({status}): {msg}")));
+        return Err(IngestError::Unavailable(format!(
+            "YouTube refused the broadcast lookup ({status}): {msg}"
+        )));
     }
+
     let items = v["items"].as_array().cloned().unwrap_or_default();
     let found = items.iter().find_map(|i| {
         let chat = i["snippet"]["liveChatId"].as_str()?;
-        let title = i["snippet"]["title"].as_str().map(str::to_string).filter(|t| !t.trim().is_empty());
-        Some(Broadcast { live_chat_id: chat.to_string(), broadcast_id: i["id"].as_str().map(str::to_string), title })
+        let title = i["snippet"]["title"]
+            .as_str()
+            .map(str::to_string)
+            .filter(|t| !t.trim().is_empty());
+        Some(Broadcast {
+            live_chat_id: chat.to_string(),
+            broadcast_id: i["id"].as_str().map(str::to_string),
+            title,
+        })
     });
+
     if let Some(b) = found {
         return Ok(b);
     }
+
     let channel = crate::auth::own_channel(token)
         .await
         .map(|(_, title)| format!(" on channel \"{title}\""))
         .unwrap_or_default();
-    let detail = if items.is_empty() { "no active broadcast" } else { "the active broadcast has live chat turned off" };
+    let detail = if items.is_empty() {
+        "no active broadcast"
+    } else {
+        "the active broadcast has live chat turned off"
+    };
     return Err(IngestError::Unavailable(format!("{detail}{channel}")));
 }
 
@@ -224,12 +257,16 @@ impl<T: TokenSource> ChatIngest for YouTubeIngest<T> {
         let result = self.session(out, shutdown).await;
         self.live_chat.clear();
         match &result {
-            Err(e) => self.youtube.set_status(YoutubeStatus::Disconnected, Some(e.to_string())),
+            Err(e) => self
+                .youtube
+                .set_status(YoutubeStatus::Disconnected, Some(e.to_string())),
             Ok(()) if self.youtube.get().status != YoutubeStatus::Ended => {
                 self.youtube.set_status(YoutubeStatus::Disconnected, None)
             }
+
             Ok(()) => {}
         }
+
         return result;
     }
 }
@@ -269,6 +306,7 @@ impl<T: TokenSource> YouTubeIngest<T> {
                 page_token: page_token.clone(),
                 ..Default::default()
             });
+
             req.metadata_mut().insert(
                 "authorization",
                 format!("Bearer {token}")
@@ -276,20 +314,25 @@ impl<T: TokenSource> YouTubeIngest<T> {
                     .map_err(|_| IngestError::Auth("invalid token".into()))?,
             );
 
-            self.quota.record(COST_STREAM_LIST, crate::notices::now_ms()).await;
+            self.quota
+                .record(COST_STREAM_LIST, crate::notices::now_ms())
+                .await;
             let connected = tokio::select! {
                 _ = shutdown.cancelled() => return Ok(()),
                 r = client.stream_list(req) => r,
             };
+
             match connected {
                 Ok(res) => {
                     let mut stream = res.into_inner();
-                    let (opened, mut responses, mut items_seen) = (std::time::Instant::now(), 0u32, 0usize);
+                    let (opened, mut responses, mut items_seen) =
+                        (std::time::Instant::now(), 0u32, 0usize);
                     loop {
                         let next = tokio::select! {
                             _ = shutdown.cancelled() => return Ok(()),
                             m = stream.message() => m,
                         };
+
                         match next {
                             Ok(Some(resp)) => {
                                 backoff = 1;
@@ -299,12 +342,14 @@ impl<T: TokenSource> YouTubeIngest<T> {
                                 if let Some(t) = resp.next_page_token {
                                     page_token = Some(t);
                                 }
+
                                 for item in resp.items {
                                     if is_chat_ended(&item) {
                                         tracing::info!("youtube chat ended");
                                         self.youtube.set_status(YoutubeStatus::Ended, None);
                                         return Ok(());
                                     }
+
                                     if let Some(m) = normalize(item) {
                                         if out.send(m).await.is_err() {
                                             return Ok(());
@@ -312,10 +357,17 @@ impl<T: TokenSource> YouTubeIngest<T> {
                                     }
                                 }
                             }
+
                             Ok(None) => {
-                                tracing::warn!(open_secs = opened.elapsed().as_secs_f32(), responses, items = items_seen, "youtube stream closed by server");
+                                tracing::warn!(
+                                    open_secs = opened.elapsed().as_secs_f32(),
+                                    responses,
+                                    items = items_seen,
+                                    "youtube stream closed by server"
+                                );
                                 break;
                             }
+
                             Err(s) => {
                                 if permanent(s.code()) {
                                     return Err(IngestError::Unavailable(format!(
@@ -324,12 +376,14 @@ impl<T: TokenSource> YouTubeIngest<T> {
                                         s.message()
                                     )));
                                 }
+
                                 tracing::warn!(code = ?s.code(), "youtube stream error: {}", s.message());
                                 break;
                             }
                         }
                     }
                 }
+
                 Err(s) => {
                     if permanent(s.code()) {
                         return Err(IngestError::Unavailable(format!(
@@ -338,6 +392,7 @@ impl<T: TokenSource> YouTubeIngest<T> {
                             s.message()
                         )));
                     }
+
                     tracing::warn!(code = ?s.code(), "youtube connect error: {}", s.message());
                 }
             }
@@ -346,13 +401,19 @@ impl<T: TokenSource> YouTubeIngest<T> {
                 Ok(q) => pace_secs(&q, backoff),
                 Err(_) => backoff,
             };
+
             if wait > backoff {
-                tracing::info!(wait_secs = wait, "quota is running low; reading chat less often");
+                tracing::info!(
+                    wait_secs = wait,
+                    "quota is running low; reading chat less often"
+                );
             }
+
             tokio::select! {
                 _ = shutdown.cancelled() => return Ok(()),
                 _ = tokio::time::sleep(Duration::from_secs(wait)) => {}
             }
+
             backoff = (backoff * 2).min(MAX_BACKOFF_SECS);
         }
     }
@@ -371,16 +432,29 @@ mod pace_tests {
     use kyoshi_core::QuotaState;
 
     fn left(remaining: u32) -> QuotaState {
-        return QuotaState { used: 10_000 - remaining, budget: 10_000, reserve: 1_000, resets_at_ms: 0 };
+        return QuotaState {
+            used: 10_000 - remaining,
+            budget: 10_000,
+            reserve: 1_000,
+            resets_at_ms: 0,
+        };
     }
 
     #[test]
     fn reconnects_slow_down_as_the_quota_runs_out() {
-        assert_eq!(pace_secs(&left(8_000), 1), 1, "plenty left: reconnect as soon as the backoff allows");
+        assert_eq!(
+            pace_secs(&left(8_000), 1),
+            1,
+            "plenty left: reconnect as soon as the backoff allows"
+        );
         assert_eq!(pace_secs(&left(2_000), 1), LOW_QUOTA_PACE_SECS);
         assert_eq!(pace_secs(&left(1_000), 1), VERY_LOW_QUOTA_PACE_SECS);
         assert_eq!(pace_secs(&left(0), 1), VERY_LOW_QUOTA_PACE_SECS);
-        assert_eq!(pace_secs(&left(2_000), 30), 30, "an error backoff longer than the pace still wins");
+        assert_eq!(
+            pace_secs(&left(2_000), 30),
+            30,
+            "an error backoff longer than the pace still wins"
+        );
     }
 }
 

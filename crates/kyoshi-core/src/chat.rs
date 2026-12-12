@@ -29,12 +29,15 @@ impl Badges {
         if self.owner {
             return Role::Owner;
         }
+
         if self.moderator {
             return Role::Moderator;
         }
+
         if self.member {
             return Role::Member;
         }
+
         return Role::Everyone;
     }
 }

@@ -6,6 +6,7 @@ pub fn set_value(table: &mut Table, key: &str, mut new: Value) {
     if let Some(old) = table.get(key).and_then(Item::as_value) {
         *new.decor_mut() = old.decor().clone();
     }
+
     table[key] = Item::Value(new);
 }
 
@@ -16,7 +17,9 @@ mod tests {
 
     #[test]
     fn replacing_a_value_keeps_its_trailing_comment_and_spacing() {
-        let mut doc: DocumentMut = "[overlay]\nport = 7878   # custom\nother = 1 # keep\n".parse().unwrap();
+        let mut doc: DocumentMut = "[overlay]\nport = 7878   # custom\nother = 1 # keep\n"
+            .parse()
+            .unwrap();
         let t = doc["overlay"].as_table_mut().unwrap();
         set_value(t, "port", value(9000).into_value().unwrap());
         let text = doc.to_string();
@@ -27,7 +30,11 @@ mod tests {
     #[test]
     fn a_new_key_is_just_added() {
         let mut doc: DocumentMut = "[a]\nx = 1\n".parse().unwrap();
-        set_value(doc["a"].as_table_mut().unwrap(), "y", value(true).into_value().unwrap());
+        set_value(
+            doc["a"].as_table_mut().unwrap(),
+            "y",
+            value(true).into_value().unwrap(),
+        );
         assert!(doc.to_string().contains("y = true"));
     }
 }

@@ -18,6 +18,9 @@ fn main() {
 
     tonic_prost_build::configure()
         .build_server(false)
-        .compile_protos(&["proto/stream_list.proto"], &["proto", "/opt/homebrew/include"])
+        .compile_protos(
+            &["proto/stream_list.proto"],
+            &["proto", "/opt/homebrew/include"],
+        )
         .unwrap();
 }

@@ -6,23 +6,50 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum CommandAction {
-    Reply { text: String },
-    SwitchScene { scene: String },
-    SetSourceVisible { scene: String, source: String, visible: Option<bool> },
-    SetFilterEnabled { source: String, filter: String, enabled: Option<bool> },
+    Reply {
+        text: String,
+    },
+    SwitchScene {
+        scene: String,
+    },
+    SetSourceVisible {
+        scene: String,
+        source: String,
+        visible: Option<bool>,
+    },
+    SetFilterEnabled {
+        source: String,
+        filter: String,
+        enabled: Option<bool>,
+    },
 }
 
 impl CommandAction {
     pub fn obs(&self) -> Option<ObsAction> {
         return match self {
             CommandAction::Reply { .. } => None,
-            CommandAction::SwitchScene { scene } => Some(ObsAction::SwitchScene { scene: scene.clone() }),
-            CommandAction::SetSourceVisible { scene, source, visible } => {
-                Some(ObsAction::SetSourceVisible { scene: scene.clone(), source: source.clone(), visible: *visible })
-            }
-            CommandAction::SetFilterEnabled { source, filter, enabled } => {
-                Some(ObsAction::SetFilterEnabled { source: source.clone(), filter: filter.clone(), enabled: *enabled })
-            }
+            CommandAction::SwitchScene { scene } => Some(ObsAction::SwitchScene {
+                scene: scene.clone(),
+            }),
+            CommandAction::SetSourceVisible {
+                scene,
+                source,
+                visible,
+            } => Some(ObsAction::SetSourceVisible {
+                scene: scene.clone(),
+                source: source.clone(),
+                visible: *visible,
+            }),
+
+            CommandAction::SetFilterEnabled {
+                source,
+                filter,
+                enabled,
+            } => Some(ObsAction::SetFilterEnabled {
+                source: source.clone(),
+                filter: filter.clone(),
+                enabled: *enabled,
+            }),
         };
     }
 }

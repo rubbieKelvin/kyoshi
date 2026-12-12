@@ -73,6 +73,7 @@ fn client_credentials(config: &Config) -> (String, String) {
         );
         std::process::exit(1);
     };
+
     let secret = match std::env::var("KYOSHI_CLIENT_SECRET") {
         Ok(s) => s,
         Err(_) => match auth::Keychain::new().get(auth::SECRET_CLIENT) {
@@ -83,6 +84,7 @@ fn client_credentials(config: &Config) -> (String, String) {
             }
         },
     };
+
     return (client_id, secret);
 }
 
@@ -134,6 +136,7 @@ async fn run_auth(config: &Config, target: AuthTarget) {
             );
             std::process::exit(1);
         };
+
         match auth::Keychain::new().set(auth::SECRET_OBS, &password) {
             Ok(()) => println!(
                 "OBS password stored in the macOS Keychain. Set [obs] enabled = true in the config."
@@ -143,19 +146,23 @@ async fn run_auth(config: &Config, target: AuthTarget) {
                 std::process::exit(1);
             }
         }
+
         return;
     }
+
     let account = match target {
         AuthTarget::Youtube => auth::Account::Streamer,
         AuthTarget::Bot => auth::Account::Bot,
         AuthTarget::Obs => unreachable!(),
     };
+
     let (client_id, secret) = client_credentials(config);
     let keychain = auth::Keychain::new();
     if let Err(e) = auth::login(&keychain, &client_id, &secret, account).await {
         eprintln!("sign-in failed: {e}");
         std::process::exit(1);
     }
+
     println!("Signed in. Tokens are in the macOS Keychain.");
     if account == auth::Account::Bot {
         let described = async {
@@ -164,6 +171,7 @@ async fn run_auth(config: &Config, target: AuthTarget) {
                 .await?;
             return auth::own_channel(&token).await;
         };
+
         let described: std::pin::Pin<
             Box<dyn std::future::Future<Output = Result<(String, String), auth::AuthError>>>,
         > = Box::pin(described);
@@ -182,6 +190,7 @@ async fn run_bot_setup(config: &Config, command: BotCommand) {
     match command {
         BotCommand::Moderator => {}
     }
+
     let (client_id, _) = client_credentials(config);
     let result = async {
         let keychain = auth::Keychain::new();
@@ -201,8 +210,10 @@ async fn run_bot_setup(config: &Config, command: BotCommand) {
                 .add_quota_usage(&day, quota::COST_MODERATOR_INSERT + quota::COST_LIST)
                 .await;
         }
+
         return Ok::<_, auth::AuthError>(title);
     };
+
     match result.await {
         Ok(title) => println!("{title} is now a moderator of your live chat."),
         Err(e) => {
@@ -230,14 +241,17 @@ async fn main() {
             ctl::main(&config, command);
             return;
         }
+
         Some(CliCommand::Auth { target }) => {
             run_auth(&config, target).await;
             return;
         }
+
         Some(CliCommand::Bot { command }) => {
             run_bot_setup(&config, command).await;
             return;
         }
+
         None => {}
     }
 
@@ -251,6 +265,7 @@ async fn main() {
             std::process::exit(1);
         }
     };
+
     tracing::info!(dir = %config.data_dir.display(), "storage ready");
 
     let mut rt = Runtime::new(config, storage);
@@ -312,6 +327,7 @@ async fn main() {
         _ = termination_signal() => {}
         _ = rt.shutdown.cancelled() => {}
     }
+
     tracing::info!("shutting down");
     rt.shutdown.cancel();
     rt.tasks.close();
@@ -330,6 +346,7 @@ async fn main() {
     if rt.restart_requested() {
         restart();
     }
+
     tracing::info!("bye");
 }
 
@@ -344,6 +361,7 @@ fn restart() {
             std::process::exit(1);
         }
     };
+
     let error = std::process::Command::new(exe)
         .args(std::env::args().skip(1))
         .exec();
@@ -379,8 +397,9 @@ mod tests {
 
     #[test]
     fn parses_ctl_subcommands() {
-        let say = Cli::try_parse_from(["kyoshid", "ctl", "say", "Ada", "member", "-hello", "world"])
-            .unwrap();
+        let say =
+            Cli::try_parse_from(["kyoshid", "ctl", "say", "Ada", "member", "-hello", "world"])
+                .unwrap();
         assert!(matches!(
             say.command,
             Some(CliCommand::Ctl {
@@ -396,9 +415,10 @@ mod tests {
             })
         ));
 
-        let session_title =
-            Cli::try_parse_from(["kyoshid", "ctl", "session", "title", "Late", "night", "Rust"])
-                .unwrap();
+        let session_title = Cli::try_parse_from([
+            "kyoshid", "ctl", "session", "title", "Late", "night", "Rust",
+        ])
+        .unwrap();
         assert!(matches!(
             session_title.command,
             Some(CliCommand::Ctl {

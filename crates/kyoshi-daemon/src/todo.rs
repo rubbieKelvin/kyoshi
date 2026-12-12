@@ -6,7 +6,9 @@ pub const MAX_TITLE_CHARS: usize = 120;
 type Result = std::result::Result<Vec<Event>, CommandError>;
 
 fn invalid(reason: &str) -> CommandError {
-    return CommandError::Invalid { reason: reason.into() };
+    return CommandError::Invalid {
+        reason: reason.into(),
+    };
 }
 
 fn clean_title(title: &str) -> std::result::Result<String, CommandError> {
@@ -14,15 +16,24 @@ fn clean_title(title: &str) -> std::result::Result<String, CommandError> {
     if t.is_empty() {
         return Err(invalid("task title is empty"));
     }
+
     return Ok(t.chars().take(MAX_TITLE_CHARS).collect());
 }
 
 /// The next pending task after `id` in list order, wrapping to the first pending one.
 fn next_pending(list: &TodoList, id: TaskId) -> Option<TaskId> {
     let pos = list.tasks.iter().position(|t| t.id == id);
-    let pending = |(i, t): (usize, &kyoshi_core::Task)| (!t.done && t.id != id).then_some((i, t.id));
-    let after = list.tasks.iter().enumerate().filter_map(pending).find(|(i, _)| pos.is_some_and(|p| *i > p));
-    return after.or_else(|| list.tasks.iter().enumerate().find_map(pending)).map(|(_, id)| id);
+    let pending =
+        |(i, t): (usize, &kyoshi_core::Task)| (!t.done && t.id != id).then_some((i, t.id));
+    let after = list
+        .tasks
+        .iter()
+        .enumerate()
+        .filter_map(pending)
+        .find(|(i, _)| pos.is_some_and(|p| *i > p));
+    return after
+        .or_else(|| list.tasks.iter().enumerate().find_map(pending))
+        .map(|(_, id)| id);
 }
 
 /// Appends a task; it becomes active when nothing else is.
@@ -34,6 +45,7 @@ pub async fn add(s: &Storage, session: SessionId, title: &str) -> Result {
         s.set_active_task(session, Some(task.id)).await?;
         events.push(Event::TaskActivated { id: Some(task.id) });
     }
+
     return Ok(events);
 }
 
@@ -43,11 +55,13 @@ pub async fn complete(s: &Storage, session: SessionId, id: TaskId) -> Result {
     if !list.tasks.iter().any(|t| t.id == id) {
         return Err(CommandError::NotFound);
     }
+
     s.complete_task(session, id).await?;
     let mut events = vec![Event::TaskDone { id }];
     if list.active == Some(id) {
         events.push(promote(s, session, &list, id).await?);
     }
+
     return Ok(events);
 }
 
@@ -63,14 +77,21 @@ pub async fn remove(s: &Storage, session: SessionId, id: TaskId) -> Result {
     if !s.remove_task(session, id).await? {
         return Err(CommandError::NotFound);
     }
+
     let mut events = vec![Event::TaskRemoved { id }];
     if list.active == Some(id) {
         events.push(promote(s, session, &list, id).await?);
     }
+
     return Ok(events);
 }
 
-async fn promote(s: &Storage, session: SessionId, list: &TodoList, leaving: TaskId) -> std::result::Result<Event, CommandError> {
+async fn promote(
+    s: &Storage,
+    session: SessionId,
+    list: &TodoList,
+    leaving: TaskId,
+) -> std::result::Result<Event, CommandError> {
     let next = next_pending(list, leaving);
     s.set_active_task(session, next).await?;
     return Ok(Event::TaskActivated { id: next });
@@ -84,6 +105,7 @@ pub async fn set_active(s: &Storage, session: SessionId, id: Option<TaskId>) -> 
             Some(_) => {}
         }
     }
+
     s.set_active_task(session, id).await?;
     return Ok(vec![Event::TaskActivated { id }]);
 }
@@ -91,7 +113,13 @@ pub async fn set_active(s: &Storage, session: SessionId, id: Option<TaskId>) -> 
 /// Publishes the resulting full order, so unlisted tasks are accounted for.
 pub async fn reorder(s: &Storage, session: SessionId, order: &[TaskId]) -> Result {
     s.reorder_tasks(session, order).await?;
-    let order = s.todo(session).await?.tasks.into_iter().map(|t| t.id).collect();
+    let order = s
+        .todo(session)
+        .await?
+        .tasks
+        .into_iter()
+        .map(|t| t.id)
+        .collect();
     return Ok(vec![Event::TasksReordered { order }]);
 }
 
@@ -128,7 +156,10 @@ mod tests {
         let s = store().await;
         assert!(add(&s, S, "   ").await.is_err());
         add(&s, S, &"x".repeat(500)).await.unwrap();
-        assert_eq!(s.todo(S).await.unwrap().tasks[0].title.chars().count(), MAX_TITLE_CHARS);
+        assert_eq!(
+            s.todo(S).await.unwrap().tasks[0].title.chars().count(),
+            MAX_TITLE_CHARS
+        );
     }
 
     #[tokio::test]
@@ -137,15 +168,35 @@ mod tests {
         for t in ["a", "b", "c"] {
             add(&s, S, t).await.unwrap();
         }
-        let ids: Vec<_> = s.todo(S).await.unwrap().tasks.iter().map(|t| t.id).collect();
+
+        let ids: Vec<_> = s
+            .todo(S)
+            .await
+            .unwrap()
+            .tasks
+            .iter()
+            .map(|t| t.id)
+            .collect();
         let ev = complete_active(&s, S).await.unwrap();
-        assert_eq!(ev, [Event::TaskDone { id: ids[0] }, Event::TaskActivated { id: Some(ids[1]) }]);
+        assert_eq!(
+            ev,
+            [
+                Event::TaskDone { id: ids[0] },
+                Event::TaskActivated { id: Some(ids[1]) }
+            ]
+        );
         // Completing a non-active task leaves the active one alone.
         let ev = complete(&s, S, ids[2]).await.unwrap();
         assert_eq!(ev, [Event::TaskDone { id: ids[2] }]);
         // Last pending task: nothing left to promote.
         let ev = complete_active(&s, S).await.unwrap();
-        assert_eq!(ev, [Event::TaskDone { id: ids[1] }, Event::TaskActivated { id: None }]);
+        assert_eq!(
+            ev,
+            [
+                Event::TaskDone { id: ids[1] },
+                Event::TaskActivated { id: None }
+            ]
+        );
         assert_eq!(s.todo(S).await.unwrap().active, None);
         assert_eq!(complete_active(&s, S).await, Err(CommandError::NotFound));
     }
@@ -156,7 +207,15 @@ mod tests {
         for t in ["a", "b", "c"] {
             add(&s, S, t).await.unwrap();
         }
-        let ids: Vec<_> = s.todo(S).await.unwrap().tasks.iter().map(|t| t.id).collect();
+
+        let ids: Vec<_> = s
+            .todo(S)
+            .await
+            .unwrap()
+            .tasks
+            .iter()
+            .map(|t| t.id)
+            .collect();
         set_active(&s, S, Some(ids[1])).await.unwrap();
         let ev = complete_active(&s, S).await.unwrap();
         assert_eq!(ev[1], Event::TaskActivated { id: Some(ids[2]) });
@@ -169,9 +228,22 @@ mod tests {
         let s = store().await;
         add(&s, S, "a").await.unwrap();
         add(&s, S, "b").await.unwrap();
-        let ids: Vec<_> = s.todo(S).await.unwrap().tasks.iter().map(|t| t.id).collect();
+        let ids: Vec<_> = s
+            .todo(S)
+            .await
+            .unwrap()
+            .tasks
+            .iter()
+            .map(|t| t.id)
+            .collect();
         let ev = remove(&s, S, ids[0]).await.unwrap();
-        assert_eq!(ev, [Event::TaskRemoved { id: ids[0] }, Event::TaskActivated { id: Some(ids[1]) }]);
+        assert_eq!(
+            ev,
+            [
+                Event::TaskRemoved { id: ids[0] },
+                Event::TaskActivated { id: Some(ids[1]) }
+            ]
+        );
         assert_eq!(remove(&s, S, ids[0]).await, Err(CommandError::NotFound));
     }
 
@@ -180,11 +252,27 @@ mod tests {
         let s = store().await;
         add(&s, S, "a").await.unwrap();
         add(&s, S, "b").await.unwrap();
-        let ids: Vec<_> = s.todo(S).await.unwrap().tasks.iter().map(|t| t.id).collect();
-        assert_eq!(set_active(&s, S, Some(TaskId(999))).await, Err(CommandError::NotFound));
+        let ids: Vec<_> = s
+            .todo(S)
+            .await
+            .unwrap()
+            .tasks
+            .iter()
+            .map(|t| t.id)
+            .collect();
+        assert_eq!(
+            set_active(&s, S, Some(TaskId(999))).await,
+            Err(CommandError::NotFound)
+        );
         complete(&s, S, ids[1]).await.unwrap();
-        assert!(matches!(set_active(&s, S, Some(ids[1])).await, Err(CommandError::Invalid { .. })));
-        assert_eq!(set_active(&s, S, None).await.unwrap(), [Event::TaskActivated { id: None }]);
+        assert!(matches!(
+            set_active(&s, S, Some(ids[1])).await,
+            Err(CommandError::Invalid { .. })
+        ));
+        assert_eq!(
+            set_active(&s, S, None).await.unwrap(),
+            [Event::TaskActivated { id: None }]
+        );
     }
 
     #[tokio::test]
@@ -193,8 +281,21 @@ mod tests {
         for t in ["a", "b", "c"] {
             add(&s, S, t).await.unwrap();
         }
-        let ids: Vec<_> = s.todo(S).await.unwrap().tasks.iter().map(|t| t.id).collect();
+
+        let ids: Vec<_> = s
+            .todo(S)
+            .await
+            .unwrap()
+            .tasks
+            .iter()
+            .map(|t| t.id)
+            .collect();
         let ev = reorder(&s, S, &[ids[2]]).await.unwrap();
-        assert_eq!(ev, [Event::TasksReordered { order: vec![ids[2], ids[0], ids[1]] }]);
+        assert_eq!(
+            ev,
+            [Event::TasksReordered {
+                order: vec![ids[2], ids[0], ids[1]]
+            }]
+        );
     }
 }

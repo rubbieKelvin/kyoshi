@@ -17,8 +17,16 @@ fn pointer() -> Option<(i16, i16)> {
     if bounds.size.width < 1.0 || bounds.size.height < 1.0 {
         return None;
     }
-    let scale = |v: f64, origin: f64, size: f64| ((v - origin) / size * 1000.0).round().clamp(-1000.0, 2000.0) as i16;
-    return Some((scale(at.x, bounds.origin.x, bounds.size.width), scale(at.y, bounds.origin.y, bounds.size.height)));
+
+    let scale = |v: f64, origin: f64, size: f64| {
+        ((v - origin) / size * 1000.0)
+            .round()
+            .clamp(-1000.0, 2000.0) as i16
+    };
+    return Some((
+        scale(at.x, bounds.origin.x, bounds.size.width),
+        scale(at.y, bounds.origin.y, bounds.size.height),
+    ));
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -38,12 +46,15 @@ pub fn spawn(rt: &Runtime) {
                 _ = rt.shutdown.cancelled() => return,
                 _ = tick.tick() => {}
             }
+
             let Some((x, y)) = pointer() else {
                 continue;
             };
+
             if (x - last.0).abs() < MIN_STEP && (y - last.1).abs() < MIN_STEP {
                 continue;
             }
+
             last = (x, y);
             rt.bus.publish(Event::MascotCursor { x, y });
         }

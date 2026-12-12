@@ -205,6 +205,7 @@ impl BrbBackground {
             "fill" => "fill".into(),
             _ => "cover".into(),
         };
+
         self.dim_percent = self.dim_percent.min(90);
         return self;
     }
@@ -249,11 +250,13 @@ impl HudLayout {
                 out.push(w.normalized());
             }
         }
+
         for id in HudWidgetId::ALL {
             if seen.insert(id) {
                 out.push(HudWidgetConfig::default_for(id));
             }
         }
+
         self.widgets = out;
         return self;
     }
@@ -310,12 +313,20 @@ mod tests {
         assert_eq!(layout.brb_background.fit, "cover");
         assert_eq!(layout.brb_background.dim_percent, 90);
         assert_eq!(layout.widgets.len(), HudWidgetId::ALL.len());
-        let chat = layout.widgets.iter().find(|w| w.id == HudWidgetId::Chat).unwrap();
+        let chat = layout
+            .widgets
+            .iter()
+            .find(|w| w.id == HudWidgetId::Chat)
+            .unwrap();
         assert_eq!(chat.scale_percent, 50);
         assert_eq!(chat.font_size_px, Some(120));
         assert_eq!(chat.width_px, Some(120));
         assert_eq!(chat.max_height_px, Some(2160));
-        let todo = layout.widgets.iter().find(|w| w.id == HudWidgetId::Todo).unwrap();
+        let todo = layout
+            .widgets
+            .iter()
+            .find(|w| w.id == HudWidgetId::Todo)
+            .unwrap();
         assert_eq!(todo.scale_percent, 500);
     }
 

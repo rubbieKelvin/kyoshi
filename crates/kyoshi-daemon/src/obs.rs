@@ -4,8 +4,8 @@ use futures_util::StreamExt;
 use kyoshi_core::{CommandError, Event, ObsAction, ObsState, ObsStatus};
 use obws::Client;
 use obws::events::Event as ObsEvent;
-use obws::requests::scene_items::{Id, SetEnabled as SetItemEnabled};
 use obws::requests::filters::SetEnabled as SetFilterEnabled;
+use obws::requests::scene_items::{Id, SetEnabled as SetItemEnabled};
 use obws::responses::StatusCode;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -23,20 +23,35 @@ pub struct ObsBridge {
 }
 
 fn invalid(reason: impl Into<String>) -> CommandError {
-    return CommandError::Invalid { reason: reason.into() };
+    return CommandError::Invalid {
+        reason: reason.into(),
+    };
 }
 
 fn map_error(e: obws::error::Error) -> CommandError {
     return match e {
-        obws::error::Error::Api { code: StatusCode::ResourceNotFound, .. } => CommandError::NotFound,
+        obws::error::Error::Api {
+            code: StatusCode::ResourceNotFound,
+            ..
+        } => CommandError::NotFound,
         other => invalid(format!("OBS: {other}")),
     };
 }
 
 impl ObsBridge {
     pub fn new(enabled: bool) -> Self {
-        let status = if enabled { ObsStatus::Disconnected } else { ObsStatus::Disabled };
-        return Self { client: Arc::new(Mutex::new(None)), state: Arc::new(Mutex::new(ObsState { status, scene: None })) };
+        let status = if enabled {
+            ObsStatus::Disconnected
+        } else {
+            ObsStatus::Disabled
+        };
+        return Self {
+            client: Arc::new(Mutex::new(None)),
+            state: Arc::new(Mutex::new(ObsState {
+                status,
+                scene: None,
+            })),
+        };
     }
 
     pub fn state(&self) -> ObsState {
@@ -52,7 +67,11 @@ impl ObsBridge {
     }
 
     fn client(&self) -> Option<Arc<Client>> {
-        return self.client.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        return self
+            .client
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
     }
 
     fn set_client(&self, client: Option<Arc<Client>>) {
@@ -63,6 +82,7 @@ impl ObsBridge {
         let Some(client) = self.client() else {
             return Err(invalid("OBS is not connected"));
         };
+
         return execute(&client, action).await;
     }
 }
@@ -70,31 +90,68 @@ impl ObsBridge {
 async fn execute(client: &Client, action: &ObsAction) -> Result<(), CommandError> {
     match action {
         ObsAction::SwitchScene { scene } => {
-            return client.scenes().set_current_program_scene(scene.as_str()).await.map_err(map_error);
+            return client
+                .scenes()
+                .set_current_program_scene(scene.as_str())
+                .await
+                .map_err(map_error);
         }
-        ObsAction::SetSourceVisible { scene, source, visible } => {
+
+        ObsAction::SetSourceVisible {
+            scene,
+            source,
+            visible,
+        } => {
             let items = client.scene_items();
             let item_id = items
-                .id(Id { scene: scene.as_str().into(), source, search_offset: None })
+                .id(Id {
+                    scene: scene.as_str().into(),
+                    source,
+                    search_offset: None,
+                })
                 .await
                 .map_err(map_error)?;
             let enabled = match visible {
                 Some(v) => *v,
-                None => !items.enabled(scene.as_str().into(), item_id).await.map_err(map_error)?,
+                None => !items
+                    .enabled(scene.as_str().into(), item_id)
+                    .await
+                    .map_err(map_error)?,
             };
+
             return items
-                .set_enabled(SetItemEnabled { scene: scene.as_str().into(), item_id, enabled })
+                .set_enabled(SetItemEnabled {
+                    scene: scene.as_str().into(),
+                    item_id,
+                    enabled,
+                })
                 .await
                 .map_err(map_error);
         }
-        ObsAction::SetFilterEnabled { source, filter, enabled } => {
+
+        ObsAction::SetFilterEnabled {
+            source,
+            filter,
+            enabled,
+        } => {
             let filters = client.filters();
             let enabled = match enabled {
                 Some(v) => *v,
-                None => !filters.get(source.as_str().into(), filter).await.map_err(map_error)?.enabled,
+                None => {
+                    !filters
+                        .get(source.as_str().into(), filter)
+                        .await
+                        .map_err(map_error)?
+                        .enabled
+                }
             };
+
             return filters
-                .set_enabled(SetFilterEnabled { source: source.as_str().into(), filter, enabled })
+                .set_enabled(SetFilterEnabled {
+                    source: source.as_str().into(),
+                    filter,
+                    enabled,
+                })
                 .await
                 .map_err(map_error);
         }
@@ -116,10 +173,17 @@ enum SessionEnd {
 
 /// Follows scene changes and watches that the connection is alive. It also ends when the OBS settings
 /// or the password change, so the loop can reconnect with the new ones.
-async fn session(rt: &Runtime, client: &Client, used: &ObsConfig, settings: &mut watch::Receiver<u64>, links: &mut watch::Receiver<u64>) -> SessionEnd {
+async fn session(
+    rt: &Runtime,
+    client: &Client,
+    used: &ObsConfig,
+    settings: &mut watch::Receiver<u64>,
+    links: &mut watch::Receiver<u64>,
+) -> SessionEnd {
     let Ok(mut events) = client.events() else {
         return SessionEnd::Disconnected;
     };
+
     let mut health = tokio::time::interval(HEALTH_CHECK);
     health.tick().await;
     loop {
@@ -130,12 +194,14 @@ async fn session(rt: &Runtime, client: &Client, used: &ObsConfig, settings: &mut
                     return SessionEnd::Reconfigured;
                 }
             }
+
             _ = links.changed() => return SessionEnd::Reconfigured,
             ev = events.next() => match ev {
                 None => return SessionEnd::Disconnected,
                 Some(ObsEvent::CurrentProgramSceneChanged { id }) => {
                     publish(rt, rt.obs.update(|s| s.scene = Some(id.name)));
                 }
+
                 Some(ObsEvent::ServerStopping | ObsEvent::ExitStarted) => return SessionEnd::Disconnected,
                 Some(_) => {}
             },
@@ -160,21 +226,31 @@ pub fn spawn(rt: &Runtime) {
             let cfg = rt.cfg().obs.clone();
             if !cfg.enabled {
                 rt.obs.set_client(None);
-                publish(&rt, rt.obs.update(|s| (s.status, s.scene) = (ObsStatus::Disabled, None)));
+                publish(
+                    &rt,
+                    rt.obs
+                        .update(|s| (s.status, s.scene) = (ObsStatus::Disabled, None)),
+                );
                 tokio::select! {
                     _ = rt.shutdown.cancelled() => return,
                     _ = settings.changed() => {}
                     _ = links.changed() => {}
                 }
+
                 continue;
             }
+
             publish(&rt, rt.obs.update(|s| s.status = ObsStatus::Connecting));
             let password = rt.secrets.get(crate::auth::SECRET_OBS).ok().flatten();
-            let connect = tokio::time::timeout(CONNECT_TIMEOUT, Client::connect(&cfg.host, cfg.port, password.as_deref()));
+            let connect = tokio::time::timeout(
+                CONNECT_TIMEOUT,
+                Client::connect(&cfg.host, cfg.port, password.as_deref()),
+            );
             let connected = tokio::select! {
                 _ = rt.shutdown.cancelled() => return,
                 c = connect => c,
             };
+
             match connected {
                 Ok(Ok(client)) => {
                     let client = Arc::new(client);
@@ -185,31 +261,44 @@ pub fn spawn(rt: &Runtime) {
                             None
                         }
                     };
+
                     rt.obs.set_client(Some(client.clone()));
-                    publish(&rt, rt.obs.update(|s| (s.status, s.scene) = (ObsStatus::Connected, scene)));
+                    publish(
+                        &rt,
+                        rt.obs
+                            .update(|s| (s.status, s.scene) = (ObsStatus::Connected, scene)),
+                    );
                     tracing::info!(host = %cfg.host, port = cfg.port, "connected to OBS");
                     backoff = Duration::from_secs(1);
                     let end = session(&rt, &client, &cfg, &mut settings, &mut links).await;
                     rt.obs.set_client(None);
-                    publish(&rt, rt.obs.update(|s| (s.status, s.scene) = (ObsStatus::Disconnected, None)));
+                    publish(
+                        &rt,
+                        rt.obs
+                            .update(|s| (s.status, s.scene) = (ObsStatus::Disconnected, None)),
+                    );
                     match end {
                         SessionEnd::Shutdown => return,
                         SessionEnd::Reconfigured => continue,
                         SessionEnd::Disconnected => tracing::warn!("lost the connection to OBS"),
                     }
                 }
+
                 Ok(Err(e)) => {
                     publish(&rt, rt.obs.update(|s| s.status = ObsStatus::Disconnected));
                     tracing::debug!("OBS not reachable: {e}");
                 }
+
                 Err(_) => publish(&rt, rt.obs.update(|s| s.status = ObsStatus::Disconnected)),
             }
+
             tokio::select! {
                 _ = rt.shutdown.cancelled() => return,
                 _ = tokio::time::sleep(backoff) => {}
                 _ = settings.changed() => backoff = Duration::from_secs(1),
                 _ = links.changed() => backoff = Duration::from_secs(1),
             }
+
             backoff = (backoff * 2).min(MAX_BACKOFF);
         }
     });
@@ -284,6 +373,7 @@ mod tests {
                         Some(1) => {
                             let _ = ws.send(Message::Text(json!({"op": 2, "d": {"negotiatedRpcVersion": 1}}).to_string().into())).await;
                         }
+
                         Some(6) => {
                             let d = &v["d"];
                             let (kind, id, data) = (d["requestType"].as_str().unwrap(), d["requestId"].as_str().unwrap(), d["requestData"].clone());
@@ -301,6 +391,7 @@ mod tests {
                                     let _ = st.control.send(Control::Event(scene_event(&name)));
                                     reply(id, kind, true, 100, Value::Null)
                                 }
+
                                 "GetSceneItemId" if found_item => reply(id, kind, true, 100, json!({"sceneItemId": 7})),
                                 "GetSceneItemId" => reply(id, kind, false, 600, Value::Null),
                                 "GetSceneItemEnabled" => reply(id, kind, true, 100, json!({"sceneItemEnabled": *st.item_enabled.lock().unwrap()})),
@@ -308,6 +399,7 @@ mod tests {
                                     *st.item_enabled.lock().unwrap() = data["sceneItemEnabled"].as_bool().unwrap();
                                     reply(id, kind, true, 100, Value::Null)
                                 }
+
                                 "GetSourceFilter" if data["filterName"] == "Blur" => reply(id, kind, true, 100, json!({
                                     "filterEnabled": *st.filter_enabled.lock().unwrap(), "filterIndex": 0, "filterKind": "blur", "filterSettings": {}})),
                                 "GetSourceFilter" => reply(id, kind, false, 600, Value::Null),
@@ -315,11 +407,14 @@ mod tests {
                                     *st.filter_enabled.lock().unwrap() = data["filterEnabled"].as_bool().unwrap();
                                     reply(id, kind, true, 100, Value::Null)
                                 }
+
                                 "SetSourceFilterEnabled" => reply(id, kind, false, 600, Value::Null),
                                 _ => reply(id, kind, false, 204, Value::Null),
                             };
+
                             let _ = ws.send(out).await;
                         }
+
                         _ => {}
                     }
                 }
@@ -336,10 +431,16 @@ mod tests {
             scene: Arc::new(Mutex::new("Main".into())),
             control: control.clone(),
         };
+
         async fn upgrade(ws: WebSocketUpgrade, State(st): State<MockState>) -> Response {
-            return ws.protocols(["obswebsocket.json"]).on_upgrade(move |s| socket(s, st));
+            return ws
+                .protocols(["obswebsocket.json"])
+                .on_upgrade(move |s| socket(s, st));
         }
-        let app = Router::new().route("/", get(upgrade)).with_state(st.clone());
+
+        let app = Router::new()
+            .route("/", get(upgrade))
+            .with_state(st.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -354,7 +455,14 @@ mod tests {
     }
 
     async fn connected(mock: &Mock, config: Config) -> Runtime {
-        let config = Config { obs: ObsConfig { enabled: true, port: mock.port, ..Default::default() }, ..config };
+        let config = Config {
+            obs: ObsConfig {
+                enabled: true,
+                port: mock.port,
+                ..Default::default()
+            },
+            ..config
+        };
         let rt = Runtime::new(config, Storage::open_memory().await.unwrap());
         spawn(&rt);
         wait_for(&rt, ObsStatus::Connected).await;
@@ -366,39 +474,77 @@ mod tests {
             if rt.obs.state().status == status {
                 return;
             }
+
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        panic!("OBS status never became {status:?}; is {:?}", rt.obs.state());
+
+        panic!(
+            "OBS status never became {status:?}; is {:?}",
+            rt.obs.state()
+        );
     }
 
     fn requests(mock: &Mock, kind: &str) -> Vec<Value> {
-        return mock.requests.lock().unwrap().iter().filter(|(k, _)| k == kind).map(|(_, d)| d.clone()).collect();
+        return mock
+            .requests
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(k, _)| k == kind)
+            .map(|(_, d)| d.clone())
+            .collect();
     }
 
     #[tokio::test]
     async fn disabled_by_default_and_reports_it() {
         let rt = Runtime::new(Config::default(), Storage::open_memory().await.unwrap());
-        assert_eq!(rt.obs.state(), ObsState { status: ObsStatus::Disabled, scene: None });
+        assert_eq!(
+            rt.obs.state(),
+            ObsState {
+                status: ObsStatus::Disabled,
+                scene: None
+            }
+        );
         let action = ObsAction::SwitchScene { scene: "x".into() };
-        assert!(matches!(rt.obs.run(&action).await, Err(CommandError::Invalid { .. })));
+        assert!(matches!(
+            rt.obs.run(&action).await,
+            Err(CommandError::Invalid { .. })
+        ));
     }
 
     #[tokio::test]
     async fn connects_reports_status_and_the_current_scene() {
         let m = mock().await;
-        let config = Config { obs: ObsConfig { enabled: true, port: m.port, ..Default::default() }, ..Config::default() };
+        let config = Config {
+            obs: ObsConfig {
+                enabled: true,
+                port: m.port,
+                ..Default::default()
+            },
+            ..Config::default()
+        };
         let rt = Runtime::new(config, Storage::open_memory().await.unwrap());
         let mut sub = rt.bus.subscribe();
         spawn(&rt);
         wait_for(&rt, ObsStatus::Connected).await;
-        assert_eq!(rt.obs.state(), ObsState { status: ObsStatus::Connected, scene: Some("Main".into()) });
+        assert_eq!(
+            rt.obs.state(),
+            ObsState {
+                status: ObsStatus::Connected,
+                scene: Some("Main".into())
+            }
+        );
 
         let mut statuses = Vec::new();
         while let Ok(Event::ObsChanged { state }) = sub.try_recv() {
             statuses.push(state.status);
         }
+
         assert_eq!(statuses, [ObsStatus::Connecting, ObsStatus::Connected]);
-        assert_eq!(rt.snapshot().await.unwrap().obs.status, ObsStatus::Connected);
+        assert_eq!(
+            rt.snapshot().await.unwrap().obs.status,
+            ObsStatus::Connected
+        );
         rt.shutdown.cancel();
     }
 
@@ -406,15 +552,29 @@ mod tests {
     async fn switching_scene_updates_obs_and_our_view_of_it() {
         let m = mock().await;
         let rt = connected(&m, Config::default()).await;
-        rt.obs.run(&ObsAction::SwitchScene { scene: "BRB".into() }).await.unwrap();
-        assert_eq!(requests(&m, "SetCurrentProgramScene")[0]["sceneName"], "BRB");
+        rt.obs
+            .run(&ObsAction::SwitchScene {
+                scene: "BRB".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(
+            requests(&m, "SetCurrentProgramScene")[0]["sceneName"],
+            "BRB"
+        );
         for _ in 0..50 {
             if rt.obs.state().scene.as_deref() == Some("BRB") {
                 break;
             }
+
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        assert_eq!(rt.obs.state().scene.as_deref(), Some("BRB"), "follows the scene-change event");
+
+        assert_eq!(
+            rt.obs.state().scene.as_deref(),
+            Some("BRB"),
+            "follows the scene-change event"
+        );
 
         // A change made in OBS itself is picked up too.
         *m.scene.lock().unwrap() = "Main".into();
@@ -423,8 +583,10 @@ mod tests {
             if rt.obs.state().scene.as_deref() == Some("Main") {
                 break;
             }
+
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+
         assert_eq!(rt.obs.state().scene.as_deref(), Some("Main"));
         rt.shutdown.cancel();
     }
@@ -433,7 +595,11 @@ mod tests {
     async fn source_visibility_can_be_set_or_toggled() {
         let m = mock().await;
         let rt = connected(&m, Config::default()).await;
-        let act = |visible| ObsAction::SetSourceVisible { scene: "Main".into(), source: "Webcam".into(), visible };
+        let act = |visible| ObsAction::SetSourceVisible {
+            scene: "Main".into(),
+            source: "Webcam".into(),
+            visible,
+        };
 
         rt.obs.run(&act(None)).await.unwrap();
         assert!(!*m.item_enabled.lock().unwrap(), "toggle flips it off");
@@ -450,7 +616,11 @@ mod tests {
     async fn filters_can_be_enabled_disabled_or_toggled() {
         let m = mock().await;
         let rt = connected(&m, Config::default()).await;
-        let act = |enabled| ObsAction::SetFilterEnabled { source: "Webcam".into(), filter: "Blur".into(), enabled };
+        let act = |enabled| ObsAction::SetFilterEnabled {
+            source: "Webcam".into(),
+            filter: "Blur".into(),
+            enabled,
+        };
         rt.obs.run(&act(Some(true))).await.unwrap();
         assert!(*m.filter_enabled.lock().unwrap());
         rt.obs.run(&act(None)).await.unwrap();
@@ -462,9 +632,17 @@ mod tests {
     async fn missing_things_in_obs_are_not_found() {
         let m = mock().await;
         let rt = connected(&m, Config::default()).await;
-        let no_item = ObsAction::SetSourceVisible { scene: "Main".into(), source: "Nope".into(), visible: None };
+        let no_item = ObsAction::SetSourceVisible {
+            scene: "Main".into(),
+            source: "Nope".into(),
+            visible: None,
+        };
         assert_eq!(rt.obs.run(&no_item).await, Err(CommandError::NotFound));
-        let no_filter = ObsAction::SetFilterEnabled { source: "Webcam".into(), filter: "Nope".into(), enabled: Some(true) };
+        let no_filter = ObsAction::SetFilterEnabled {
+            source: "Webcam".into(),
+            filter: "Nope".into(),
+            enabled: Some(true),
+        };
         assert_eq!(rt.obs.run(&no_filter).await, Err(CommandError::NotFound));
         rt.shutdown.cancel();
     }
@@ -476,8 +654,13 @@ mod tests {
         m.control.send(Control::Kick).unwrap();
         wait_for(&rt, ObsStatus::Disconnected).await;
         assert_eq!(rt.obs.state().scene, None);
-        let action = ObsAction::SwitchScene { scene: "BRB".into() };
-        assert!(matches!(rt.obs.run(&action).await, Err(CommandError::Invalid { .. })), "no calls while disconnected");
+        let action = ObsAction::SwitchScene {
+            scene: "BRB".into(),
+        };
+        assert!(
+            matches!(rt.obs.run(&action).await, Err(CommandError::Invalid { .. })),
+            "no calls while disconnected"
+        );
         wait_for(&rt, ObsStatus::Connected).await;
         rt.obs.run(&action).await.unwrap();
         rt.shutdown.cancel();
@@ -487,8 +670,8 @@ mod tests {
     async fn custom_commands_run_their_obs_and_reply_actions_in_order() {
         use crate::commands::{Builtin, Effect, effects};
         use crate::config::CustomCommand;
-        use kyoshi_core::CommandAction as CustomAction;
         use crate::router::Run;
+        use kyoshi_core::CommandAction as CustomAction;
         let m = mock().await;
         let config = Config {
             custom_commands: vec![CustomCommand {
@@ -498,19 +681,44 @@ mod tests {
                 user_cooldown_secs: 0,
                 global_cooldown_secs: 10,
                 actions: vec![
-                    CustomAction::SwitchScene { scene: "BRB".into() },
-                    CustomAction::SetSourceVisible { scene: "Main".into(), source: "Webcam".into(), visible: Some(false) },
-                    CustomAction::SetFilterEnabled { source: "Webcam".into(), filter: "Missing".into(), enabled: Some(true) },
-                    CustomAction::Reply { text: "Be right back!".into() },
+                    CustomAction::SwitchScene {
+                        scene: "BRB".into(),
+                    },
+                    CustomAction::SetSourceVisible {
+                        scene: "Main".into(),
+                        source: "Webcam".into(),
+                        visible: Some(false),
+                    },
+                    CustomAction::SetFilterEnabled {
+                        source: "Webcam".into(),
+                        filter: "Missing".into(),
+                        enabled: Some(true),
+                    },
+                    CustomAction::Reply {
+                        text: "Be right back!".into(),
+                    },
                 ],
             }],
             ..Config::default()
         };
+
         let rt = connected(&m, config).await;
-        let run = Run { name: "brb".into(), action: Builtin::Custom(0), args: String::new(), user: "u".into() };
+        let run = Run {
+            name: "brb".into(),
+            action: Builtin::Custom(0),
+            args: String::new(),
+            user: "u".into(),
+        };
         let out = effects(&rt, "", &run).await;
-        assert_eq!(out, [Effect::Reply("Be right back!".into())], "a failing OBS action doesn't stop the reply");
-        assert_eq!(requests(&m, "SetCurrentProgramScene")[0]["sceneName"], "BRB");
+        assert_eq!(
+            out,
+            [Effect::Reply("Be right back!".into())],
+            "a failing OBS action doesn't stop the reply"
+        );
+        assert_eq!(
+            requests(&m, "SetCurrentProgramScene")[0]["sceneName"],
+            "BRB"
+        );
         assert!(!*m.item_enabled.lock().unwrap());
         rt.shutdown.cancel();
     }

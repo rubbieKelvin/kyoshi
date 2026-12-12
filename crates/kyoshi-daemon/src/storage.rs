@@ -3,6 +3,7 @@ use kyoshi_core::{
     ScreenSnapshotInfo, SessionId, SessionInfo, SessionSource, SessionStatus, Task, TaskId,
     TodoList,
 };
+
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions};
 use sqlx::{Row, SqlitePool};
 use std::path::Path;
@@ -81,6 +82,7 @@ impl Storage {
         let Some(row) = sqlx::query(&sql).fetch_optional(&self.pool).await? else {
             return Ok(None);
         };
+
         return Ok(Some(self.with_sources(session_row(&row)).await?));
     }
 
@@ -96,6 +98,7 @@ impl Storage {
         else {
             return Ok(None);
         };
+
         return Ok(Some(self.with_sources(session_row(&row)).await?));
     }
 
@@ -290,6 +293,7 @@ impl Storage {
                 recap: r.get("recap"),
             });
         }
+
         return Ok(out);
     }
 
@@ -443,6 +447,7 @@ impl Storage {
         if terms.is_empty() {
             return Ok(Vec::new());
         }
+
         let rows = sqlx::query(
             "SELECT t.id, t.session_id, t.at_ms, t.text FROM transcript_fts f JOIN transcript t ON t.id = f.rowid
              WHERE transcript_fts MATCH ? AND (? IS NULL OR t.session_id = ?) ORDER BY f.rank LIMIT ?",
@@ -600,6 +605,7 @@ impl Storage {
                 highlighted: row.get("highlighted"),
             });
         }
+
         return Ok(out);
     }
 
@@ -641,6 +647,7 @@ impl Storage {
         if self.active_task(session).await? == Some(task) {
             self.set_active_task(session, None).await?;
         }
+
         return Ok(res.rows_affected() > 0);
     }
 
@@ -655,6 +662,7 @@ impl Storage {
                 .execute(&mut *tx)
                 .await?;
         }
+
         let base = order.len() as i64;
         sqlx::query("UPDATE tasks SET position = position + ? WHERE session_id = ? AND id NOT IN (SELECT value FROM json_each(?))")
             .bind(base)
@@ -923,6 +931,7 @@ impl Storage {
                 .await?
             }
         };
+
         let mut pruned: Vec<SessionId> = rows
             .into_iter()
             .map(|r| SessionId(r.get::<i64, _>("session_id") as u64))
@@ -1051,6 +1060,7 @@ impl Storage {
                     .execute(&self.pool)
                     .await?;
             }
+
             None => {
                 sqlx::query("DELETE FROM state WHERE key = ?")
                     .bind(key)
@@ -1058,6 +1068,7 @@ impl Storage {
                     .await?;
             }
         }
+
         return Ok(());
     }
 }
@@ -1374,6 +1385,7 @@ mod tests {
                 .await
                 .expect("FTS syntax in the query must not error");
         }
+
         assert!(
             s.search_transcript("   ", None, 10)
                 .await
@@ -1393,6 +1405,7 @@ mod tests {
             input_miss: 2,
             output: 3,
         };
+
         s.add_summary(&stored).await.unwrap();
         assert_eq!(s.summaries(A, "rolling").await.unwrap(), [stored]);
         assert_eq!(s.summary_usage(A).await.unwrap(), (1, 2, 3));
@@ -1448,6 +1461,7 @@ mod session_tests {
             title: Some("T".into()),
             linked_at_ms: 100,
         };
+
         assert!(s.add_session_source(first.id, &src).await.unwrap());
         assert!(
             !s.add_session_source(first.id, &src).await.unwrap(),

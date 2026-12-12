@@ -33,10 +33,7 @@ pub enum CtlCommand {
         text: Vec<String>,
     },
     /// Inject a new member announcement.
-    Member {
-        name: String,
-        level: Option<String>,
-    },
+    Member { name: String, level: Option<String> },
     /// Inject a member milestone announcement.
     Milestone {
         name: String,
@@ -315,7 +312,9 @@ pub enum CmdCommand {
         text: Vec<String>,
     },
     /// Delete a custom command.
-    Rm { name: String },
+    Rm {
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
@@ -363,10 +362,16 @@ pub enum TodoCommand {
         text: Vec<String>,
     },
     /// Complete a task (defaults to the active task).
-    Done { id: Option<u64> },
-    Rm { id: u64 },
+    Done {
+        id: Option<u64>,
+    },
+    Rm {
+        id: u64,
+    },
     /// Set the active task (`<id>` or `none`).
-    Active { target: String },
+    Active {
+        target: String,
+    },
 }
 
 #[derive(Copy, Clone, ValueEnum)]
@@ -426,6 +431,7 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                         LogLevelArg::Info => LogLevel::Info,
                         LogLevelArg::Debug => LogLevel::Debug,
                     };
+
                     LogQuery::DaemonLog {
                         from_ms: None,
                         to_ms: None,
@@ -434,14 +440,17 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                     }
                 }
             };
+
             println!("{}", serde_json::to_string_pretty(&client.ask(query)?)?);
         }
+
         CtlCommand::Session { command: None } => {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&snapshot(&mut client)?.session.info)?
             );
         }
+
         CtlCommand::Session { command: Some(sub) } => match sub {
             SessionCommand::Start => client.call(Command::StartSession)?,
             SessionCommand::End => client.call(Command::EndSession)?,
@@ -467,6 +476,7 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
         CtlCommand::Status => {
             println!("{}", serde_json::to_string_pretty(&snapshot(&mut client)?)?);
         }
+
         CtlCommand::Watch => loop {
             let msg = client.next_message()?;
             println!("{}", serde_json::to_string(&msg)?);
@@ -479,6 +489,7 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 kind: MessageKind::Text,
             })?;
         }
+
         CtlCommand::Superchat {
             name,
             usd,
@@ -491,6 +502,7 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 amount_display: format!("${usd:.2}"),
                 tier,
             };
+
             client.call(Command::SimulateChat {
                 name,
                 role: Role::Everyone,
@@ -498,6 +510,7 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 kind,
             })?;
         }
+
         CtlCommand::Member { name, level } => {
             let kind = MessageKind::NewMember { level };
             client.call(Command::SimulateChat {
@@ -507,11 +520,13 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 kind,
             })?;
         }
+
         CtlCommand::Milestone { name, months, text } => {
             let kind = MessageKind::MemberMilestone {
                 level: None,
                 months,
             };
+
             client.call(Command::SimulateChat {
                 name,
                 role: Role::Member,
@@ -519,6 +534,7 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 kind,
             })?;
         }
+
         CtlCommand::Gift { name, count } => {
             let kind = MessageKind::MembershipGift { count };
             client.call(Command::SimulateChat {
@@ -528,21 +544,25 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 kind,
             })?;
         }
+
         CtlCommand::Notice { command } => match command {
             NoticeCommand::Add { mode, secs, text } => {
                 let mode = match mode {
                     NoticeModeArg::Scroll => NoticeMode::Scroll,
                     NoticeModeArg::Static => NoticeMode::Static,
                 };
+
                 client.call(Command::AddNotice {
                     text: text.join(" "),
                     mode,
                     duration_secs: (secs > 0).then_some(secs),
                 })?;
             }
+
             NoticeCommand::Rm { id } => {
                 client.call(Command::RemoveNotice { id: NoticeId(id) })?;
             }
+
             NoticeCommand::Clear => client.call(Command::ClearNotices)?,
         },
         CtlCommand::Mascot { action } => {
@@ -565,8 +585,10 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                     action: MascotAction::Sleep,
                 },
             };
+
             client.call(command)?;
         }
+
         CtlCommand::Obs { command } => match command {
             ObsCommand::Scene { name } => {
                 client.call(Command::Obs {
@@ -575,6 +597,7 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                     },
                 })?;
             }
+
             ObsCommand::Source {
                 scene,
                 source,
@@ -589,6 +612,7 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                     },
                 })?;
             }
+
             ObsCommand::Filter {
                 source,
                 filter,
@@ -611,6 +635,7 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 } else {
                     ""
                 };
+
                 let changed = if i.customised { "*" } else { " " };
                 let editable = if i.editable { "" } else { "  [read-only]" };
                 println!(
@@ -620,6 +645,7 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 );
             }
         }
+
         CtlCommand::Set { key, value } => {
             let text = value.join(" ");
             let info = snapshot(&mut client)?
@@ -633,21 +659,27 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                     "false" | "off" | "no" => false,
                     _ => fail("use true or false"),
                 }),
-                SettingKind::Int { .. } => {
-                    SettingValue::Int(text.parse().unwrap_or_else(|_| fail("expected a whole number")))
-                }
+                SettingKind::Int { .. } => SettingValue::Int(
+                    text.parse()
+                        .unwrap_or_else(|_| fail("expected a whole number")),
+                ),
+
                 SettingKind::Float { .. } => {
                     SettingValue::Float(text.parse().unwrap_or_else(|_| fail("expected a number")))
                 }
+
                 SettingKind::Text | SettingKind::Choice { .. } => SettingValue::Text(text),
             };
+
             client.call(Command::SetSetting { key, value: parsed })?;
         }
+
         CtlCommand::Reset { key } => client.call(Command::ResetSetting { key })?,
         CtlCommand::Secret { command } => match command {
             SecretCommand::Clear { which } => {
                 client.call(Command::ClearSecret { kind: which.into() })?;
             }
+
             SecretCommand::Set { which } => {
                 let mut value = String::new();
                 std::io::stdin()
@@ -664,11 +696,13 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 account: who.into(),
             })?;
         }
+
         CtlCommand::Signout { who } => {
             client.call(Command::SignOut {
                 account: who.into(),
             })?;
         }
+
         CtlCommand::Auth => {
             let s = snapshot(&mut client)?;
             println!(
@@ -685,20 +719,15 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 "google client secret stored: {}",
                 s.secrets.google_client_secret
             );
-            println!(
-                "obs password stored:         {}",
-                s.secrets.obs_password
-            );
-            println!(
-                "deepseek key stored:         {}",
-                s.secrets.deepseek_key
-            );
+            println!("obs password stored:         {}", s.secrets.obs_password);
+            println!("deepseek key stored:         {}", s.secrets.deepseek_key);
             println!(
                 "youtube: {:?} {}",
                 s.youtube.status,
                 s.youtube.detail.unwrap_or_default()
             );
         }
+
         CtlCommand::Connect => client.call(Command::ConnectYoutube)?,
         CtlCommand::Disconnect => client.call(Command::DisconnectYoutube)?,
         CtlCommand::Health { command } => match command {
@@ -722,12 +751,14 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                     } else {
                         format!("  aliases: {}", c.aliases.join(", "))
                     };
+
                     println!(
                         "[{mark}] !{:<14} {:<10?} user {:>3}s  global {:>3}s{aliases}{kind}",
                         c.name, c.permission, c.user_cooldown_secs, c.global_cooldown_secs
                     );
                 }
             }
+
             CmdCommand::Set { args } => {
                 let is_setting = |t: &str| matches!(t, "on" | "off") || t.contains('=');
                 let name = args
@@ -745,10 +776,12 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                             patch.user_cooldown_secs =
                                 Some(v.parse().unwrap_or_else(|_| fail("user= needs seconds")));
                         }
+
                         Some(("global", v)) => {
                             patch.global_cooldown_secs =
                                 Some(v.parse().unwrap_or_else(|_| fail("global= needs seconds")));
                         }
+
                         Some(("aliases", v)) => {
                             patch.aliases = Some(
                                 v.split(',')
@@ -757,14 +790,18 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                                     .collect(),
                             );
                         }
+
                         Some((k, _)) => fail(&format!("unknown setting: {k}")),
                     }
                 }
+
                 if name.is_empty() {
                     fail("command name is required");
                 }
+
                 client.call(Command::UpdateCommand { name, patch })?;
             }
+
             CmdCommand::Add { name, role, text } => {
                 let spec = CustomCommandSpec {
                     name,
@@ -776,8 +813,10 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                         text: text.join(" "),
                     }],
                 };
+
                 client.call(Command::AddCustomCommand { spec })?;
             }
+
             CmdCommand::Rm { name } => client.call(Command::DeleteCustomCommand { name })?,
         },
         CtlCommand::Pomo { action } => {
@@ -787,8 +826,10 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 PomoArg::Skip => PomodoroAction::Skip,
                 PomoArg::Reset => PomodoroAction::Reset,
             };
+
             client.call(Command::Pomodoro { action })?;
         }
+
         CtlCommand::Todo { command } => match command {
             TodoCommand::List => {
                 let todo = snapshot(&mut client)?.session.todo;
@@ -800,9 +841,11 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                     } else {
                         " "
                     };
+
                     println!("[{mark}] {:>3}  {}", t.id.0, t.title);
                 }
             }
+
             TodoCommand::Add { text } => client.call(Command::AddTask {
                 title: text.join(" "),
             })?,
@@ -810,24 +853,27 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 let Some(id) = snapshot(&mut client)?.session.todo.active else {
                     fail("no active task");
                 };
+
                 client.call(Command::CompleteTask { id })?;
             }
+
             TodoCommand::Done { id: Some(id) } => {
                 client.call(Command::CompleteTask { id: TaskId(id) })?;
             }
+
             TodoCommand::Rm { id } => {
                 client.call(Command::RemoveTask { id: TaskId(id) })?;
             }
+
             TodoCommand::Active { target } => {
                 let id = if target == "none" {
                     None
                 } else {
-                    Some(TaskId(
-                        target
-                            .parse()
-                            .unwrap_or_else(|_| fail("expected a numeric task id or `none`")),
-                    ))
+                    Some(TaskId(target.parse().unwrap_or_else(|_| {
+                        fail("expected a numeric task id or `none`")
+                    })))
                 };
+
                 client.call(Command::SetActiveTask { id })?;
             }
         },
@@ -840,12 +886,15 @@ fn run(config: &Config, cmd: CtlCommand) -> Result<(), ClientError> {
                 ChatActionArg::Pin => ModerationAction::Pin,
                 ChatActionArg::Unpin => ModerationAction::Unpin,
             };
+
             client.call(Command::Moderate { message_id, action })?;
         }
+
         CtlCommand::Filter { words } => {
             client.call(Command::SetWordFilter { words })?;
         }
     }
+
     return Ok(());
 }
 
@@ -861,8 +910,10 @@ pub fn main(config: &Config, command: CtlCommand) {
                     config.socket_path.display()
                 );
             }
+
             other => eprintln!("error: {other}"),
         }
+
         std::process::exit(1);
     }
 }

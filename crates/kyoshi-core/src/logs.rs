@@ -21,8 +21,13 @@ pub enum LogQuery {
     /// Every session, newest first, with what was recorded in it.
     Sessions,
     /// A session's chat, oldest first: the newest `limit` messages.
-    Chat { session: SessionId, limit: u32 },
-    Tasks { session: SessionId },
+    Chat {
+        session: SessionId,
+        limit: u32,
+    },
+    Tasks {
+        session: SessionId,
+    },
     /// Searches the voice log when `search` is set, else lists it, oldest first.
     /// `before` paginates backwards by segment id when `search` is None.
     Transcript {
@@ -32,10 +37,20 @@ pub enum LogQuery {
         #[serde(default)]
         before: Option<i64>,
     },
-    Summaries { session: Option<SessionId> },
-    CommandHistory { session: Option<SessionId>, limit: u32 },
+    Summaries {
+        session: Option<SessionId>,
+    },
+    CommandHistory {
+        session: Option<SessionId>,
+        limit: u32,
+    },
     /// The newest lines of kyoshid's own log, oldest first.
-    DaemonLog { from_ms: Option<i64>, to_ms: Option<i64>, min_level: LogLevel, limit: u32 },
+    DaemonLog {
+        from_ms: Option<i64>,
+        to_ms: Option<i64>,
+        min_level: LogLevel,
+        limit: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -77,11 +92,27 @@ pub struct DaemonLine {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum LogResult {
-    Sessions { sessions: Vec<SessionSummary> },
-    Chat { session: SessionId, entries: Vec<ChatEntry> },
-    Tasks { session: SessionId, todo: TodoList },
-    Transcript { lines: Vec<TranscriptLine> },
-    Summaries { lines: Vec<SummaryLine> },
-    CommandHistory { lines: Vec<CommandLine> },
-    DaemonLog { lines: Vec<DaemonLine> },
+    Sessions {
+        sessions: Vec<SessionSummary>,
+    },
+    Chat {
+        session: SessionId,
+        entries: Vec<ChatEntry>,
+    },
+    Tasks {
+        session: SessionId,
+        todo: TodoList,
+    },
+    Transcript {
+        lines: Vec<TranscriptLine>,
+    },
+    Summaries {
+        lines: Vec<SummaryLine>,
+    },
+    CommandHistory {
+        lines: Vec<CommandLine>,
+    },
+    DaemonLog {
+        lines: Vec<DaemonLine>,
+    },
 }

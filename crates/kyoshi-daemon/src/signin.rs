@@ -5,6 +5,7 @@ use crate::auth::{
     self, Account, KeychainTokenSource, SECRET_CLIENT, SECRET_DEEPSEEK, SECRET_OBS, SECRET_VISION,
     SecretStore, TokenSource,
 };
+
 use crate::bus::EventBus;
 use crate::quota::COST_LIST;
 use crate::runtime::Runtime;
@@ -13,6 +14,7 @@ use kyoshi_core::{
     AuthAccount, AuthEntry, AuthState, CommandError, Event, Secret, SecretKind, SecretsState,
     SignInStatus,
 };
+
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -70,6 +72,7 @@ impl AuthService {
             f(s.entry_mut(account));
             (*s != before).then(|| s.clone())
         };
+
         if let Some(auth) = changed {
             self.bus.publish(Event::AuthChanged { auth });
         }
@@ -94,6 +97,7 @@ impl AuthService {
                 } else {
                     SignInStatus::SignedOut
                 };
+
                 e.channel = signed_in.then_some(channel).flatten();
                 e.detail = None;
             });
@@ -111,10 +115,12 @@ impl AuthService {
         {
             old.cancel();
         }
+
         self.update(account, |e| {
             e.status = SignInStatus::SigningIn;
             e.detail = Some("Finish signing in in your browser".into());
         });
+
         return token;
     }
 
@@ -130,6 +136,7 @@ impl AuthService {
         if run.is_cancelled() {
             return;
         }
+
         match outcome {
             Ok(channel) => {
                 let _ = storage
@@ -143,6 +150,7 @@ impl AuthService {
                     }
                 });
             }
+
             Err(reason) => self.update(account, |e| {
                 *e = AuthEntry {
                     status: SignInStatus::Failed,
@@ -162,6 +170,7 @@ impl AuthService {
         {
             run.cancel();
         }
+
         let _ = storage
             .set_account_channel(channel_key(account), None)
             .await;
@@ -185,6 +194,7 @@ pub fn set_secret(rt: &Runtime, kind: SecretKind, value: Secret) -> Result<(), C
     if text.trim().is_empty() {
         return Err(invalid("a secret can't be empty; use Clear to remove it"));
     }
+
     rt.secrets
         .set(secret_name(kind), text.trim())
         .map_err(|e| invalid(format!("saving to the Keychain: {e}")))?;
@@ -222,9 +232,11 @@ pub fn sign_in(rt: &Runtime, account: AuthAccount) -> Result<(), CommandError> {
     else {
         return Err(invalid("Enter the Google client ID first"));
     };
+
     let Some(client_secret) = rt.secrets.get(SECRET_CLIENT).ok().flatten() else {
         return Err(invalid("Enter the Google client secret first"));
     };
+
     let run = rt.auth.begin(account);
     let rt = rt.clone();
     rt.clone().tasks.spawn(async move {
@@ -233,16 +245,20 @@ pub fn sign_in(rt: &Runtime, account: AuthAccount) -> Result<(), CommandError> {
             auth::login(&*rt.secrets, &client_id, &client_secret, who).await.map_err(|e| e.to_string())?;
             return channel_name(&rt, &client_id, who).await.map_err(|e| format!("signed in, but could not read the channel: {e}"));
         };
+
         let outcome = tokio::select! {
             _ = run.cancelled() => Err("Sign-in was cancelled".to_string()),
             r = tokio::time::timeout(SIGN_IN_TIMEOUT, flow) => r.unwrap_or_else(|_| Err("Timed out waiting for Google".to_string())),
         };
+
         if let Err(e) = &outcome {
             tracing::warn!("sign-in for {account:?} did not complete: {e}");
         }
+
         rt.auth.finish(account, &run, outcome, &rt.storage).await;
         rt.poke_links();
     });
+
     return Ok(());
 }
 
@@ -281,6 +297,7 @@ mod tests {
                 out.push(auth);
             }
         }
+
         return out;
     }
 

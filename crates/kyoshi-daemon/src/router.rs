@@ -62,6 +62,7 @@ impl<A> Slot<A> {
         let Some(last) = self.last_global else {
             return Duration::ZERO;
         };
+
         return (last + self.def.global_cooldown).saturating_duration_since(now);
     }
 }
@@ -79,6 +80,7 @@ pub fn parse(text: &str) -> Option<(String, &str)> {
     if name.is_empty() {
         return None;
     }
+
     return Some((name.to_lowercase(), args.trim()));
 }
 
@@ -92,12 +94,23 @@ impl<A: Clone> Router<A> {
             def.aliases = def.aliases.iter().map(|a| a.to_lowercase()).collect();
             for n in std::iter::once(&def.name).chain(def.aliases.iter()) {
                 if names.insert((n.clone(), def.sub.clone()), i).is_some() {
-                    let shown = if def.sub.is_some() { format!("{n} {}", def.sub.clone().unwrap_or_default()) } else { n.clone() };
+                    let shown = if def.sub.is_some() {
+                        format!("{n} {}", def.sub.clone().unwrap_or_default())
+                    } else {
+                        n.clone()
+                    };
                     return Err(RouterError::Duplicate(shown));
                 }
             }
-            slots.push(Slot { def, last_global: None, last_user: HashMap::new(), queue: VecDeque::new() });
+
+            slots.push(Slot {
+                def,
+                last_global: None,
+                last_user: HashMap::new(),
+                queue: VecDeque::new(),
+            });
         }
+
         return Ok(Self { slots, names });
     }
 
@@ -109,6 +122,7 @@ impl<A: Clone> Router<A> {
         let Some((name, args)) = parse(text) else {
             return Outcome::Unknown;
         };
+
         let (first, rest) = args.split_once(char::is_whitespace).unwrap_or((args, ""));
         let (i, args) = match self.names.get(&(name.clone(), Some(first.to_lowercase()))) {
             Some(&i) if !first.is_empty() => (i, rest.trim()),
@@ -117,10 +131,12 @@ impl<A: Clone> Router<A> {
                 None => return Outcome::Unknown,
             },
         };
+
         let slot = &mut self.slots[i];
         if role < slot.def.permission {
             return Outcome::Denied;
         }
+
         if let Some(last) = slot.last_user.get(user) {
             let wait = (*last + slot.def.user_cooldown).saturating_duration_since(now);
             if !wait.is_zero() {
@@ -128,22 +144,32 @@ impl<A: Clone> Router<A> {
             }
         }
 
-        let run = Run { name: slot.def.full_name(), action: slot.def.action.clone(), args: args.to_string(), user: user.to_string() };
+        let run = Run {
+            name: slot.def.full_name(),
+            action: slot.def.action.clone(),
+            args: args.to_string(),
+            user: user.to_string(),
+        };
         let wait = slot.global_wait(now);
         if wait.is_zero() && slot.queue.is_empty() {
             slot.last_global = Some(now);
             slot.last_user.insert(user.to_string(), now);
             return Outcome::Run(run);
         }
+
         if slot.def.queue_cap == 0 {
             return Outcome::GlobalCooldown(wait);
         }
+
         if slot.queue.len() >= slot.def.queue_cap {
             return Outcome::QueueFull;
         }
+
         slot.queue.push_back(run);
         slot.last_user.insert(user.to_string(), now);
-        return Outcome::Queued { position: slot.queue.len() };
+        return Outcome::Queued {
+            position: slot.queue.len(),
+        };
     }
 
     /// Releases at most one queued invocation per command whose global cooldown has passed.
@@ -151,12 +177,14 @@ impl<A: Clone> Router<A> {
         let mut ready = Vec::new();
         for slot in &mut self.slots {
             let cd = slot.def.user_cooldown;
-            slot.last_user.retain(|_, t| now.saturating_duration_since(*t) < cd);
+            slot.last_user
+                .retain(|_, t| now.saturating_duration_since(*t) < cd);
             if !slot.queue.is_empty() && slot.global_wait(now).is_zero() {
                 slot.last_global = Some(now);
                 ready.extend(slot.queue.pop_front());
             }
         }
+
         return ready;
     }
 }
@@ -186,7 +214,10 @@ mod tests {
 
     #[test]
     fn parses_name_and_args() {
-        assert_eq!(parse("  !Todo add buy milk "), Some(("todo".into(), "add buy milk")));
+        assert_eq!(
+            parse("  !Todo add buy milk "),
+            Some(("todo".into(), "add buy milk"))
+        );
         assert_eq!(parse("!help"), Some(("help".into(), "")));
         assert_eq!(parse("hello !help"), None);
         assert_eq!(parse("!"), None);
@@ -204,6 +235,7 @@ mod tests {
         let Outcome::Run(run) = r.submit("!COMMANDS", "u", Role::Everyone, t) else {
             panic!("alias should run");
         };
+
         assert_eq!(run.name, "help");
     }
 
@@ -211,7 +243,10 @@ mod tests {
     fn duplicate_names_are_rejected() {
         let mut b = def("b", Role::Everyone, 0, 0, 0);
         b.aliases = vec!["A".into()];
-        assert_eq!(Router::new(vec![def("a", Role::Everyone, 0, 0, 0), b]).err(), Some(RouterError::Duplicate("a".into())));
+        assert_eq!(
+            Router::new(vec![def("a", Role::Everyone, 0, 0, 0), b]).err(),
+            Some(RouterError::Duplicate("a".into()))
+        );
     }
 
     #[test]
@@ -219,8 +254,14 @@ mod tests {
         let mut r = router(vec![def("mod", Role::Moderator, 0, 0, 0)]);
         let t = Instant::now();
         assert_eq!(r.submit("!mod", "u", Role::Member, t), Outcome::Denied);
-        assert!(matches!(r.submit("!mod", "u", Role::Moderator, t), Outcome::Run(_)));
-        assert!(matches!(r.submit("!mod", "u", Role::Owner, t), Outcome::Run(_)));
+        assert!(matches!(
+            r.submit("!mod", "u", Role::Moderator, t),
+            Outcome::Run(_)
+        ));
+        assert!(matches!(
+            r.submit("!mod", "u", Role::Owner, t),
+            Outcome::Run(_)
+        ));
     }
 
     #[test]
@@ -228,41 +269,89 @@ mod tests {
         let mut r = router(vec![def("mod", Role::Moderator, 30, 30, 0)]);
         let t = Instant::now();
         assert_eq!(r.submit("!mod", "u", Role::Everyone, t), Outcome::Denied);
-        assert!(matches!(r.submit("!mod", "u", Role::Moderator, t), Outcome::Run(_)));
+        assert!(matches!(
+            r.submit("!mod", "u", Role::Moderator, t),
+            Outcome::Run(_)
+        ));
     }
 
     #[test]
     fn per_user_cooldown_is_independent_per_user() {
         let mut r = router(vec![def("c", Role::Everyone, 30, 0, 0)]);
         let t = Instant::now();
-        assert!(matches!(r.submit("!c", "a", Role::Everyone, t), Outcome::Run(_)));
-        assert_eq!(r.submit("!c", "a", Role::Everyone, t + 10 * S), Outcome::UserCooldown(20 * S));
-        assert!(matches!(r.submit("!c", "b", Role::Everyone, t + 10 * S), Outcome::Run(_)));
-        assert!(matches!(r.submit("!c", "a", Role::Everyone, t + 30 * S), Outcome::Run(_)));
+        assert!(matches!(
+            r.submit("!c", "a", Role::Everyone, t),
+            Outcome::Run(_)
+        ));
+        assert_eq!(
+            r.submit("!c", "a", Role::Everyone, t + 10 * S),
+            Outcome::UserCooldown(20 * S)
+        );
+        assert!(matches!(
+            r.submit("!c", "b", Role::Everyone, t + 10 * S),
+            Outcome::Run(_)
+        ));
+        assert!(matches!(
+            r.submit("!c", "a", Role::Everyone, t + 30 * S),
+            Outcome::Run(_)
+        ));
     }
 
     #[test]
     fn global_cooldown_rejects_without_a_queue() {
         let mut r = router(vec![def("c", Role::Everyone, 0, 10, 0)]);
         let t = Instant::now();
-        assert!(matches!(r.submit("!c", "a", Role::Everyone, t), Outcome::Run(_)));
-        assert_eq!(r.submit("!c", "b", Role::Everyone, t + 4 * S), Outcome::GlobalCooldown(6 * S));
-        assert!(matches!(r.submit("!c", "b", Role::Everyone, t + 10 * S), Outcome::Run(_)));
+        assert!(matches!(
+            r.submit("!c", "a", Role::Everyone, t),
+            Outcome::Run(_)
+        ));
+        assert_eq!(
+            r.submit("!c", "b", Role::Everyone, t + 4 * S),
+            Outcome::GlobalCooldown(6 * S)
+        );
+        assert!(matches!(
+            r.submit("!c", "b", Role::Everyone, t + 10 * S),
+            Outcome::Run(_)
+        ));
     }
 
     #[test]
     fn queue_holds_up_to_cap_then_drains_in_order() {
         let mut r = router(vec![def("jump", Role::Everyone, 0, 3, 2)]);
         let t = Instant::now();
-        assert!(matches!(r.submit("!jump", "a", Role::Everyone, t), Outcome::Run(_)));
-        assert_eq!(r.submit("!jump", "b", Role::Everyone, t), Outcome::Queued { position: 1 });
-        assert_eq!(r.submit("!jump", "c", Role::Everyone, t), Outcome::Queued { position: 2 });
-        assert_eq!(r.submit("!jump", "d", Role::Everyone, t), Outcome::QueueFull);
+        assert!(matches!(
+            r.submit("!jump", "a", Role::Everyone, t),
+            Outcome::Run(_)
+        ));
+        assert_eq!(
+            r.submit("!jump", "b", Role::Everyone, t),
+            Outcome::Queued { position: 1 }
+        );
+        assert_eq!(
+            r.submit("!jump", "c", Role::Everyone, t),
+            Outcome::Queued { position: 2 }
+        );
+        assert_eq!(
+            r.submit("!jump", "d", Role::Everyone, t),
+            Outcome::QueueFull
+        );
 
         assert!(r.poll(t + 2 * S).is_empty());
-        assert_eq!(r.poll(t + 3 * S).iter().map(|x| x.user.as_str()).collect::<Vec<_>>(), ["b"]);
+        assert_eq!(
+            r.poll(t + 3 * S)
+                .iter()
+                .map(|x| x.user.as_str())
+                .collect::<Vec<_>>(),
+            ["b"]
+        );
         assert!(r.poll(t + 4 * S).is_empty());
-        assert_eq!(r.poll(t + 6 * S).iter().map(|x| x.user.as_str()).collect::<Vec<_>>(), ["c"]);
+        assert_eq!(
+            r.poll(t + 6 * S)
+                .iter()
+                .map(|x| x.user.as_str())
+                .collect::<Vec<_>>(),
+            ["c"]
+        );
         assert!(r.poll(t + 9 * S).is_empty());
     }
 
@@ -273,7 +362,10 @@ mod tests {
         r.submit("!jump", "a", Role::Everyone, t);
         r.submit("!jump", "b", Role::Everyone, t);
         // Cooldown has passed but b is still waiting: c must not jump ahead.
-        assert_eq!(r.submit("!jump", "c", Role::Everyone, t + 3 * S), Outcome::Queued { position: 2 });
+        assert_eq!(
+            r.submit("!jump", "c", Role::Everyone, t + 3 * S),
+            Outcome::Queued { position: 2 }
+        );
     }
 
     #[test]
@@ -281,8 +373,14 @@ mod tests {
         let mut r = router(vec![def("jump", Role::Everyone, 30, 3, 5)]);
         let t = Instant::now();
         r.submit("!jump", "a", Role::Everyone, t);
-        assert_eq!(r.submit("!jump", "b", Role::Everyone, t), Outcome::Queued { position: 1 });
-        assert_eq!(r.submit("!jump", "b", Role::Everyone, t + S), Outcome::UserCooldown(29 * S));
+        assert_eq!(
+            r.submit("!jump", "b", Role::Everyone, t),
+            Outcome::Queued { position: 1 }
+        );
+        assert_eq!(
+            r.submit("!jump", "b", Role::Everyone, t + S),
+            Outcome::UserCooldown(29 * S)
+        );
     }
 
     #[test]
@@ -292,23 +390,37 @@ mod tests {
         let mut r = router(vec![def("todo", Role::Everyone, 30, 0, 0), add]);
         let t = Instant::now();
 
-        let Outcome::Run(run) = r.submit("!todo Add buy milk", "boss", Role::Owner, t) else { panic!() };
-        assert_eq!((run.name.as_str(), run.args.as_str()), ("todo add", "buy milk"));
+        let Outcome::Run(run) = r.submit("!todo Add buy milk", "boss", Role::Owner, t) else {
+            panic!()
+        };
+        assert_eq!(
+            (run.name.as_str(), run.args.as_str()),
+            ("todo add", "buy milk")
+        );
         // Not the owner: denied, and must not fall back to the open `!todo`.
-        assert_eq!(r.submit("!todo add x", "viewer", Role::Everyone, t), Outcome::Denied);
-        let Outcome::Run(run) = r.submit("!todo", "viewer", Role::Everyone, t) else { panic!() };
+        assert_eq!(
+            r.submit("!todo add x", "viewer", Role::Everyone, t),
+            Outcome::Denied
+        );
+        let Outcome::Run(run) = r.submit("!todo", "viewer", Role::Everyone, t) else {
+            panic!()
+        };
         assert_eq!(run.name, "todo");
         // Unknown first word falls back to the base command with args intact.
-        let Outcome::Run(run) = r.submit("!todo whatever", "other", Role::Everyone, t) else { panic!() };
+        let Outcome::Run(run) = r.submit("!todo whatever", "other", Role::Everyone, t) else {
+            panic!()
+        };
         assert_eq!((run.name.as_str(), run.args.as_str()), ("todo", "whatever"));
     }
 
     #[test]
     fn args_are_passed_through() {
         let mut r = router(vec![def("todo", Role::Everyone, 0, 0, 0)]);
-        let Outcome::Run(run) = r.submit("!todo add buy milk", "u", Role::Everyone, Instant::now()) else {
+        let Outcome::Run(run) = r.submit("!todo add buy milk", "u", Role::Everyone, Instant::now())
+        else {
             panic!()
         };
+
         assert_eq!(run.args, "add buy milk");
     }
 }

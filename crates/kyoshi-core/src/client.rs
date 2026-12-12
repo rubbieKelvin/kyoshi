@@ -1,10 +1,10 @@
 //! Blocking client for kyoshid's local socket. Plain std I/O, so UI code can run it on a
 //! background thread without bringing in an async runtime.
 
+use crate::PROTOCOL_VERSION;
 use crate::command::Command;
 use crate::logs::{LogQuery, LogResult};
 use crate::protocol::{ClientMessage, CommandError, ServerMessage};
-use crate::PROTOCOL_VERSION;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -72,12 +72,23 @@ impl Client {
     /// Connects and completes the version handshake.
     pub fn connect(path: &Path) -> Result<Self, ClientError> {
         let stream = UnixStream::connect(path)?;
-        let sender = Sender { writer: Arc::new(Mutex::new(stream.try_clone()?)), next_id: Arc::new(AtomicU64::new(1)) };
-        let mut client = Self { reader: BufReader::new(stream), sender, backlog: VecDeque::new() };
-        client.sender.write(&ClientMessage::Hello { protocol_version: PROTOCOL_VERSION })?;
+        let sender = Sender {
+            writer: Arc::new(Mutex::new(stream.try_clone()?)),
+            next_id: Arc::new(AtomicU64::new(1)),
+        };
+        let mut client = Self {
+            reader: BufReader::new(stream),
+            sender,
+            backlog: VecDeque::new(),
+        };
+        client.sender.write(&ClientMessage::Hello {
+            protocol_version: PROTOCOL_VERSION,
+        })?;
         return match client.read_wire()? {
             ServerMessage::Welcome { .. } => Ok(client),
-            ServerMessage::VersionMismatch { server, client } => Err(ClientError::VersionMismatch { server, client }),
+            ServerMessage::VersionMismatch { server, client } => {
+                Err(ClientError::VersionMismatch { server, client })
+            }
             other => Err(ClientError::Protocol(format!("{other:?}"))),
         };
     }
@@ -97,6 +108,7 @@ impl Client {
         if self.reader.read_line(&mut line)? == 0 {
             return Err(ClientError::Closed);
         }
+
         return Ok(serde_json::from_str(&line)?);
     }
 

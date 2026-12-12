@@ -34,9 +34,21 @@ pub struct Segment {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum HelperEvent {
     Ready,
-    Status { state: String },
-    Segment { at_ms: i64, start: f64, end: f64, text: String },
-    Partial { at_ms: i64, start: f64, end: f64, text: String },
+    Status {
+        state: String,
+    },
+    Segment {
+        at_ms: i64,
+        start: f64,
+        end: f64,
+        text: String,
+    },
+    Partial {
+        at_ms: i64,
+        start: f64,
+        end: f64,
+        text: String,
+    },
     Permissions {},
     Error {
         code: String,
@@ -94,6 +106,7 @@ impl VoiceHandle {
             f(&mut s);
             (*s != before).then(|| s.clone())
         };
+
         if let Some(state) = changed {
             self.bus.publish(Event::VoiceChanged { state });
         }
@@ -112,22 +125,30 @@ pub fn helper_path(configured: Option<&str>) -> Option<PathBuf> {
     if let Some(p) = configured.filter(|p| !p.trim().is_empty()) {
         candidates.push(p.into());
     }
+
     if let Some(p) = std::env::var_os("KYOSHI_STT") {
         candidates.push(p.into());
     }
+
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join("kyoshi-stt"));
             for up in dir.ancestors().take(4) {
                 for profile in ["release", "debug"] {
-                    candidates.push(up.join("kyoshi-stt/.build").join(profile).join("kyoshi-stt"));
+                    candidates.push(
+                        up.join("kyoshi-stt/.build")
+                            .join(profile)
+                            .join("kyoshi-stt"),
+                    );
                 }
             }
         }
     }
+
     if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
         return Some(found);
     }
+
     return extract_embedded_helper();
 }
 
@@ -149,17 +170,19 @@ fn extract_embedded_helper() -> Option<PathBuf> {
                 let _ = std::fs::remove_file(&tmp);
                 return None;
             }
-            if let Err(e) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755))
-            {
+
+            if let Err(e) = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o755)) {
                 tracing::warn!("setting permissions on kyoshi-stt: {e}");
                 let _ = std::fs::remove_file(&tmp);
                 return None;
             }
+
             if let Err(e) = std::fs::rename(&tmp, &dest) {
                 tracing::warn!("installing embedded kyoshi-stt to {}: {e}", dest.display());
                 let _ = std::fs::remove_file(&tmp);
                 return None;
             }
+
             return Some(dest);
         })
         .clone();
@@ -171,7 +194,9 @@ fn extract_embedded_helper() -> Option<PathBuf> {
 }
 
 pub fn wanted(rt: &Runtime) -> bool {
-    return rt.cfg().voice.enabled && !rt.voice.paused() && rt.youtube.get().status == YoutubeStatus::Live;
+    return rt.cfg().voice.enabled
+        && !rt.voice.paused()
+        && rt.youtube.get().status == YoutubeStatus::Live;
 }
 
 /// The status to show while the helper isn't running.
@@ -179,6 +204,7 @@ fn resting(rt: &Runtime) -> VoiceStatus {
     if rt.voice.paused() {
         return VoiceStatus::Paused;
     }
+
     return VoiceStatus::Idle;
 }
 
@@ -198,7 +224,9 @@ struct Running {
 impl Running {
     async fn send(&mut self, cmd: &str) {
         if let Some(stdin) = self.stdin.as_mut() {
-            let _ = stdin.write_all(format!("{{\"cmd\":\"{cmd}\"}}\n").as_bytes()).await;
+            let _ = stdin
+                .write_all(format!("{{\"cmd\":\"{cmd}\"}}\n").as_bytes())
+                .await;
         }
     }
 
@@ -206,7 +234,10 @@ impl Running {
     async fn stop(mut self) {
         self.send("stop").await;
         self.stdin = None;
-        if tokio::time::timeout(STOP_GRACE, self.child.wait()).await.is_err() {
+        if tokio::time::timeout(STOP_GRACE, self.child.wait())
+            .await
+            .is_err()
+        {
             let _ = self.child.kill().await;
         }
     }
@@ -232,6 +263,7 @@ fn start_helper(path: &PathBuf, locale: &str) -> std::io::Result<Running> {
             tracing::debug!(target: "kyoshi_stt", "{line}");
         }
     });
+
     tokio::spawn(async move {
         let mut lines = BufReader::new(stdout).lines();
         while let Ok(Some(line)) = lines.next_line().await {
@@ -241,13 +273,21 @@ fn start_helper(path: &PathBuf, locale: &str) -> std::io::Result<Running> {
                         return;
                     }
                 }
+
                 Err(e) => tracing::warn!("unreadable line from kyoshi-stt ({e}): {line}"),
             }
         }
+
         let _ = tx.send(Line::Closed).await;
     });
 
-    return Ok(Running { child, stdin, lines: rx, locale: locale.to_string(), listening_since: None });
+    return Ok(Running {
+        child,
+        stdin,
+        lines: rx,
+        locale: locale.to_string(),
+        listening_since: None,
+    });
 }
 
 pub fn spawn(rt: &Runtime) {
@@ -263,17 +303,26 @@ async fn record(rt: Runtime) {
             _ = rt.shutdown.cancelled() => return,
             s = segments.recv() => s,
         };
+
         match segment {
             Ok(seg) => {
                 let saved = match rt.sessions.id().await {
-                    Ok(session) => rt.storage.add_segment(session, seg.at_ms, seg.start, seg.end, &seg.text).await.map(|_| ()),
+                    Ok(session) => rt
+                        .storage
+                        .add_segment(session, seg.at_ms, seg.start, seg.end, &seg.text)
+                        .await
+                        .map(|_| ()),
                     Err(e) => Err(e),
                 };
+
                 if let Err(e) = saved {
                     tracing::error!("saving transcript segment: {e}");
                 }
             }
-            Err(broadcast::error::RecvError::Lagged(n)) => tracing::warn!("transcript writer fell behind; {n} segments lost"),
+
+            Err(broadcast::error::RecvError::Lagged(n)) => {
+                tracing::warn!("transcript writer fell behind; {n} segments lost")
+            }
             Err(broadcast::error::RecvError::Closed) => return,
         }
     }
@@ -295,13 +344,19 @@ async fn run(rt: Runtime) {
         if want && !was_wanted {
             blocked = false;
         }
+
         was_wanted = want;
         let cfg = rt.cfg();
 
-        if !want || running.as_ref().is_some_and(|r| r.locale != cfg.voice.locale) {
+        if !want
+            || running
+                .as_ref()
+                .is_some_and(|r| r.locale != cfg.voice.locale)
+        {
             if let Some(r) = running.take() {
                 r.stop().await;
             }
+
             if !want {
                 retry_at = None;
                 backoff = 1;
@@ -319,17 +374,25 @@ async fn run(rt: Runtime) {
             match helper_path(cfg.voice.helper_path.as_deref()) {
                 None => {
                     blocked = true;
-                    rt.voice.set(VoiceStatus::Unavailable, Some("kyoshi-stt was not found".into()));
+                    rt.voice.set(
+                        VoiceStatus::Unavailable,
+                        Some("kyoshi-stt was not found".into()),
+                    );
                 }
+
                 Some(path) => match start_helper(&path, &cfg.voice.locale) {
                     Ok(r) => {
                         tracing::info!(path = %path.display(), locale = %cfg.voice.locale, "voice helper started");
                         rt.voice.set(VoiceStatus::Starting, None);
                         running = Some(r);
                     }
+
                     Err(e) => {
                         blocked = true;
-                        rt.voice.set(VoiceStatus::Unavailable, Some(format!("could not start {}: {e}", path.display())));
+                        rt.voice.set(
+                            VoiceStatus::Unavailable,
+                            Some(format!("could not start {}: {e}", path.display())),
+                        );
                     }
                 },
             }
@@ -342,6 +405,7 @@ async fn run(rt: Runtime) {
                 None => std::future::pending().await,
             }
         };
+
         let retry = async {
             match retry_at {
                 Some(t) if idle => tokio::time::sleep_until(t).await,
@@ -354,13 +418,16 @@ async fn run(rt: Runtime) {
                 if let Some(r) = running.take() {
                     r.stop().await;
                 }
+
                 return;
             }
+
             r = bus.recv() => {
                 if let Err(broadcast::error::RecvError::Closed) = r {
                     return;
                 }
             }
+
             _ = settings.changed() => blocked = false,
             _ = wake.changed() => blocked = false,
             _ = retry => {}
@@ -377,14 +444,17 @@ async fn run(rt: Runtime) {
                                     r.listening_since = Some(Instant::now());
                                     rt.voice.set(VoiceStatus::Listening, None);
                                 }
+
                                 _ => {}
                             },
                             HelperEvent::Segment { at_ms, start, end, text } => {
                                 let _ = rt.voice.segments.send(Segment { at_ms, start, end, text });
                             }
+
                             HelperEvent::Partial { at_ms, start, end, text } => {
                                 let _ = rt.voice.partials.send(Segment { at_ms, start, end, text });
                             }
+
                             HelperEvent::Permissions {} => {}
                             HelperEvent::Error { code, message, fatal } => {
                                 tracing::warn!(%code, "voice helper: {message}");
@@ -398,10 +468,12 @@ async fn run(rt: Runtime) {
                                 }
                             }
                         }
+
                         if let Some((status, detail, hold)) = failure {
                             if let Some(r) = running.take() {
                                 r.stop().await;
                             }
+
                             rt.voice.set(status, Some(detail));
                             if hold {
                                 blocked = true;
@@ -411,6 +483,7 @@ async fn run(rt: Runtime) {
                             }
                         }
                     }
+
                     Some(Line::Closed) | None => {
                         let mut r = running.take().expect("checked above");
                         let code = r.child.wait().await.ok().and_then(|s| s.code());
@@ -418,12 +491,14 @@ async fn run(rt: Runtime) {
                             backoff = 1;
                             rt.voice.update(|s| s.restarts = 0);
                         }
+
                         tracing::warn!(?code, "voice helper exited; restarting in {backoff}s");
                         rt.voice.update(|s| {
                             s.status = VoiceStatus::Restarting;
                             s.detail = Some(format!("the helper stopped ({})", code.map_or("killed".to_string(), |c| format!("exit {c}"))));
                             s.restarts += 1;
                         });
+
                         retry_at = Some(Instant::now() + Duration::from_secs(backoff));
                         backoff = (backoff * 2).min(MAX_BACKOFF_SECS);
                     }
@@ -473,9 +548,13 @@ done
 
     async fn rt_with_helper(path: &std::path::Path) -> Runtime {
         let config = Config {
-            voice: VoiceConfig { helper_path: Some(path.display().to_string()), ..VoiceConfig::default() },
+            voice: VoiceConfig {
+                helper_path: Some(path.display().to_string()),
+                ..VoiceConfig::default()
+            },
             ..Config::default()
         };
+
         return Runtime::new(config, Storage::open_memory().await.unwrap());
     }
 
@@ -484,8 +563,10 @@ done
             if rt.voice.get().status == status {
                 return true;
             }
+
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
+
         return false;
     }
 
@@ -503,14 +584,24 @@ done
         spawn(&rt);
 
         tokio::time::sleep(Duration::from_millis(200)).await;
-        assert_eq!(starts(dir.path()), 0, "not started while no broadcast is live");
+        assert_eq!(
+            starts(dir.path()),
+            0,
+            "not started while no broadcast is live"
+        );
         assert_eq!(rt.voice.get().status, VoiceStatus::Idle);
 
         rt.youtube.set_status(YoutubeStatus::Live, None);
         assert!(wait_for(&rt, VoiceStatus::Listening).await);
-        let partial = tokio::time::timeout(Duration::from_secs(2), partials.recv()).await.unwrap().unwrap();
+        let partial = tokio::time::timeout(Duration::from_secs(2), partials.recv())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!((partial.text.as_str(), partial.at_ms), ("hello", 4));
-        let seg = tokio::time::timeout(Duration::from_secs(2), segments.recv()).await.unwrap().unwrap();
+        let seg = tokio::time::timeout(Duration::from_secs(2), segments.recv())
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!((seg.text.as_str(), seg.at_ms), ("hello world", 5));
 
         rt.voice.set_paused(true);
@@ -519,15 +610,28 @@ done
         assert!(wait_for(&rt, VoiceStatus::Listening).await);
         let mut saved = Vec::new();
         for _ in 0..100 {
-            saved = rt.storage.search_transcript("hello", None, 10).await.unwrap();
+            saved = rt
+                .storage
+                .search_transcript("hello", None, 10)
+                .await
+                .unwrap();
             if saved.len() >= 2 {
                 break;
             }
+
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
+
         let session = rt.sessions.id().await.unwrap();
-        assert!(saved.iter().all(|s| s.session == session), "every phrase is filed under the open session");
-        assert_eq!(starts(dir.path()), 2, "pausing stops the helper; resuming starts a new one");
+        assert!(
+            saved.iter().all(|s| s.session == session),
+            "every phrase is filed under the open session"
+        );
+        assert_eq!(
+            starts(dir.path()),
+            2,
+            "pausing stops the helper; resuming starts a new one"
+        );
 
         rt.youtube.set_status(YoutubeStatus::Ended, None);
         assert!(wait_for(&rt, VoiceStatus::Idle).await);
@@ -548,8 +652,10 @@ done
             if starts(dir.path()) >= 3 {
                 break;
             }
+
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
+
         assert!(starts(dir.path()) >= 3, "{} starts", starts(dir.path()));
         assert!(rt.voice.get().restarts >= 2);
         assert!(rt.voice.get().detail.unwrap().contains("exit 3"));
@@ -566,15 +672,21 @@ done
 
         assert!(wait_for(&rt, VoiceStatus::NeedsPermission).await);
         tokio::time::sleep(Duration::from_millis(1500)).await;
-        assert_eq!(starts(dir.path()), 1, "no retry loop while the permission is missing");
+        assert_eq!(
+            starts(dir.path()),
+            1,
+            "no retry loop while the permission is missing"
+        );
 
         rt.voice.set_paused(false);
         for _ in 0..100 {
             if starts(dir.path()) == 2 {
                 break;
             }
+
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
+
         assert_eq!(starts(dir.path()), 2, "resuming tries again");
         rt.shutdown.cancel();
     }
@@ -588,6 +700,7 @@ done
         if helper_path(Some("/nonexistent/kyoshi-stt")).is_none() {
             assert!(wait_for(&rt, VoiceStatus::Unavailable).await);
         }
+
         rt.shutdown.cancel();
     }
 
@@ -599,7 +712,11 @@ done
         assert!(helper_path(None).is_some(), "build kyoshi-stt first");
         rt.youtube.set_status(YoutubeStatus::Live, None);
         spawn(&rt);
-        assert!(wait_for(&rt, VoiceStatus::Listening).await, "{:?}", rt.voice.get());
+        assert!(
+            wait_for(&rt, VoiceStatus::Listening).await,
+            "{:?}",
+            rt.voice.get()
+        );
         rt.voice.set_paused(true);
         assert!(wait_for(&rt, VoiceStatus::Paused).await);
         rt.voice.set_paused(false);

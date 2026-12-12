@@ -44,7 +44,10 @@ pub struct Timer {
 
 impl Timer {
     pub fn new(cfg: Settings) -> Self {
-        let mut t = Self { cfg, st: PomodoroState::default() };
+        let mut t = Self {
+            cfg,
+            st: PomodoroState::default(),
+        };
         t.st.rounds_before_long = cfg.rounds_before_long;
         t.enter(PomodoroPhase::Focus, 1, false, 0);
         return t;
@@ -63,7 +66,11 @@ impl Timer {
         if self.st.status == PomodoroStatus::Idle {
             self.enter(self.st.phase, self.st.round, false, now_ms);
         }
-        return Change { changed: self.st != before, entered: None };
+
+        return Change {
+            changed: self.st != before,
+            entered: None,
+        };
     }
 
     fn duration(&self, phase: PomodoroPhase) -> u32 {
@@ -77,7 +84,9 @@ impl Timer {
     fn next(&self) -> (PomodoroPhase, u32) {
         let round = self.st.round;
         return match self.st.phase {
-            PomodoroPhase::Focus if round >= self.cfg.rounds_before_long => (PomodoroPhase::LongBreak, round),
+            PomodoroPhase::Focus if round >= self.cfg.rounds_before_long => {
+                (PomodoroPhase::LongBreak, round)
+            }
             PomodoroPhase::Focus => (PomodoroPhase::ShortBreak, round),
             PomodoroPhase::ShortBreak => (PomodoroPhase::Focus, round + 1),
             PomodoroPhase::LongBreak => (PomodoroPhase::Focus, 1),
@@ -90,7 +99,11 @@ impl Timer {
         self.st.round = round;
         self.st.duration_secs = duration;
         self.st.remaining_secs = duration;
-        self.st.status = if running { PomodoroStatus::Running } else { PomodoroStatus::Idle };
+        self.st.status = if running {
+            PomodoroStatus::Running
+        } else {
+            PomodoroStatus::Idle
+        };
         self.st.ends_at_ms = running.then(|| now_ms + i64::from(duration) * 1000);
     }
 
@@ -99,26 +112,43 @@ impl Timer {
             (PomodoroAction::Start, PomodoroStatus::Idle | PomodoroStatus::Paused) => {
                 self.st.status = PomodoroStatus::Running;
                 self.st.ends_at_ms = Some(now_ms + i64::from(self.st.remaining_secs) * 1000);
-                return Change { changed: true, entered: None };
+                return Change {
+                    changed: true,
+                    entered: None,
+                };
             }
+
             (PomodoroAction::Pause, PomodoroStatus::Running) => {
                 let left_ms = self.st.ends_at_ms.unwrap_or(now_ms) - now_ms;
-                self.st.remaining_secs = ((left_ms + 999) / 1000).clamp(1, i64::from(self.st.duration_secs)) as u32;
+                self.st.remaining_secs =
+                    ((left_ms + 999) / 1000).clamp(1, i64::from(self.st.duration_secs)) as u32;
                 self.st.status = PomodoroStatus::Paused;
                 self.st.ends_at_ms = None;
-                return Change { changed: true, entered: None };
+                return Change {
+                    changed: true,
+                    entered: None,
+                };
             }
+
             (PomodoroAction::Skip, status) => {
                 let (phase, round) = self.next();
                 self.enter(phase, round, status == PomodoroStatus::Running, now_ms);
-                return Change { changed: true, entered: Some(phase) };
+                return Change {
+                    changed: true,
+                    entered: Some(phase),
+                };
             }
+
             (PomodoroAction::Reset, _) => {
                 let before = self.st;
                 let was_focus = before.phase == PomodoroPhase::Focus;
                 self.enter(PomodoroPhase::Focus, 1, false, now_ms);
-                return Change { changed: self.st != before, entered: (!was_focus).then_some(PomodoroPhase::Focus) };
+                return Change {
+                    changed: self.st != before,
+                    entered: (!was_focus).then_some(PomodoroPhase::Focus),
+                };
             }
+
             _ => return Change::default(),
         }
     }
@@ -128,12 +158,17 @@ impl Timer {
         let Some(ends) = self.st.ends_at_ms else {
             return Change::default();
         };
+
         if now_ms < ends {
             return Change::default();
         }
+
         let (phase, round) = self.next();
         self.enter(phase, round, self.cfg.auto_start_next, now_ms);
-        return Change { changed: true, entered: Some(phase) };
+        return Change {
+            changed: true,
+            entered: Some(phase),
+        };
     }
 }
 
@@ -141,10 +176,12 @@ fn events(change: Change, state: PomodoroState) -> Vec<Event> {
     if !change.changed {
         return vec![];
     }
+
     let mut out = vec![Event::PomodoroChanged { state }];
     if let Some(phase) = change.entered {
         out.push(Event::PomodoroPhaseChanged { phase });
     }
+
     return out;
 }
 
@@ -156,7 +193,9 @@ pub struct PomodoroService {
 
 impl PomodoroService {
     pub fn new(cfg: &PomodoroConfig) -> Self {
-        return Self { timer: Arc::new(Mutex::new(Timer::new(Settings::from(cfg)))) };
+        return Self {
+            timer: Arc::new(Mutex::new(Timer::new(Settings::from(cfg)))),
+        };
     }
 
     pub fn state(&self) -> PomodoroState {
@@ -185,7 +224,10 @@ impl PomodoroService {
 fn announcement(state: &PomodoroState) -> String {
     let minutes = (state.duration_secs as f64 / 60.0).round().max(1.0) as u32;
     return match state.phase {
-        PomodoroPhase::Focus => format!("Focus time! {minutes} min, round {}/{}.", state.round, state.rounds_before_long),
+        PomodoroPhase::Focus => format!(
+            "Focus time! {minutes} min, round {}/{}.",
+            state.round, state.rounds_before_long
+        ),
         PomodoroPhase::ShortBreak => format!("Short break: {minutes} min."),
         PomodoroPhase::LongBreak => format!("Long break: {minutes} min. Nice work!"),
     };
@@ -204,6 +246,7 @@ pub fn spawn(rt: &Runtime) {
                         if let (Event::PomodoroPhaseChanged { .. }, true) = (&event, rt.cfg().pomodoro.announce_in_chat) {
                             rt.bot.send(&announcement(&rt.pomodoro.state()));
                         }
+
                         rt.bus.publish(event);
                     }
                 }
@@ -220,7 +263,13 @@ mod tests {
     use PomodoroStatus::*;
 
     fn cfg(auto: bool) -> Settings {
-        return Settings { focus_secs: 100, short_break_secs: 20, long_break_secs: 60, rounds_before_long: 2, auto_start_next: auto };
+        return Settings {
+            focus_secs: 100,
+            short_break_secs: 20,
+            long_break_secs: 60,
+            rounds_before_long: 2,
+            auto_start_next: auto,
+        };
     }
 
     fn ms(secs: i64) -> i64 {
@@ -231,7 +280,17 @@ mod tests {
     fn starts_idle_at_the_full_focus_length() {
         let t = Timer::new(cfg(true));
         let s = t.state();
-        assert_eq!((s.phase, s.status, s.round, s.duration_secs, s.remaining_secs, s.ends_at_ms), (Focus, Idle, 1, 100, 100, None));
+        assert_eq!(
+            (
+                s.phase,
+                s.status,
+                s.round,
+                s.duration_secs,
+                s.remaining_secs,
+                s.ends_at_ms
+            ),
+            (Focus, Idle, 1, 100, 100, None)
+        );
         assert_eq!(s.rounds_before_long, 2);
     }
 
@@ -244,9 +303,16 @@ mod tests {
 
         assert!(t.apply(Pause, ms(40)).changed);
         let s = t.state();
-        assert_eq!((s.status, s.remaining_secs, s.ends_at_ms), (Paused, 70, None));
+        assert_eq!(
+            (s.status, s.remaining_secs, s.ends_at_ms),
+            (Paused, 70, None)
+        );
         assert_eq!(t.apply(Pause, ms(50)), Change::default());
-        assert_eq!(t.tick(ms(9_999)), Change::default(), "paused timers never advance");
+        assert_eq!(
+            t.tick(ms(9_999)),
+            Change::default(),
+            "paused timers never advance"
+        );
 
         t.apply(Start, ms(1_000));
         assert_eq!(t.state().ends_at_ms, Some(ms(1_070)));
@@ -272,9 +338,16 @@ mod tests {
             let s = t.state();
             seen.push((c.entered.unwrap(), s.round, s.duration_secs, s.status));
         }
+
         assert_eq!(
             seen,
-            [(ShortBreak, 1, 20, Running), (Focus, 2, 100, Running), (LongBreak, 2, 60, Running), (Focus, 1, 100, Running), (ShortBreak, 1, 20, Running)]
+            [
+                (ShortBreak, 1, 20, Running),
+                (Focus, 2, 100, Running),
+                (LongBreak, 2, 60, Running),
+                (Focus, 1, 100, Running),
+                (ShortBreak, 1, 20, Running)
+            ]
         );
         assert!(now > 0);
     }
@@ -305,16 +378,27 @@ mod tests {
         let mut t = Timer::new(cfg(true));
         let c = t.apply(Skip, 0);
         assert_eq!(c.entered, Some(ShortBreak));
-        assert_eq!((t.state().status, t.state().remaining_secs), (Idle, 20), "idle stays idle");
+        assert_eq!(
+            (t.state().status, t.state().remaining_secs),
+            (Idle, 20),
+            "idle stays idle"
+        );
 
         t.apply(Start, ms(5));
         t.apply(Skip, ms(10));
         let s = t.state();
-        assert_eq!((s.phase, s.round, s.status, s.ends_at_ms), (Focus, 2, Running, Some(ms(110))));
+        assert_eq!(
+            (s.phase, s.round, s.status, s.ends_at_ms),
+            (Focus, 2, Running, Some(ms(110)))
+        );
 
         t.apply(Pause, ms(20));
         t.apply(Skip, ms(30));
-        assert_eq!((t.state().phase, t.state().status), (LongBreak, Idle), "paused skip starts fresh and idle");
+        assert_eq!(
+            (t.state().phase, t.state().status),
+            (LongBreak, Idle),
+            "paused skip starts fresh and idle"
+        );
     }
 
     #[test]
@@ -324,52 +408,117 @@ mod tests {
         t.apply(Start, 0);
         t.apply(Skip, ms(5));
         let c = t.apply(Reset, ms(6));
-        assert_eq!(c, Change { changed: true, entered: Some(Focus) });
+        assert_eq!(
+            c,
+            Change {
+                changed: true,
+                entered: Some(Focus)
+            }
+        );
         let s = t.state();
-        assert_eq!((s.phase, s.status, s.round, s.remaining_secs), (Focus, Idle, 1, 100));
+        assert_eq!(
+            (s.phase, s.status, s.round, s.remaining_secs),
+            (Focus, Idle, 1, 100)
+        );
         t.apply(Start, ms(7));
         let c = t.apply(Reset, ms(8));
-        assert_eq!(c, Change { changed: true, entered: None }, "still in focus, so no phase change");
+        assert_eq!(
+            c,
+            Change {
+                changed: true,
+                entered: None
+            },
+            "still in focus, so no phase change"
+        );
     }
 
     #[test]
     fn new_lengths_apply_at_once_when_idle_and_from_the_next_phase_otherwise() {
         let mut t = Timer::new(cfg(true));
-        let longer = Settings { focus_secs: 200, short_break_secs: 40, rounds_before_long: 3, ..cfg(true) };
-        assert_eq!(t.set_settings(longer, 0), Change { changed: true, entered: None });
+        let longer = Settings {
+            focus_secs: 200,
+            short_break_secs: 40,
+            rounds_before_long: 3,
+            ..cfg(true)
+        };
+        assert_eq!(
+            t.set_settings(longer, 0),
+            Change {
+                changed: true,
+                entered: None
+            }
+        );
         let s = t.state();
-        assert_eq!((s.duration_secs, s.remaining_secs, s.rounds_before_long), (200, 200, 3), "idle: the shown time updates");
+        assert_eq!(
+            (s.duration_secs, s.remaining_secs, s.rounds_before_long),
+            (200, 200, 3),
+            "idle: the shown time updates"
+        );
 
         let mut t = Timer::new(cfg(true));
         t.apply(Start, 0);
         t.set_settings(longer, ms(10));
         let s = t.state();
-        assert_eq!((s.duration_secs, s.ends_at_ms), (100, Some(ms(100))), "running: this phase is untouched");
+        assert_eq!(
+            (s.duration_secs, s.ends_at_ms),
+            (100, Some(ms(100))),
+            "running: this phase is untouched"
+        );
         t.tick(ms(100));
-        assert_eq!(t.state().duration_secs, 40, "the next phase uses the new length");
-        assert_eq!(t.set_settings(longer, ms(110)), Change::default(), "no change, no event");
+        assert_eq!(
+            t.state().duration_secs,
+            40,
+            "the next phase uses the new length"
+        );
+        assert_eq!(
+            t.set_settings(longer, ms(110)),
+            Change::default(),
+            "no change, no event"
+        );
     }
 
     #[test]
     fn settings_from_config_round_and_clamp() {
-        let c = PomodoroConfig { focus_minutes: 0.1, short_break_minutes: 0.0, rounds_before_long: 0, ..Default::default() };
+        let c = PomodoroConfig {
+            focus_minutes: 0.1,
+            short_break_minutes: 0.0,
+            rounds_before_long: 0,
+            ..Default::default()
+        };
         let s = Settings::from(&c);
-        assert_eq!((s.focus_secs, s.short_break_secs, s.rounds_before_long), (6, 1, 1));
+        assert_eq!(
+            (s.focus_secs, s.short_break_secs, s.rounds_before_long),
+            (6, 1, 1)
+        );
     }
 
     #[test]
     fn service_emits_state_and_phase_events() {
-        let svc = PomodoroService::new(&PomodoroConfig { focus_minutes: 0.5, ..Default::default() });
+        let svc = PomodoroService::new(&PomodoroConfig {
+            focus_minutes: 0.5,
+            ..Default::default()
+        });
         assert!(svc.apply(Pause, 0).is_empty(), "no change, no events");
         let ev = svc.apply(Start, 0);
         assert!(matches!(ev.as_slice(), [Event::PomodoroChanged { .. }]));
         let ev = svc.apply(Skip, 1_000);
-        assert!(matches!(ev.as_slice(), [Event::PomodoroChanged { .. }, Event::PomodoroPhaseChanged { phase: ShortBreak }]));
+        assert!(matches!(
+            ev.as_slice(),
+            [
+                Event::PomodoroChanged { .. },
+                Event::PomodoroPhaseChanged { phase: ShortBreak }
+            ]
+        ));
     }
 
     #[test]
     fn announcements_read_naturally() {
-        let mut s = PomodoroState { duration_secs: 1500, round: 2, rounds_before_long: 4, ..Default::default() };
+        let mut s = PomodoroState {
+            duration_secs: 1500,
+            round: 2,
+            rounds_before_long: 4,
+            ..Default::default()
+        };
         assert_eq!(announcement(&s), "Focus time! 25 min, round 2/4.");
         s.phase = ShortBreak;
         s.duration_secs = 300;
